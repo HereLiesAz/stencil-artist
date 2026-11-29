@@ -206,7 +206,11 @@ def smoke(browser, url, width, height, directory, profile=False):
                     composed = Image.alpha_composite(composed, png.convert("RGBA"))
             with Image.open(output) as standalone:
                 assert composed.tobytes() == standalone.convert("RGBA").tobytes(), "Layer paint order differs from exported composite"
-        control(page, "Next: Print").click(force=True)
+        advance = control(page, "Next: Print")
+        # The footer is rebuilt as the stage changes; wait for it rather than clicking a hidden node.
+        advance.wait_for(state="visible", timeout=60000)
+        expect(advance).to_be_enabled(timeout=60000)
+        advance.click(force=True)
         page.screenshot(path=directory / f"{width}x{height}-print.png")
         pdf = save("Download all sheets print PDF", "print.pdf")
         from pypdf import PdfReader
@@ -218,7 +222,11 @@ def smoke(browser, url, width, height, directory, profile=False):
         assert any(" - assembly map" in label for label in reader.page_labels)
         assert any(" - Row " in label for label in reader.page_labels)
         print(f"PDF pages: {len(reader.pages)}", flush=True)
-        control(page, "Next: Cutter").click(force=True)
+        advance = control(page, "Next: Cutter")
+        # The footer is rebuilt as the stage changes; wait for it rather than clicking a hidden node.
+        advance.wait_for(state="visible", timeout=60000)
+        expect(advance).to_be_enabled(timeout=60000)
+        advance.click(force=True)
         page.screenshot(path=directory / f"{width}x{height}-cutter.png")
         reveal("Whole").click(force=True)
         for format, extension in (("SVG", "svg"), ("DXF", "dxf"), ("HPGL", "plt"), ("G-code", "gcode")):
