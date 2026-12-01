@@ -38,8 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -80,7 +78,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -227,6 +224,7 @@ fun App() {
             state.showProcessed(true)
         }, onError = state::fail)
         val notice = state.loadingNotice
+        var stageMenuOpen by remember { mutableStateOf(false) }
 
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -237,7 +235,7 @@ fun App() {
                 ) {
                     val wide = maxWidth >= WIDE_LAYOUT
                     Column(Modifier.fillMaxSize()) {
-                        StageMenu(state, ui)
+                        StageMenuButton(ui, stageMenuOpen) { stageMenuOpen = !stageMenuOpen }
                         if (wide) {
                             Row(Modifier.weight(1f).fillMaxWidth()) {
                                 Workspace(state, ui, pick, Modifier.weight(1f).fillMaxHeight())
@@ -251,6 +249,7 @@ fun App() {
                         }
                     }
                 }
+                if (ready && stageMenuOpen) StageMenuList(state, ui) { stageMenuOpen = false }
                 if (notice.visible) {
                     val advice = LOADING_TIPS[notice.tipIndex]
                     PlatformLoadingNotice(
@@ -267,44 +266,58 @@ fun App() {
     }
 }
 
-/** One dropdown replaces the row of stage tabs: the current stage, with every stage a tap away. */
+/** The stage dropdown's button: the current stage, its place in the sequence, and a chevron. */
 @Composable
-private fun StageMenu(state: StencilState, ui: StudioUi) {
-    var open by remember { mutableStateOf(false) }
+private fun StageMenuButton(ui: StudioUi, open: Boolean, onToggle: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Row(
-            Modifier.height(40.dp).clip(RoundedCornerShape(6.dp)).background(scheme.surfaceVariant)
-                .semantics { contentDescription = "Stage menu" }
-                .clickable(role = Role.Button) { open = true }
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(STUDIO_STEPS[ui.step].first, color = scheme.onSurface, style = MaterialTheme.typography.labelLarge)
-            Text("${ui.step + 1} / ${STUDIO_STEPS.size}", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-            val ink = scheme.onSurface
-            Canvas(Modifier.size(10.dp, 6.dp)) {
-                val w = 1.5.dp.toPx()
-                drawLine(ink, Offset(0f, 0f), Offset(size.width / 2f, size.height), strokeWidth = w, cap = StrokeCap.Round)
-                drawLine(ink, Offset(size.width / 2f, size.height), Offset(size.width, 0f), strokeWidth = w, cap = StrokeCap.Round)
-            }
+    Row(
+        Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            .height(40.dp).clip(RoundedCornerShape(6.dp)).background(scheme.surfaceVariant)
+            .semantics { contentDescription = "Stage menu" }
+            .clickable(role = Role.Button, onClick = onToggle)
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(STUDIO_STEPS[ui.step].first, color = scheme.onSurface, style = MaterialTheme.typography.labelLarge)
+        Text("${ui.step + 1} / ${STUDIO_STEPS.size}", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        val ink = scheme.onSurface
+        Canvas(Modifier.size(10.dp, 6.dp).graphicsLayer { rotationZ = if (open) 180f else 0f }) {
+            val w = 1.5.dp.toPx()
+            drawLine(ink, Offset(0f, 0f), Offset(size.width / 2f, size.height), strokeWidth = w, cap = StrokeCap.Round)
+            drawLine(ink, Offset(size.width / 2f, size.height), Offset(size.width, 0f), strokeWidth = w, cap = StrokeCap.Round)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+    }
+}
+
+/**
+ * The open dropdown. It is drawn in the app's own layer rather than a platform popup, which on the
+ * web replaces the page's accessibility tree and leaves it stale after the menu closes.
+ */
+@Composable
+private fun StageMenuList(state: StencilState, ui: StudioUi, onClose: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClick = onClose)
+        .semantics { contentDescription = "Close stage menu" })
+    Surface(
+        Modifier.padding(start = 8.dp, top = 48.dp).width(180.dp),
+        shape = RoundedCornerShape(6.dp), color = scheme.surfaceVariant, tonalElevation = 6.dp, shadowElevation = 8.dp,
+    ) {
+        Column(Modifier.padding(vertical = 4.dp)) {
             for ((index, stage) in STUDIO_STEPS.withIndex()) {
                 val current = index == ui.step
-                DropdownMenuItem(
-                    text = { Text(stage.first, fontWeight = if (current) FontWeight.Bold else FontWeight.Normal) },
-                    leadingIcon = {
-                        Box(Modifier.size(8.dp).background(if (current) scheme.onSurface else Color.Transparent, CircleShape))
-                    },
-                    onClick = { open = false; ui.openStep(state, index) },
-                    modifier = Modifier.semantics {
-                        contentDescription = stage.first
-                        role = Role.Button
-                        selected = current
-                    },
-                )
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp)
+                        .semantics { contentDescription = stage.first; selected = current }
+                        .clickable(role = Role.Button) { onClose(); ui.openStep(state, index) }
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(8.dp).background(if (current) scheme.onSurface else Color.Transparent, CircleShape))
+                    Text(stage.first, color = scheme.onSurface, style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (current) FontWeight.Bold else FontWeight.Normal)
+                }
             }
         }
     }
@@ -996,7 +1009,7 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
             }
             if (light.enabled) {
                 val scene = state.reliefScene
-                if (scene != null && !state.busy) {
+                if (scene != null && !state.busy && (shownView == WorkspaceView.ORBIT || shownView == WorkspaceView.OCCLUSION)) {
                     LabelledSlider("Orbit yaw", yaw.roundToInt().toString() + "°", yaw, -180f..180f) { yaw = it; if (view != WorkspaceView.OCCLUSION) view = WorkspaceView.ORBIT }
                     LabelledSlider("Orbit pitch", pitch.roundToInt().toString() + "°", pitch, -80f..80f) { pitch = it; if (view != WorkspaceView.OCCLUSION) view = WorkspaceView.ORBIT }
                     Text("Orbit and occlusion views are diagnostic only; the stencil uses the frontal combined render.", style = MaterialTheme.typography.bodySmall)
