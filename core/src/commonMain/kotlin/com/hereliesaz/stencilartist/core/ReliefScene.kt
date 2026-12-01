@@ -5,7 +5,7 @@ import kotlin.math.*
 /** A textured closed solid with an independent source camera and orbit camera. All distances
  * are image-relative, never physical measurements. Lighting uses directional orthographic and positional perspective shadow maps,
  * not image-space depth gradients. Source texture retains baked photographic light; the solid material does not. */
-class ReliefScene private constructor(private val source: RgbaImage, private val mesh: ReliefMesh) {
+class ReliefScene private constructor(private val source: RgbaImage, private val mesh: ReliefMesh, smoothShading: Boolean = false) {
     private data class V(val x: Float, val y: Float, val z: Float) {
         fun length() = sqrt(dot(this))
         operator fun minus(b: V) = V(x - b.x, y - b.y, z - b.z)
@@ -17,6 +17,17 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
     private val scale = max(source.width, source.height).toFloat()
     // Use exact source aspect rather than the rounded mesh-grid aspect.
     private val world = mesh.vertices.map { V((it.u - .5f) * source.width / scale, (.5f - it.v) * source.height / scale, it.z) }
+
+    /** Area-weighted vertex normals of the front surface, interpolated across each front triangle so
+     * the shaded extrusion has no facet or grid-cell stair-stepping. Walls and cap stay flat. */
+    private val vertexNormals: List<V>? = if (!smoothShading) null else {
+        val acc = FloatArray(world.size * 3)
+        for (t in mesh.triangles) if (t.surface == ReliefSurface.FRONT) {
+            val n = (world[t.b] - world[t.a]).cross(world[t.c] - world[t.a])
+            for (v in intArrayOf(t.a, t.b, t.c)) { acc[v * 3] += n.x; acc[v * 3 + 1] += n.y; acc[v * 3 + 2] += n.z }
+        }
+        List(world.size) { val n = V(acc[it * 3], acc[it * 3 + 1], acc[it * 3 + 2]).unit(); if (n.length() > 0f) n else V(0f, 0f, 1f) }
+    }
 
     /** Fixed source camera; source alpha is retained unless the receiver is explicitly enabled. */
     fun renderSource(light: LightingParams): RgbaImage = render(light, source.width, source.height, 0f, 0f, true)
@@ -53,7 +64,8 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
             if (frontal && t.surface != ReliefSurface.FRONT) continue
             val a = view[t.a]; val b = view[t.b]; val c = view[t.c]
             val va = mesh.vertices[t.a]; val vb = mesh.vertices[t.b]; val vc = mesh.vertices[t.c]
-            val normal = (world[t.b] - world[t.a]).cross(world[t.c] - world[t.a]).unit()
+            val faceNormal = (world[t.b] - world[t.a]).cross(world[t.c] - world[t.a]).unit()
+            val smooth = if (t.surface == ReliefSurface.FRONT) vertexNormals else null
             raster(a, b, c, width, height) pixel@{ i, wa, wb, wc ->
                 val z = wa * a.z + wb * b.z + wc * c.z
                 if (z <= zBuffer[i]) return@pixel
@@ -70,6 +82,11 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
                 val pa = world[t.a]; val pb = world[t.b]; val pc = world[t.c]
                 val point = V(wa * pa.x + wb * pb.x + wc * pc.x,
                     wa * pa.y + wb * pb.y + wc * pc.y, wa * pa.z + wb * pb.z + wc * pc.z)
+                val normal = if (smooth == null) faceNormal else {
+                    val na = smooth[t.a]; val nb = smooth[t.b]; val nc = smooth[t.c]
+                    V(wa * na.x + wb * nb.x + wc * nc.x, wa * na.y + wb * nb.y + wc * nc.y,
+                        wa * na.z + wb * nb.z + wc * nc.z).unit()
+                }
                 pixels[i] = illuminate(color, point, normal, emitters, light, shadowOnly)
                 zBuffer[i] = z
             }
@@ -261,7 +278,14 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
 
         /** Occupy every grid cell containing any visible source pixel, averaging only its visible
          * depth samples. This preserves the final pixel silhouette even at reduced mesh resolution;
-         * the coarse solid itself is approximate. A foreground pixel never samples background depth. */
+         * the coarse solid itself is approximate. A foreground pixel never samples background depth.
+         *
+         * With [LightingParams.smoothing] > 0 (default 1) the cell heights are denoised by a masked,
+         * depth-guided guided filter (two separable box passes, O(cells)): noise and stair-steps
+         * vanish, ramps are kept, steps above ~0.07 normalised depth stay sharp, and background
+         * never leaks in. The outer ~3 cells ease down by up to 30% so the rim is not a cliff, and
+         * the front is shaded with interpolated area-weighted vertex normals instead of per-facet
+         * normals. Smoothing 0 reproduces the previous raw, faceted behaviour. Deterministic. */
         fun prepare(source: RgbaImage, depth: FloatArray, light: LightingParams): ReliefScene {
             require(source.width > 0 && source.height > 0 && depth.size == source.pixels.size)
             require(depth.all { it.isFinite() && it in 0f..1f })
@@ -279,9 +303,27 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
                 count[cell]++; sum[cell] += depth[i]
             }
             val mask = BooleanArray(count.size) { count[it] > 0 }
-            val samples = FloatArray(count.size) { if (mask[it]) (sum[it] / count[it]).coerceIn(0f, 1f) else 0f }
+            var samples = FloatArray(count.size) { if (mask[it]) (sum[it] / count[it]).coerceIn(0f, 1f) else 0f }
+            val s = light.smoothing
+            if (s > 0f && mask.any { it }) {
+                // Masked, depth-guided filter on the mesh grid: edges larger than ~sqrt(epsilon) stay
+                // sharp, noise and stairs average out, and no background depth enters the subject.
+                val radius = (3f * s).roundToInt().coerceIn(1, max(1, (min(w, h) - 1) / 4))
+                samples = DepthSmoothing.smooth(samples, FloatArray(count.size) { if (mask[it]) 1f else 0f },
+                    w, h, radius, DepthSmoothing.epsilon(s))
+                // Soft rim: ease the front down over the outer ~3 cells so the silhouette does not
+                // form a vertical cliff (mild; scaled by smoothing, never moves the mask).
+                val rim = DepthSmoothing.rimDistance(mask, w, h)
+                val amount = .3f * min(1f, s)
+                val reach = min(3f, max(1f, min(w, h) / 6f))
+                for (i in samples.indices) if (mask[i]) {
+                    val t = ((rim[i] - 1f) / reach).coerceIn(0f, 1f)
+                    samples[i] *= 1f - amount * (1f - t * t * (3f - 2f * t))
+                }
+            }
             return ReliefScene(source, ReliefMesh.build(w, h, mask, samples,
-                thickness = light.extrusionThickness, relief = light.depthStrength / 10f, reverseDepth = light.reverseDepth))
+                thickness = light.extrusionThickness, relief = light.depthStrength / 10f, reverseDepth = light.reverseDepth),
+                smoothShading = s > 0f)
         }
     }
 }

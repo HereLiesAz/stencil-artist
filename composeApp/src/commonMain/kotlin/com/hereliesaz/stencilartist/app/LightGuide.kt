@@ -1,0 +1,106 @@
+package com.hereliesaz.stencilartist.app
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.hereliesaz.stencilartist.core.GuidePoint
+import com.hereliesaz.stencilartist.core.LightGuideGeometry as G
+import kotlin.math.min
+
+/** True while the user is adjusting or the relit render lags behind, so the caller can fade the guide out. */
+internal fun lightGuideVisible(adjusting: Boolean, updating: Boolean): Boolean =
+    G.visible(adjusting, updating)
+
+private val Ink = Color.White
+private val Halo = Color.Black.copy(alpha = 0.7f)
+
+/**
+ * Instant wireframe preview of the light: ground grid, ray lines, translucent cone and a sun glyph.
+ * Pure Canvas, no pointer input. [spreadDeg] null means the flat directional light.
+ */
+@Composable
+internal fun LightGuide(
+    azimuthDeg: Float,
+    elevationDeg: Float,
+    intensity: Float,
+    spreadDeg: Float?,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(
+        modifier = modifier.semantics { contentDescription = G.describe(azimuthDeg, elevationDeg) },
+    ) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val r = min(size.width, size.height) * 0.42f
+        fun px(p: GuidePoint) = Offset(c.x + p.x * r, c.y + p.y * r)
+        val w = 1.5.dp.toPx()
+
+        // Ground hint: ellipse-ish rings plus cross hairs, flattened by elevation.
+        val squash = 0.45f + 0.55f * (elevationDeg.coerceIn(0f, 90f) / 90f)
+        for (k in 1..2) {
+            val rr = r * k / 2f
+            val ring = Path().apply {
+                val n = 32
+                for (i in 0..n) {
+                    val a = (i.toFloat() / n) * 6.2831855f
+                    val x = c.x + kotlin.math.cos(a) * rr
+                    val y = c.y + kotlin.math.sin(a) * rr * squash
+                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+                }
+            }
+            halo(ring, w, 0.35f)
+        }
+        line(Offset(c.x - r, c.y), Offset(c.x + r, c.y), w, 0.3f)
+        line(Offset(c.x, c.y - r * squash), Offset(c.x, c.y + r * squash), w, 0.3f)
+
+        val light = G.lightPosition(azimuthDeg, elevationDeg)
+        val lp = px(light)
+
+        // Cone of illumination.
+        val half = G.coneHalfAngleDeg(spreadDeg, intensity)
+        val poly = G.conePolygon(light, GuidePoint(0f, 0f), half)
+        if (poly.size > 2) {
+            val path = Path().apply {
+                poly.forEachIndexed { i, p -> val o = px(p); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
+                close()
+            }
+            drawPath(path, Ink.copy(alpha = G.coneFillAlpha(intensity, elevationDeg)))
+            halo(path, w, 0.9f)
+        }
+
+        // Parallel rays for the directional light.
+        if (spreadDeg == null) {
+            G.parallelRays(azimuthDeg, elevationDeg).forEach { (a, b) -> line(px(a), px(b), w, 0.8f) }
+        } else {
+            line(lp, c, w, 0.9f)
+        }
+
+        // Light glyph: circle with short spokes.
+        val gr = 7.dp.toPx()
+        drawCircle(Halo, gr + w, lp, style = Stroke(w * 2.5f))
+        drawCircle(Ink, gr, lp, style = Stroke(w))
+        for (i in 0 until 8) {
+            val a = i * 0.7853982f
+            val d = Offset(kotlin.math.cos(a), kotlin.math.sin(a))
+            line(lp + d * (gr + 3.dp.toPx()), lp + d * (gr + 7.dp.toPx() * (0.5f + 0.5f * intensity.coerceIn(0f, 1f))), w, 0.9f)
+        }
+    }
+}
+
+private fun DrawScope.line(a: Offset, b: Offset, w: Float, alpha: Float) {
+    drawLine(Halo, a, b, w * 2.5f, StrokeCap.Round)
+    drawLine(Ink.copy(alpha = alpha), a, b, w, StrokeCap.Round)
+}
+
+private fun DrawScope.halo(path: Path, w: Float, alpha: Float) {
+    drawPath(path, Halo, style = Stroke(w * 2.5f))
+    drawPath(path, Ink.copy(alpha = alpha), style = Stroke(w))
+}

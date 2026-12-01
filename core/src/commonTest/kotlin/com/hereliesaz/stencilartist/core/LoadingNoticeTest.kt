@@ -66,4 +66,37 @@ class LoadingNoticeTest {
             assertFalse(notice.visible)
         }
     }
+
+    @Test
+    fun settingChangesNeverShowOrAdvanceTips() {
+        val idle = LoadingNotice().finish()
+        val updating = idle.begin(8, blocking = false)
+        assertFalse(updating.visible)
+        assertTrue(updating.processing && updating.updating && !updating.blocking)
+        assertEquals(idle.tipIndex, updating.tipIndex)
+        val done = updating.finish()
+        assertFalse(done.visible || done.processing || done.updating)
+        assertEquals(done, done.dismiss())
+        // The next blocking generation still gets the very first tip.
+        assertEquals(0, done.begin(8).tipIndex)
+    }
+
+    @Test
+    fun settingChangeDuringFirstLoadKeepsItBlockingWithoutAdvancing() {
+        val loading = LoadingNotice().begin(8)
+        val changed = loading.begin(8, blocking = false)
+        assertEquals(loading, changed)
+        assertFalse(changed.updating)
+        assertEquals(changed, changed.dismiss())
+    }
+
+    @Test
+    fun settingChangeAfterAcknowledgedTipDoesNotResurrectIt() {
+        val ready = LoadingNotice().begin(8).finish()
+        val updating = ready.begin(8, blocking = false)
+        assertFalse(updating.visible)
+        assertTrue(updating.updating)
+        assertEquals(ready.tipIndex, updating.tipIndex)
+        assertEquals(1, updating.begin(8).tipIndex)
+    }
 }

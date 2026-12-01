@@ -389,3 +389,14 @@ Each phase is a commit series on `ccr-14f6f879-ovc7dn`, one draft PR, verified b
 - [ ] Verify local checkpoint restoration after reload, Android activity recreation and process death; test corrupt data, blocked storage and interrupted writes.
 - [ ] Verify contextual tabs, mask/depth draft retention, paint/transform gesture exclusivity, fitted coordinate mapping and sheet diagnostics on actual Android and web devices.
 - [ ] Verify restored late sheet colours never migrate to different cut geometry, export settings persist, and pending generations remain non-exportable.
+
+## UI simplification: dropdown stages, relevant controls only, non-blocking updates, smooth extrusion
+
+Decisions (user): keep 3D scene but smooth the extrusion; depth relight is the default light mode; remove the second row of view tabs and move real alternatives into each stage as a small "Show" choice.
+
+- [x] Stage tabs become one dropdown menu naming the current stage (App.kt)
+- [x] Second tab row removed; each stage shows one fitting picture; alternatives live as a "Show" choice in that stage (App.kt)
+- [x] Controls show only what the chosen options need, on every stage (App.kt)
+- [x] Adjusting a setting never covers the preview with a tip; the previous image stays visible with a small "Updating" indicator; tips only for the first, heavy load (LoadingNotice, StencilState, Platform actuals)
+- [x] Light stage shows a live wireframe light and cone over the preview while a slider is moved, even when the render lags (new LightGuide.kt)
+- [x] 3D extrusion is smooth: edge-preserving depth smoothing before extrusion (core ReliefScene/DepthLighting + tests)
