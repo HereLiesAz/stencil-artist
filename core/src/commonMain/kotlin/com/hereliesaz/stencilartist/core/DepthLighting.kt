@@ -51,6 +51,12 @@ data class LightingParams(
     val receiverColor: Int = 0xFFFFFF,
     /** Gap behind the back cap, in relative scene units. */
     val receiverGap: Float = .05f,
+    /**
+     * Depth-smoothing strength for [DepthLighting.relight] and [ReliefScene.prepare]: 0 uses the raw
+     * depth and faceted normals; 1 (default) is an edge-preserving guided filter, smooth vertex
+     * normals and a soft rim; 2 is roughly twice the filter reach. Real depth edges stay sharp.
+     */
+    val smoothing: Float = 1f,
 ) {
     init {
         require(azimuth in -180f..180f && elevation in 0f..90f)
@@ -60,6 +66,7 @@ data class LightingParams(
         require(surfaceColor in 0..0xFFFFFF)
         require(flatMatteMix in 0f..1f)
         require(receiverColor in 0..0xFFFFFF && receiverGap in .01f.. .2f)
+        require(smoothing in 0f..2f)
     }
 
     /** Resolve the legacy key-light controls or the explicitly edited emitter list. */
@@ -205,12 +212,25 @@ object DepthLighting {
      * transparent background. Robust foreground contrast prevents distant background or a single
      * depth outlier from flattening the subject, with a floor to avoid amplifying tiny depth noise.
      * Matte mixing deliberately replaces baked RGB contrast; it is not recovered intrinsic albedo.
+     * Depth is first denoised with [DepthSmoothing] ([LightingParams.smoothing]; 0 disables).
      * Alpha and dimensions are unchanged. The original image is never mutated.
      */
     fun relight(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {
         require(depth.size == image.pixels.size) { "Depth doesn't match the image" }
         if (!params.enabled || params.depthStrength == 0f || depth.isEmpty()) return image
         require(depth.all { it.isFinite() && it in 0f..1f }) { "Depth must be normalized and finite" }
+        // Edge-preserving smoothing (masked guided filter) removes stair-steps and noise while
+        // keeping real depth discontinuities; the radius scales with image size.
+        val smoothed = if (params.smoothing > 0f) {
+            val weight = FloatArray(depth.size) { if (image.pixels[it] ushr 24 != 0) 1f else 0f }
+            DepthSmoothing.smooth(depth, weight, image.width, image.height,
+                radius = (max(image.width, image.height) / 100f * params.smoothing).roundToInt().coerceIn(1, 24),
+                epsilon = DepthSmoothing.epsilon(params.smoothing))
+        } else depth
+        return relightPrepared(image, smoothed, params)
+    }
+
+    private fun relightPrepared(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {
         val w = image.width
         val h = image.height
         val histogram = IntArray(256)
@@ -272,5 +292,96 @@ object DepthLighting {
                 (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
         }
         return RgbaImage(w, h, output)
+    }
+}
+
+/**
+ * Deterministic, pure-Kotlin edge-preserving depth smoothing. A masked guided filter (He et al.)
+ * self-guided by depth: flat noise and quantisation stairs are averaged away, linear ramps are
+ * reproduced, and steps larger than about sqrt(epsilon) survive. Every window is a separable
+ * running-sum box, so cost is O(pixels) per pass regardless of radius. Weights (0 outside the
+ * subject) use normalised convolution, so background depth never leaks into the subject.
+ */
+object DepthSmoothing {
+    /** Variance floor for a strength: edges steeper than ~0.07 normalised depth survive. */
+    fun epsilon(strength: Float): Float { val e = .035f * strength.coerceAtLeast(.25f); return e * e }
+
+    fun smooth(values: FloatArray, weight: FloatArray, w: Int, h: Int, radius: Int, epsilon: Float, passes: Int = 2): FloatArray {
+        require(values.size == w * h && weight.size == values.size)
+        if (radius <= 0 || values.isEmpty()) return values.copyOf()
+        val n = values.size
+        val total = box(weight, w, h, radius)
+        var cur = values.copyOf()
+        val tmp = FloatArray(n)
+        repeat(passes) {
+            for (i in 0 until n) tmp[i] = weight[i] * cur[i]
+            val mean = box(tmp, w, h, radius)
+            for (i in 0 until n) tmp[i] = weight[i] * cur[i] * cur[i]
+            val meanSq = box(tmp, w, h, radius)
+            val a = FloatArray(n); val b = FloatArray(n)
+            for (i in 0 until n) if (weight[i] > 0f && total[i] > 0f) {
+                val m = mean[i] / total[i]
+                val v = (meanSq[i] / total[i] - m * m).coerceAtLeast(0f)
+                a[i] = v / (v + epsilon); b[i] = m - a[i] * m
+            }
+            for (i in 0 until n) tmp[i] = weight[i] * a[i]
+            val ma = box(tmp, w, h, radius)
+            for (i in 0 until n) tmp[i] = weight[i] * b[i]
+            val mb = box(tmp, w, h, radius)
+            val next = cur.copyOf()
+            for (i in 0 until n) if (weight[i] > 0f && total[i] > 0f)
+                next[i] = ((ma[i] * cur[i] + mb[i]) / total[i]).coerceIn(0f, 1f)
+            cur = next
+        }
+        return cur
+    }
+
+    /** Chamfer distance, in cells, from each occupied cell to the nearest empty cell or image border. */
+    fun rimDistance(mask: BooleanArray, w: Int, h: Int): FloatArray {
+        val big = 1e6f
+        val d = FloatArray(mask.size) { if (mask[it]) big else 0f }
+        fun at(x: Int, y: Int) = if (x in 0 until w && y in 0 until h) d[y * w + x] else 0f
+        for (y in 0 until h) for (x in 0 until w) if (mask[y * w + x]) {
+            d[y * w + x] = minOf(at(x - 1, y) + 1f, at(x, y - 1) + 1f, at(x - 1, y - 1) + 1.4142f, at(x + 1, y - 1) + 1.4142f)
+        }
+        for (y in h - 1 downTo 0) for (x in w - 1 downTo 0) if (mask[y * w + x]) {
+            d[y * w + x] = minOf(d[y * w + x], at(x + 1, y) + 1f, at(x, y + 1) + 1f, at(x + 1, y + 1) + 1.4142f, at(x - 1, y + 1) + 1.4142f)
+        }
+        return d
+    }
+
+    /**
+     * Unit surface normals (xyz triples) of height field [height]; [zScale] converts height to
+     * pixel units (1 = one pixel of rise per unit). Differences never cross unmasked cells.
+     */
+    fun heightNormals(height: FloatArray, mask: BooleanArray, w: Int, h: Int, zScale: Float = 1f): FloatArray {
+        val out = FloatArray(height.size * 3)
+        fun grad(i: Int, b: Int, a: Int): Float {
+            val l = b >= 0 && mask[b]; val r = a >= 0 && mask[a]
+            return when { l && r -> (height[a] - height[b]) * .5f; l -> height[i] - height[b]; r -> height[a] - height[i]; else -> 0f }
+        }
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (!mask[i]) { out[i * 3 + 2] = 1f; continue }
+            val dx = grad(i, if (x > 0) i - 1 else -1, if (x + 1 < w) i + 1 else -1) * zScale
+            val dy = grad(i, if (y > 0) i - w else -1, if (y + 1 < h) i + w else -1) * zScale
+            val len = sqrt(dx * dx + dy * dy + 1f)
+            out[i * 3] = -dx / len; out[i * 3 + 1] = -dy / len; out[i * 3 + 2] = 1f / len
+        }
+        return out
+    }
+
+    private fun box(src: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val tmp = FloatArray(src.size); val out = FloatArray(src.size)
+        val prefix = DoubleArray(max(w, h) + 1)
+        for (y in 0 until h) {
+            for (x in 0 until w) prefix[x + 1] = prefix[x] + src[y * w + x]
+            for (x in 0 until w) tmp[y * w + x] = (prefix[minOf(w, x + r + 1)] - prefix[max(0, x - r)]).toFloat()
+        }
+        for (x in 0 until w) {
+            for (y in 0 until h) prefix[y + 1] = prefix[y] + tmp[y * w + x]
+            for (y in 0 until h) out[y * w + x] = (prefix[minOf(h, y + r + 1)] - prefix[max(0, y - r)]).toFloat()
+        }
+        return out
     }
 }

@@ -34,9 +34,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -77,6 +80,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -232,16 +237,7 @@ fun App() {
                 ) {
                     val wide = maxWidth >= WIDE_LAYOUT
                     Column(Modifier.fillMaxSize()) {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            items(STUDIO_STEPS.size) { index ->
-                                Choice(STUDIO_STEPS[index].first, selected = ui.step == index) {
-                                    ui.openStep(state, index)
-                                }
-                            }
-                        }
+                        StageMenu(state, ui)
                         if (wide) {
                             Row(Modifier.weight(1f).fillMaxWidth()) {
                                 Workspace(state, ui, pick, Modifier.weight(1f).fillMaxHeight())
@@ -266,6 +262,49 @@ fun App() {
                         onDismiss = state::dismissLoadingNotice,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** One dropdown replaces the row of stage tabs: the current stage, with every stage a tap away. */
+@Composable
+private fun StageMenu(state: StencilState, ui: StudioUi) {
+    var open by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Row(
+            Modifier.height(40.dp).clip(RoundedCornerShape(6.dp)).background(scheme.surfaceVariant)
+                .semantics { contentDescription = "Stage menu" }
+                .clickable(role = Role.Button) { open = true }
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(STUDIO_STEPS[ui.step].first, color = scheme.onSurface, style = MaterialTheme.typography.labelLarge)
+            Text("${ui.step + 1} / ${STUDIO_STEPS.size}", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            val ink = scheme.onSurface
+            Canvas(Modifier.size(10.dp, 6.dp)) {
+                val w = 1.5.dp.toPx()
+                drawLine(ink, Offset(0f, 0f), Offset(size.width / 2f, size.height), strokeWidth = w, cap = StrokeCap.Round)
+                drawLine(ink, Offset(size.width / 2f, size.height), Offset(size.width, 0f), strokeWidth = w, cap = StrokeCap.Round)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for ((index, stage) in STUDIO_STEPS.withIndex()) {
+                val current = index == ui.step
+                DropdownMenuItem(
+                    text = { Text(stage.first, fontWeight = if (current) FontWeight.Bold else FontWeight.Normal) },
+                    leadingIcon = {
+                        Box(Modifier.size(8.dp).background(if (current) scheme.onSurface else Color.Transparent, CircleShape))
+                    },
+                    onClick = { open = false; ui.openStep(state, index) },
+                    modifier = Modifier.semantics {
+                        contentDescription = stage.first
+                        role = Role.Button
+                        selected = current
+                    },
+                )
             }
         }
     }
@@ -412,40 +451,15 @@ private class StudioUi {
 @Composable
 private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modifier: Modifier) {
     val source = state.source
-    val views = buildList {
-        add(WorkspaceView.PREVIEW)
-        if (source != null) {
-            add(WorkspaceView.PREPARED)
-            if (ui.step == 1 && state.removeBackground) add(WorkspaceView.MASKING)
-            if (ui.step == 3) {
-                addAll(DEPTH_VIEWS)
-                if (state.lighting.enabled) { add(WorkspaceView.ORBIT); add(WorkspaceView.OCCLUSION) }
-            }
-            add(WorkspaceView.LAYERS)
-            if (ui.step == 6) add(WorkspaceView.CUT_RISKS)
-        }
-    }
-    val active = ui.view.takeIf { it in views } ?: WorkspaceView.PREVIEW
+    val active = ui.shownView(state)
+    // Keep the persisted value coherent with what the stage actually shows.
+    LaunchedEffect(active) { if (ui.view != active) ui.view = active }
     Column(modifier) {
         if (source != null) {
             val status = state.workspaceWarning ?: if (state.workspaceSaved) "Workspace saved" else "Saving workspace…"
             Text(status, modifier = Modifier.padding(horizontal = 8.dp).semantics { contentDescription = status },
                 style = MaterialTheme.typography.labelSmall,
                 color = if (state.workspaceWarning == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-        }
-        LazyRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(views.size) { index ->
-                val tab = views[index]
-                Choice(tab.label, active == tab) {
-                    ui.view = tab
-                    when (tab) {
-                        WorkspaceView.PREVIEW -> state.showProcessed(false)
-                        WorkspaceView.PREPARED -> state.showProcessed(true)
-                        else -> Unit
-                    }
-                }
-            }
         }
         when (active) {
             WorkspaceView.PREVIEW, WorkspaceView.PREPARED -> Preview(state, pick, Modifier.weight(1f).fillMaxWidth())
@@ -706,6 +720,53 @@ private fun PreviewPane(
     }
 }
 
+/** The one picture each stage opens on. */
+private fun stageDefaultView(state: StencilState, step: Int): WorkspaceView = when (step) {
+    1 -> if (state.removeBackground) WorkspaceView.MASKING else WorkspaceView.PREPARED
+    3, 4 -> WorkspaceView.PREPARED
+    6 -> WorkspaceView.LAYERS
+    else -> WorkspaceView.PREVIEW
+}
+
+/** Alternatives a stage offers in its own controls; the first is the default. */
+private fun stageViews(state: StencilState, step: Int): List<WorkspaceView> = when {
+    step == 3 && (state.lighting.enabled || state.flatLighting.enabled) -> buildList {
+        add(WorkspaceView.PREPARED); addAll(DEPTH_VIEWS)
+        if (state.lighting.enabled) { add(WorkspaceView.ORBIT); add(WorkspaceView.OCCLUSION) }
+    }
+    step == 6 -> listOf(WorkspaceView.LAYERS, WorkspaceView.PREVIEW, WorkspaceView.CUT_RISKS)
+    else -> listOf(stageDefaultView(state, step))
+}
+
+/** The stored view if this stage offers it, else the stage's default. */
+private fun StudioUi.shownView(state: StencilState): WorkspaceView =
+    if (state.source == null) WorkspaceView.PREVIEW
+    else view.takeIf { it in stageViews(state, step) } ?: stageDefaultView(state, step)
+
+/** Compact labelled choice of the picture a stage shows; the workspace has no tab row of its own. */
+@Composable
+private fun ShowChoice(state: StencilState, ui: StudioUi) {
+    val options = stageViews(state, ui.step)
+    if (options.size < 2) return
+    val current = ui.shownView(state)
+    Text("SHOW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (option in options) {
+            val label = when (option) {
+                WorkspaceView.PREPARED -> "Result"
+                WorkspaceView.PREVIEW -> "Compare"
+                WorkspaceView.DEPTH -> "Depth map"
+                else -> option.label
+            }
+            Choice(label, current == option) {
+                ui.view = option
+                if (option == WorkspaceView.PREPARED) state.showProcessed(true)
+                else if (option == WorkspaceView.PREVIEW) state.showProcessed(false)
+            }
+        }
+    }
+}
+
 /** Navigate through the studio without discarding unapplied mask or depth edits. */
 private fun StudioUi.openStep(state: StencilState, next: Int) {
     if (step == 1 && state.removeBackground && maskDraft != state.maskStrokes && next != step) {
@@ -714,11 +775,7 @@ private fun StudioUi.openStep(state: StencilState, next: Int) {
         state.fail("Apply or discard your depth edits before leaving Light.")
     } else if (next <= 0 || state.source != null) {
         step = next.coerceIn(STUDIO_STEPS.indices)
-        view = when {
-            step == 1 && state.removeBackground -> WorkspaceView.MASKING
-            step == 1 || step == 3 || step == 4 -> WorkspaceView.PREPARED
-            else -> WorkspaceView.PREVIEW
-        }
+        view = stageDefaultView(state, step)
         if (step == 1 || step == 3 || step == 4) state.showProcessed(true) else state.show(state.shownSheet)
     }
 }
@@ -808,14 +865,17 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
         state.workspaceWarning?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         state.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
 
-        if (step == 6 && view == WorkspaceView.CUT_RISKS) Section("Cut inspection") {
+        val shownView = shownView(state)
+        if (step == 6 && state.source != null) ShowChoice(state, ui)
+        if (step == 6 && shownView == WorkspaceView.CUT_RISKS) Section("Cut inspection") {
             LabelledSlider("Final width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { printWidthMm = it }
             LabelledSlider("Minimum safe stock bridge", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
             Text("Select a sheet in the workspace above to inspect its actual openings.", style = MaterialTheme.typography.bodySmall)
         }
 
         if (step == 1) Section("Background") {
-            Text("Removing the background usually means fewer cuts. Depth assistance can help uncertain edges; the app keeps confident foreground/background decisions.",
+            Text(if (state.removeBackground) "Removing the background usually means fewer cuts."
+                else "The whole frame, background included, will be stencilled.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DecisionCard("Cut out subject", "Keep the subject; remove surrounding scenery.",
@@ -832,6 +892,8 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                     DecisionCard("Mask only", "Use only the foreground mask; no depth refinement.",
                         !state.depthAssistedBackground, Modifier.weight(1f)) { state.depthAssistedBackground(false) }
                 }
+                if (state.depthAssistedBackground) Text("Depth assistance can help uncertain edges; the app keeps confident foreground/background decisions.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -846,15 +908,20 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
         }
 
         if (step == 4) Section("Source adjustments") {
-            Text("Adjust the isolated photograph or its 3D skin. Depth and the subject mask are estimated from the original image.", style = MaterialTheme.typography.bodySmall)
+            Text(if (state.lighting.enabled) "Adjust the isolated photograph or its 3D skin." else "Adjust the isolated photograph before lighting and separation.",
+                style = MaterialTheme.typography.bodySmall)
             ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments)
         }
 
         if (step == 3) Section("Depth + lighting") {
-            Text("Choose how to light the prepared image. Flat depth relight uses estimated surface normals without extrusion; the 3D scene supports geometric shadows.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val light = state.lighting
             val flat = state.flatLighting
+            val unlit = !light.enabled && !flat.enabled
+            Text(when {
+                flat.enabled -> "Flat depth relight shades the image with estimated surface normals, without extrusion."
+                light.enabled -> "The 3D scene extrudes the subject and supports geometric shadows."
+                else -> "The image keeps the lighting it already has."
+            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Choice("Original", !light.enabled && !flat.enabled) {
                     if (flat.enabled) state.updateFlatLighting(flat.copy(enabled = false))
@@ -867,6 +934,7 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                     state.updateLighting(light.copy(enabled = true))
                 }
             }
+            if (!unlit) ShowChoice(state, ui)
             if (flat.enabled) {
                 Text("Matte mix replaces baked-in image colours with a white surface, making new depth lighting visible even in dark areas. This is surface shading, not cast shadows.", style = MaterialTheme.typography.bodySmall)
                 LabelledSlider("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
@@ -980,7 +1048,7 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
             }
         }
 
-        if (step == 3) Section("Edit depth geometry") {
+        if (step == 3 && (state.lighting.enabled || state.flatLighting.enabled)) Section("Edit depth geometry") {
             val original = state.source
             val subject = state.depthSubject
             val inferred = state.inferredDepth
@@ -1001,7 +1069,8 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
 
         if (step == 2) {
         Section("Separate by") {
-            Text("Colour matches hues to your paint set. Tone maps brightness to any chosen colours in paint order, including for a solid relief.",
+            Text(if (state.mode == SeparationMode.COLOUR) "Colour matches hues to your paint set."
+                else "Tone maps brightness to any chosen colours in paint order, including for a solid relief.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DecisionCard("By colour", "Match the source or render to any selected paint colours.",
@@ -1061,10 +1130,9 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
 
         }
         if (step == 5) {
-        Text("Brush strokes shape broad openings with directional marks. Classic preserves the original cut geometry.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Smoothing is a median filter and must be odd: the slider counts in steps of two.
-        if (advancedEdges) Text("Smoothing reduces speckled edges; closing seals tiny gaps. Bias moves tonal thresholds. Inspect small details after each change.",
+        if (advancedEdges) Text("Smoothing reduces speckled edges; closing seals tiny gaps. " +
+            (if (state.mode == SeparationMode.TONE) "Bias moves tonal thresholds. " else "") + "Inspect small details after each change.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (advancedEdges) LabelledSlider("Smoothing", "${state.smoothing} px", (state.smoothing - 1) / 2f, 0f..15f) {
             state.setSmoothing(it.roundToInt() * 2 + 1)
@@ -1113,7 +1181,8 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
             }
         }
         OutlinedButton(onClick = { advancedEdges = !advancedEdges }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (advancedEdges) "Hide edge adjustments" else "Fine-tune smoothing, closing and tonal bias")
+            Text(if (advancedEdges) "Hide edge adjustments"
+                else if (state.mode == SeparationMode.TONE) "Fine-tune smoothing, closing and tonal bias" else "Fine-tune smoothing and closing")
         }
         if (state.mode == SeparationMode.TONE && advancedEdges) {
             LabelledSlider("Tonal bias", tone.bias.let { if (it > 0) "+$it" else "$it" }, tone.bias.toFloat(), -100f..100f) {
@@ -1561,9 +1630,8 @@ private fun PrintSection(
                     }, Modifier.weight(1f))
                 }
             }
-            OutlinedButton(
+            if (PrintSizing.hasSliver(widthMm, aspect, page, mount)) OutlinedButton(
                 onClick = { onWidth(PrintSizing.snapToWholePages(widthMm, aspect, page, mount)) },
-                enabled = PrintSizing.hasSliver(widthMm, aspect, page, mount),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (mount == null) "Fit to whole pages" else "Fit to whole boards") }
         }
@@ -1732,7 +1800,9 @@ internal fun Section(title: String, content: @Composable () -> Unit) {
  * Zoom and pan affect both bitmap and brush coordinates. Pending edits are retained by Controls. */
 @Composable
 private fun SubjectMaskControls(source: RgbaImage, ui: StudioUi, committed: List<MaskStroke>, onApply: () -> Unit) = with(ui) {
-    Text("Red marks excluded background. Tap an area to select it, or use Brush for precise corrections. Two fingers zoom and pan. Apply before continuing.",
+    Text((if (maskOverlay) "Red marks excluded background. " else "Only the kept subject is shown. ") +
+        (if (maskRegion) "Tap an area to select it, or use Brush for precise corrections. " else "Paint with one finger. ") +
+        "Two fingers zoom and pan. Apply before continuing.",
         style = MaterialTheme.typography.bodySmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Choice("Select area", maskRegion) { maskRegion = true; view = WorkspaceView.MASKING }
@@ -1862,13 +1932,13 @@ private fun DepthGeometryControls(subject: RgbaImage, ui: StudioUi,
     LabelledSlider("Smoothing passes", draft.smoothingPasses.toString(), draft.smoothingPasses.toFloat(), 0f..4f) {
         onEdit(draft.copy(smoothingPasses = it.roundToInt()))
     }
-    LabelledSlider("Smoothing edge tolerance", (draft.edgeThreshold * 100).roundToInt().toString() + "%", draft.edgeThreshold, .01f..1f) {
+    if (draft.smoothingPasses > 0) LabelledSlider("Smoothing edge tolerance", (draft.edgeThreshold * 100).roundToInt().toString() + "%", draft.edgeThreshold, .01f..1f) {
         onEdit(draft.copy(edgeThreshold = it))
     }
     LabelledSlider("Flatten amount", (draft.flatten * 100).roundToInt().toString() + "%", draft.flatten, 0f..1f) {
         onEdit(draft.copy(flatten = it))
     }
-    LabelledSlider("Flatten height", (draft.flattenTarget * 100).roundToInt().toString() + "%", draft.flattenTarget, 0f..1f) {
+    if (draft.flatten > 0f) LabelledSlider("Flatten height", (draft.flattenTarget * 100).roundToInt().toString() + "%", draft.flattenTarget, 0f..1f) {
         onEdit(draft.copy(flattenTarget = it))
     }
     LabelledSlider("Far clamp", (draft.low * 100).roundToInt().toString() + "%", draft.low, 0f.. .99f) {

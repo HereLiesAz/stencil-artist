@@ -544,6 +544,13 @@ class StencilState(
     /** Actual processing state, not whether its completed notice is still visible. */
     val busy: Boolean get() = loadingNotice.processing
 
+    /**
+     * Re-processing after a setting change: the previous picture stays on screen, no tip or blur is
+     * shown and interaction is not blocked. [busy] is still true, so exports stay disabled and the
+     * pending (or stale) stencil is never exportable. Show a thin bar driven by [processingProgress].
+     */
+    val updating: Boolean get() = loadingNotice.updating
+
     /** Consume an acknowledgement only after the current job has ended. */
     fun dismissLoadingNotice() {
         loadingNotice = loadingNotice.dismiss()
@@ -628,7 +635,7 @@ class StencilState(
         lateColours = saved.lateColours
         keptUnused = saved.keptUnused.toSet()
         preview = argbToImageBitmap(saved.source.pixels, saved.source.width, saved.source.height)
-        remake(settle = false, requestDepth = depthRequested, restoring = true)
+        remake(settle = false, requestDepth = depthRequested, restoring = true, blocking = true)
     }
 
     private var run: Job? = null
@@ -651,8 +658,12 @@ class StencilState(
         viewProcessedImage = false
         shownSheet = null
         message = null
+        // A newly opened image defaults to depth relight (flat mode); Original stays selectable.
+        // Restored workspaces go through restoreCheckpoint and keep exactly what was saved.
+        flatLighting = flatLighting.copy(enabled = true)
+        lighting = lighting.copy(enabled = false)
         preview = argbToImageBitmap(image.pixels, image.width, image.height)
-        remake(settle = false)
+        remake(settle = false, blocking = true)
     }
 
     fun fail(text: String) {
@@ -836,7 +847,12 @@ class StencilState(
      * Makes the stencil again. With [settle], waits a moment first, so dragging a slider makes one
      * stencil when the drag pauses and not one per pixel of travel.
      */
-    private fun remake(settle: Boolean, requestDepth: Boolean = false, restoring: Boolean = false) {
+    private fun remake(
+        settle: Boolean,
+        requestDepth: Boolean = false,
+        restoring: Boolean = false,
+        blocking: Boolean = false,
+    ) {
         val image = source ?: return
         if (!restoring) lateColours = emptyList()
         val restoredColours = lateColours
@@ -859,12 +875,17 @@ class StencilState(
         val assist = depthAssistedBackground
         val request = ++generation
         run?.cancel()
-        reliefScene = null
-        automaticMask = null
-        depthSubject = null
-        separation = null
-        paintLayers = emptyList()
-        loadingNotice = loadingNotice.begin(LOADING_TIPS.size)
+        // Only a newly opened image clears the old picture. A setting change keeps the last good
+        // picture, scene and layers on screen until the new result replaces them; busy keeps
+        // every export and edit disabled meanwhile.
+        if (blocking) {
+            reliefScene = null
+            automaticMask = null
+            depthSubject = null
+            separation = null
+            paintLayers = emptyList()
+        }
+        loadingNotice = loadingNotice.begin(LOADING_TIPS.size, blocking)
         processingProgress = 0f
         run = scope.launch {
             // Diagnostics are local and opt-in. No image content, paths or network telemetry.
@@ -951,6 +972,7 @@ class StencilState(
                 } else adjusted
                 if (generation != request) return@launch
                 profileStage("original_light_ms")
+                reliefScene = null // never pair a previous scene with this generation's result
                 val renderedImage = if (wantedFlatLighting.enabled && effectiveDepth != null) {
                     val map = effectiveDepth
                     withContext(Dispatchers.Default) { DepthLighting.relight(compensated, map, wantedFlatLighting) }
@@ -1031,6 +1053,7 @@ class StencilState(
                 processed = lit
                 if (result == null) {
                     separation = null
+                    paintLayers = emptyList()
                     message = failure
                     // Show the base image, not the previous stencil, which no longer matches the settings.
                     preview = argbToImageBitmap(lit.pixels, lit.width, lit.height)
