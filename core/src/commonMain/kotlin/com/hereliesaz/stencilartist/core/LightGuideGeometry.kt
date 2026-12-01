@@ -10,9 +10,9 @@ import kotlin.math.tan
 data class GuidePoint(val x: Float, val y: Float)
 
 /**
- * Pure geometry for the live light guide overlay. Convention: azimuth 0 is a light
- * above the subject (screen up), positive azimuth swings clockwise towards screen right,
- * +-180 is below. Elevation 0 is grazing (light far out at the rim), 90 is overhead (centre).
+ * Pure geometry for the live light guide overlay. Convention matches
+ * DepthLighting.relight: azimuth 0 is a light at screen right, +90 is below (screen y runs
+ * down), +-180 is at screen left and -90 is above. Elevation 0 is grazing (light far out at the rim), 90 is overhead (centre).
  */
 object LightGuideGeometry {
     private const val DEG = (PI / 180.0).toFloat()
@@ -20,7 +20,7 @@ object LightGuideGeometry {
     /** Unit direction on screen from the subject centre towards the light. */
     fun directionToLight(azimuthDeg: Float): GuidePoint {
         val a = azimuthDeg * DEG
-        return GuidePoint(sin(a), -cos(a))
+        return GuidePoint(cos(a), sin(a))
     }
 
     /** Light position in unit space; distance from centre is cos(elevation), so overhead sits at the centre. */

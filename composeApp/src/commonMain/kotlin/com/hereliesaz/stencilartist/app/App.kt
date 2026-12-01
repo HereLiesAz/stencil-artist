@@ -231,7 +231,7 @@ fun App() {
                 if (!ready) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Restoring workspace…") }
                 } else BoxWithConstraints(
-                    Modifier.fillMaxSize().then(if (notice.visible) Modifier.blur(8.dp) else Modifier),
+                    Modifier.fillMaxSize().then(if (notice.visible && notice.blocking) Modifier.blur(8.dp) else Modifier),
                 ) {
                     val wide = maxWidth >= WIDE_LAYOUT
                     Column(Modifier.fillMaxSize()) {
@@ -348,6 +348,8 @@ private class StudioUi {
     var depthHardness: Float by mutableStateOf(.75f)
     var depthTarget: Float by mutableStateOf(.5f)
     var yaw: Float by mutableStateOf(35f)
+    /** Bumped on every light-slider change; the live light guide shows while it is fresh. */
+    var lightPoke: Int by mutableStateOf(0)
     var pitch: Float by mutableStateOf(20f)
     var printWidthMm: Float by mutableStateOf(203.2f)
     var safeBridgeWidthMm: Float by mutableStateOf(1.5f)
@@ -467,7 +469,14 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
     val active = ui.shownView(state)
     // Keep the persisted value coherent with what the stage actually shows.
     LaunchedEffect(active) { if (ui.view != active) ui.view = active }
-    Column(modifier) {
+    var adjusting by remember { mutableStateOf(false) }
+    LaunchedEffect(ui.lightPoke) {
+        if (ui.lightPoke > 0) { adjusting = true; delay(900); adjusting = false }
+    }
+    val flatLight = state.flatLighting
+    val guideOn = ui.step == 3 && flatLight.enabled && lightGuideVisible(adjusting, state.updating)
+    Box(modifier) {
+    Column(Modifier.fillMaxSize()) {
         if (source != null) {
             val status = state.workspaceWarning ?: if (state.workspaceSaved) "Workspace saved" else "Saving workspace…"
             Text(status, modifier = Modifier.padding(horizontal = 8.dp).semantics { contentDescription = status },
@@ -556,6 +565,14 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
                 }
             }
         }
+    }
+    if (state.updating) {
+        LinearProgressIndicator(progress = { state.processingProgress },
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp).semantics { contentDescription = "Updating" })
+    }
+    if (guideOn) {
+        LightGuide(flatLight.azimuth, flatLight.elevation, flatLight.intensity, null, Modifier.matchParentSize())
+    }
     }
 }
 
@@ -951,13 +968,13 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
             if (flat.enabled) {
                 Text("Matte mix replaces baked-in image colours with a white surface, making new depth lighting visible even in dark areas. This is surface shading, not cast shadows.", style = MaterialTheme.typography.bodySmall)
                 LabelledSlider("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
-                    state.updateFlatLighting(flat.copy(azimuth = it))
+                    ui.lightPoke++; state.updateFlatLighting(flat.copy(azimuth = it))
                 }
                 LabelledSlider("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
-                    state.updateFlatLighting(flat.copy(elevation = it))
+                    ui.lightPoke++; state.updateFlatLighting(flat.copy(elevation = it))
                 }
                 LabelledSlider("Intensity", oneDecimal(flat.intensity), flat.intensity, 0f..2f) {
-                    state.updateFlatLighting(flat.copy(intensity = it))
+                    ui.lightPoke++; state.updateFlatLighting(flat.copy(intensity = it))
                 }
                 LabelledSlider("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) {
                     state.updateFlatLighting(flat.copy(ambient = it))

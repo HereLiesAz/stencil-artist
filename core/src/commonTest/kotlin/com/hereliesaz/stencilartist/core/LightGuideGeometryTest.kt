@@ -7,17 +7,17 @@ import kotlin.test.assertTrue
 class LightGuideGeometryTest {
     private fun near(a: Float, b: Float) = assertTrue(LightGuideGeometry.nearlyEqual(a, b, 1e-3f), "$a != $b")
 
-    @Test fun azimuthZeroPointsUpAndNinetyRight() {
-        val up = LightGuideGeometry.directionToLight(0f)
-        near(up.x, 0f); near(up.y, -1f)
-        val right = LightGuideGeometry.directionToLight(90f)
+    @Test fun azimuthZeroPointsRightAndNinetyDown() {
+        val right = LightGuideGeometry.directionToLight(0f)
         near(right.x, 1f); near(right.y, 0f)
+        val down = LightGuideGeometry.directionToLight(90f)
+        near(down.x, 0f); near(down.y, 1f)
     }
 
     @Test fun overheadSitsAtCentreAndGrazingAtRim() {
         val top = LightGuideGeometry.lightPosition(45f, 90f)
         near(top.x, 0f); near(top.y, 0f)
-        val rim = LightGuideGeometry.lightPosition(180f, 0f)
+        val rim = LightGuideGeometry.lightPosition(90f, 0f)
         near(rim.x, 0f); near(rim.y, 1f)
     }
 
