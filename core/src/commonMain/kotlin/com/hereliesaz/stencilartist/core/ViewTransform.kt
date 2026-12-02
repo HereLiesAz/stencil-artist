@@ -38,9 +38,17 @@ data class ViewTransform(val scale: Float = 1f, val panX: Float = 0f, val panY: 
     fun transformedBy(
         focusX: Float, focusY: Float, factor: Float, dx: Float, dy: Float,
         contentW: Float, contentH: Float, viewW: Float, viewH: Float,
-    ): ViewTransform =
-        zoomedAbout(focusX, focusY, factor, contentW, contentH, viewW, viewH)
-            .pannedBy(dx, dy, contentW, contentH, viewW, viewH)
+    ): ViewTransform {
+        if (!factor.isFinite() || factor <= 0f) return pannedBy(dx, dy, contentW, contentH, viewW, viewH)
+        val next = (scale * factor).coerceIn(MIN_SCALE, MAX_SCALE)
+        val ratio = next / scale
+        // Zoom and travel combine before the single clamp, so a pinch at the edge keeps its displacement.
+        return ViewTransform(
+            next,
+            panX * ratio + focusX * (1f - ratio) + dx,
+            panY * ratio + focusY * (1f - ratio) + dy,
+        ).clamped(contentW, contentH, viewW, viewH)
+    }
 
     /** Double tap: back to 1x when zoomed in, otherwise 2x about the tapped point. */
     fun doubleTapped(

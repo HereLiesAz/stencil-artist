@@ -56,4 +56,11 @@ class ViewTransformTest {
         assertEquals(2f, z.scale)
         near(z.panX, 30f)
     }
+
+    @Test fun pinchOutAtEdgeKeepsCentroidTravel() {
+        // Zoom 2x -> 1.5x at the right edge while the fingers travel left: clamp once, after combining.
+        val z = ViewTransform(2f, 100f, 0f).transformedBy(0f, 0f, 0.75f, -25f, 0f, 200f, 200f, 200f, 200f)
+        near(z.scale, 1.5f)
+        near(z.panX, 50f)
+    }
 }

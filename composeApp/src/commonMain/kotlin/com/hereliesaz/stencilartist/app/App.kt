@@ -305,10 +305,10 @@ private fun StageMenuList(state: StencilState, ui: StudioUi, onClose: () -> Unit
     Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClick = onClose)
         .semantics { contentDescription = "Close stage menu" })
     Surface(
-        Modifier.padding(start = 8.dp, top = 64.dp).width(180.dp),
+        Modifier.padding(start = 8.dp, top = 64.dp, bottom = 8.dp).width(180.dp),
         shape = RoundedCornerShape(6.dp), color = scheme.surfaceVariant, tonalElevation = 6.dp, shadowElevation = 8.dp,
     ) {
-        Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((index, stage) in STUDIO_STEPS.withIndex()) {
                 val current = index == ui.step
                 Row(
@@ -782,11 +782,12 @@ private fun PreviewPane(
                                 }
                             }
                         } while (event.changes.any { it.pressed })
-                        // A plain tap on the picture also puts the light there.
-                        if (!multi && !moved) light?.invoke(origin + last)
                     }
                 }
-                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { tapped(it, size) }) },
+                .pointerInput(Unit) {
+                    // A single tap puts the light there; onTap waits out the double-tap window, so a double tap only zooms.
+                    detectTapGestures(onDoubleTap = { tapped(it, size) }, onTap = { light?.invoke(origin + it) })
+                },
             contentAlignment = Alignment.Center,
         ) {
             Image(
