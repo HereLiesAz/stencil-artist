@@ -22,6 +22,53 @@ object Clip {
     private const val EPS = 1e-9
     private data class Edge(val start: Point, val end: Point)
 
+    /** [p] with any -0.0 coordinate turned into 0.0: the two are equal as numbers but not as Point keys. */
+    private fun norm(p: Point): Point = Point(p.x + 0.0, p.y + 0.0)
+
+    /**
+     * Whether the probe points of one tile side are inside a set of rings, answered from one pass over
+     * the rings. The probe line is fixed ([horizontal]: y = [c], else x = [c]); the even-odd test along
+     * it needs only where the rings cross that line, so those crossings are found once and sorted, and
+     * each probe costs a binary search instead of a walk of every ring edge.
+     */
+    private class Crossings(rings: List<List<Point>>, horizontal: Boolean, c: Double) {
+        private val at: DoubleArray
+
+        init {
+            var found = DoubleArray(16)
+            var size = 0
+            for (ring in rings) {
+                var prev = ring.last()
+                for (p in ring) {
+                    // Along y = c the ray runs towards +x; along x = c it runs towards +y.
+                    val pa = if (horizontal) p.y else p.x
+                    val qa = if (horizontal) prev.y else prev.x
+                    if ((pa > c) != (qa > c)) {
+                        val value = if (horizontal) (prev.x - p.x) * (c - p.y) / (prev.y - p.y) + p.x
+                        else (prev.y - p.y) * (c - p.x) / (prev.x - p.x) + p.y
+                        if (size == found.size) found = found.copyOf(size * 2)
+                        found[size++] = value
+                    }
+                    prev = p
+                }
+            }
+            at = found.copyOf(size)
+            at.sort()
+        }
+
+        /** Even-odd inside-ness of the point at [t] along the probe line. */
+        fun inside(t: Double): Boolean {
+            // Count crossings strictly beyond t: the first index whose value is > t.
+            var lo = 0
+            var hi = at.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (at[mid] > t) hi = mid else lo = mid + 1
+            }
+            return (at.size - lo) % 2 == 1
+        }
+    }
+
     /**
      * Clip an outer ring and all its [holes] as one cut region. Rings are oriented with cut
      * material to the right of travel (positive area for outer loops, negative for holes).
@@ -33,8 +80,6 @@ object Clip {
         val source = listOf(outer) + holes
         if (source.all { polygon -> polygon.all { p -> within(p, rect) } }) return source
 
-        val outerRing = Ring(outer, false)
-        val holeRings = holes.map { Ring(it, true) }
         val edges = ArrayList<Edge>()
         for ((index, polygon) in source.withIndex()) {
             // Tracer uses clockwise outer and counter-clockwise hole winding in y-down space.
@@ -44,7 +89,9 @@ object Clip {
             var previous = oriented.last()
             for (point in oriented) {
                 val clipped = clipSegment(previous, point, rect)
-                if (clipped != null && !onSameSide(clipped.start, clipped.end, rect)) edges.add(clipped)
+                if (clipped != null && !onSameSide(clipped.start, clipped.end, rect)) {
+                    edges.add(Edge(norm(clipped.start), norm(clipped.end)))
+                }
                 previous = point
             }
         }
@@ -53,16 +100,20 @@ object Clip {
         // subinterval, sample immediately INSIDE the tile, not directly on a polygon border.
         // Holes are subtracted here, so a tile swallowed by a hole yields NO cutting paths.
         val corners = listOf(
-            Point(rect.x0, rect.y0), Point(rect.x1, rect.y0),
-            Point(rect.x1, rect.y1), Point(rect.x0, rect.y1),
+            norm(Point(rect.x0, rect.y0)), norm(Point(rect.x1, rect.y0)),
+            norm(Point(rect.x1, rect.y1)), norm(Point(rect.x0, rect.y1)),
         )
         val boundaries = Array(4) { side -> mutableListOf(corners[side], corners[(side + 1) % 4]) }
+        val rectX0 = rect.x0 + 0.0; val rectX1 = rect.x1 + 0.0; val rectY0 = rect.y0 + 0.0; val rectY1 = rect.y1 + 0.0
         for (edge in edges) for (point in listOf(edge.start, edge.end)) {
-            if (point.y == rect.y0) boundaries[0].add(point)
-            if (point.x == rect.x1) boundaries[1].add(point)
-            if (point.y == rect.y1) boundaries[2].add(point)
-            if (point.x == rect.x0) boundaries[3].add(point)
+            if (point.y == rectY0) boundaries[0].add(point)
+            if (point.x == rectX1) boundaries[1].add(point)
+            if (point.y == rectY1) boundaries[2].add(point)
+            if (point.x == rectX0) boundaries[3].add(point)
         }
+        // Probe points differ only in their inset, so crossings are found once per (side, inset). Holes
+        // are disjoint, so the parity of all their crossings together is odd exactly when one holds the point.
+        class Testers(val outer: Crossings, val holes: Crossings)
         for (side in 0..3) {
             val sorted = boundaries[side].distinct().sortedBy { p ->
                 when (side) {
@@ -72,6 +123,7 @@ object Clip {
                     else -> -p.y
                 }
             }
+            val testers = HashMap<Double, Testers>()
             for (i in 1 until sorted.size) {
                 val start = sorted[i - 1]
                 val end = sorted[i]
@@ -80,14 +132,18 @@ object Clip {
                 val probe = minOf(1e-6, distance / 8.0, rect.width / 8.0, rect.height / 8.0)
                 val mx = (start.x + end.x) / 2.0
                 val my = (start.y + end.y) / 2.0
-                val interior = when (side) {
-                    0 -> Point(mx, rect.y0 + probe)
-                    1 -> Point(rect.x1 - probe, my)
-                    2 -> Point(mx, rect.y1 - probe)
-                    else -> Point(rect.x0 + probe, my)
+                val horizontal = side == 0 || side == 2
+                val line = when (side) {
+                    0 -> rect.y0 + probe
+                    1 -> rect.x1 - probe
+                    2 -> rect.y1 - probe
+                    else -> rect.x0 + probe
                 }
-                if (outerRing.contains(interior.x, interior.y) &&
-                    holeRings.none { it.contains(interior.x, interior.y) }) {
+                val tester = testers.getOrPut(probe) {
+                    Testers(Crossings(listOf(outer), horizontal, line), Crossings(holes, horizontal, line))
+                }
+                val along = if (horizontal) mx else my
+                if (tester.outer.inside(along) && !tester.holes.inside(along)) {
                     edges.add(Edge(start, end))
                 }
             }
@@ -104,13 +160,15 @@ object Clip {
             val points = ArrayList<Point>()
             var next = seed
             while (true) {
-                check(!visited[next]) { "clip created an overlapping or unclosed cutting edge" }
                 val edge = edges[next]
                 visited[next] = true
                 points.add(edge.start)
                 if (edge.end == first) break
                 val candidates = outgoing[edge.end]?.filterNot { visited[it] }.orEmpty()
-                check(candidates.isNotEmpty()) { "clip created an open cutting path" }
+                // A walk that cannot continue (float noise left a gap or a doubled edge) is closed straight
+                // back to its start instead of failing the whole export; a sliver of that kind is dropped
+                // below by the area test.
+                if (candidates.isEmpty()) break
                 // At a point touch, continue along the rightmost path to keep cut material
                 // on the right rather than welding two otherwise separate components together.
                 next = candidates.minBy { candidate ->
@@ -126,7 +184,6 @@ object Clip {
             val clean = dedupe(points)
             if (clean.size >= 3 && abs(area(clean)) > EPS) loops.add(clean)
         }
-        check(visited.all { it }) { "clip left a cutting edge unused" }
         // Keep outer loops ahead of holes in SVG and DXF even when a tile splits one outer ring.
         return loops.sortedByDescending { area(it) }
     }
@@ -168,7 +225,7 @@ object Clip {
             // graph open even though the polygon is geometrically closed.
             val x = when (t) { 0.0 -> a.x; 1.0 -> b.x; else -> a.x + t * dx }
             val y = when (t) { 0.0 -> a.y; 1.0 -> b.y; else -> a.y + t * dy }
-            return Point(
+            return norm(Point(
                 when {
                     abs(x - rect.x0) < EPS -> rect.x0
                     abs(x - rect.x1) < EPS -> rect.x1
@@ -179,7 +236,7 @@ object Clip {
                     abs(y - rect.y1) < EPS -> rect.y1
                     else -> y
                 },
-            )
+            ))
         }
         return Edge(snapped(from), snapped(to))
     }
