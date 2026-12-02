@@ -574,11 +574,14 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
                     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, scene, light, yaw, pitch, shadowOnly, effects) {
                         value = null
                         delay(80)
-                        val rendered = withContext(Dispatchers.Default) {
-                            val image = scene.renderOrbit(light, yaw, pitch, shadowOnly)
-                            if (shadowOnly) image else effects.apply(image)
-                        }
-                        value = argbToImageBitmap(rendered.pixels, rendered.width, rendered.height)
+                        // A failed diagnostic render must leave the placeholder, never end the session.
+                        val rendered = runCatching {
+                            withContext(Dispatchers.Default) {
+                                val image = scene.renderOrbit(light, yaw, pitch, shadowOnly)
+                                if (shadowOnly) image else effects.apply(image)
+                            }
+                        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+                        value = rendered?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
                     }
                     bitmap?.let { DiagnosticImage(it, active.label, Modifier.weight(1f).fillMaxWidth()) }
                         ?: WorkspacePlaceholder("Rendering ${active.label}", Modifier.weight(1f))
@@ -1118,7 +1121,7 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                     }
                     DecisionCard("Solid colour", "Coat the entire relief; use scene lighting for shading.",
                         !light.useSourceTexture, Modifier.weight(1f)) {
-                        state.updateLighting(light.copy(useSourceTexture = false))
+                        state.updateLighting(light.copy(useSourceTexture = false, surfaceColor = state.baseColour))
                     }
                 }
                 if (!light.useSourceTexture) {
