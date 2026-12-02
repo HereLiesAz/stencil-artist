@@ -271,6 +271,7 @@ fun App() {
                     }
                 }
                 if (ready && stageMenuOpen) StageMenuList(state, ui) { stageMenuOpen = false }
+                if (ready) LicencesEntry()
                 if (notice.visible) {
                     val advice = LOADING_TIPS[notice.tipIndex]
                     PlatformLoadingNotice(

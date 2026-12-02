@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.awt.Color
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
@@ -53,7 +54,7 @@ kotlin {
             implementation(compose.components.resources)
             implementation(libs.compose.material3)
             implementation(libs.kotlinx.coroutines.core)
-            implementation("com.github.HereLiesAz.convey:convey:c91ef3e")
+            implementation("com.github.HereLiesAz.convey:convey:c91ef3e85fdfbe97b8d86a3448481389642fe54a")
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
@@ -157,9 +158,62 @@ val generateBrandWebIcons by tasks.registering {
     }
 }
 
+// Licences that travel with the web build: the Azrienoch font (SIL OFL 1.1, bundled as a Compose
+// resource) and ONNX Runtime Web (MIT; the npm package ships no licence file, so docs/OnnxRuntime-MIT.txt
+// carries the text) both ship in licenses/.
+
+// The service worker's cache version is a hash of every heavy file the build ships, so replacing a
+// model, the ONNX runtime, the zxing reader or the paint catalogue under the same name can never be
+// served from an old cache, and nobody has to remember to bump a number (see sw.js).
+val serviceWorkerVersion by tasks.registering {
+    val staged = rootProject.tasks.named("stageModels")
+    dependsOn(staged, copyOnnxRuntimeWeb, copyZxingWasm)
+    val heavyFiles = files(
+        rootProject.layout.buildDirectory.dir("staged-models"),
+        copyOnnxRuntimeWeb.map { it.destinationDir },
+        copyZxingWasm.map { it.destinationDir },
+        layout.projectDirectory.file("src/wasmJsMain/resources/sw.js"),
+    )
+    inputs.files(heavyFiles)
+    val output = layout.buildDirectory.file("generated/sw-version.txt")
+    outputs.file(output)
+    doLast {
+        val digest = MessageDigest.getInstance("SHA-256")
+        heavyFiles.asFileTree.files.sortedBy { it.invariantSeparatorsPath }.forEach { file ->
+            digest.update(file.name.toByteArray())
+            file.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+        }
+        output.get().asFile.apply { parentFile.mkdirs() }.writeText(digest.digest().joinToString("") { "%02x".format(it) }.take(16))
+    }
+}
+
 tasks.named<ProcessResources>("wasmJsProcessResources") {
     from(generateBrandWebIcons)
     from(copyOnnxRuntimeWeb) { into("ort") }
+    from(rootProject.layout.projectDirectory.file("docs/OnnxRuntime-MIT.txt")) { into("licenses") }
     from(copyZxingWasm) { into("zxing") }
-    from(rootProject.layout.projectDirectory.dir("models")) { into("models") }
+    from(rootProject.layout.projectDirectory.file("docs/Azrienoch-OFL.txt")) { into("licenses") }
+    // models/ comes from the shared staging task: no paints.tsv unless -PpaintsLicenceCleared=true.
+    from(rootProject.layout.buildDirectory.dir("staged-models")) { into("models") }
+    dependsOn(rootProject.tasks.named("stageModels"), serviceWorkerVersion)
+    val versionFile = layout.buildDirectory.file("generated/sw-version.txt")
+    inputs.file(versionFile)
+    filesMatching("sw.js") {
+        filter { line -> line.replace("__BUILD_VERSION__", versionFile.get().asFile.readText().trim()) }
+    }
+}
+
+// The webpack source map (stencil-artist.js.map) is a debugging aid, not part of what is published:
+// it would hand out the whole original bundle. Remove it from the distribution (CI asserts it is gone).
+tasks.matching { it.name == "wasmJsBrowserDistribution" }.configureEach {
+    doLast {
+        fileTree(layout.buildDirectory.dir("dist")) { include("**/*.map") }.forEach { it.delete() }
+    }
 }

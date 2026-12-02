@@ -8,6 +8,11 @@ same Kotlin makes the same stencil on every target.
 
 Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
 
+**Licence:** source available, all rights reserved. The source may be read and commented on; it may not be
+used, copied, modified or redistributed without permission (see [`LICENSE`](LICENSE)). Third-party components
+keep their own licences ([`NOTICE`](NOTICE)). Public builds do not include the paint catalogue unless built
+with `-PpaintsLicenceCleared=true`.
+
 ## What it does today
 
 - A single local editing checkpoint resumes the working image, current stage, palette, lighting,

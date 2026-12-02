@@ -16,6 +16,10 @@ actual fun rememberCatalogueLoader(): CatalogueLoader {
 /** Reads from the APK's assets, where `models/` is packaged (see androidApp/build.gradle.kts). */
 private class AssetCatalogueLoader(private val context: Context) : CatalogueLoader {
     override suspend fun readBytes(fileName: String): ByteArray = withContext(Dispatchers.IO) {
-        context.assets.open(fileName).use { it.readBytes() }
+        try {
+            context.assets.open(fileName).use { it.readBytes() }
+        } catch (_: java.io.FileNotFoundException) {
+            throw CatalogueUnavailableException()
+        }
     }
 }

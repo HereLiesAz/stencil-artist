@@ -14,10 +14,17 @@ val versionFile = Properties().apply {
 fun versionPart(name: String): Int = versionFile.getProperty(name)?.trim()?.toIntOrNull() ?: 0
 val appVersionName: String = (findProperty("versionName") as String?)?.takeIf { it.isNotBlank() }
     ?: listOf("versionMajor", "versionMinor", "versionPatch", "versionBuild").joinToString(".") { versionPart(it).toString() }
-// Without an explicit code: major, minor and patch packed two digits each, then the build number,
-// so a higher version always has a higher code. Never below 1, which Android requires.
+// Without an explicit code: major, minor and patch packed two digits each, then the build number in
+// the last three digits (MMmmPPBBB, e.g. 0.9.5.1 -> 905001), so a higher version always has a higher
+// code. Each part is clamped to its width so an out-of-range part can never spill into its neighbour.
+// Never below 1, which Android requires. Releases do not use this: the central release workflow
+// passes -PversionCode (version.properties holds the last one, 57), so those codes are unchanged.
 val appVersionCode: Int = (findProperty("versionCode") as String?)?.toIntOrNull()
-    ?: maxOf(1, ((versionPart("versionMajor") * 100 + versionPart("versionMinor")) * 100 + versionPart("versionPatch")) * 1000 + versionPart("versionBuild"))
+    ?: maxOf(
+        1,
+        ((versionPart("versionMajor").coerceIn(0, 99) * 100 + versionPart("versionMinor").coerceIn(0, 99)) * 100 +
+            versionPart("versionPatch").coerceIn(0, 99)) * 1000 + versionPart("versionBuild").coerceIn(0, 999),
+    )
 
 // The central closed-alpha Play profile opts into R8 and Play-specific update behavior.
 val playRelease = providers.gradleProperty("stencilPlayRelease").orNull == "true"
@@ -58,9 +65,17 @@ android {
 
     // The models live once, at the repository root, and are packaged from there. Stored
     // uncompressed: ONNX weights do not compress, and reading an asset is faster without inflating.
-    sourceSets["main"].assets.directories.add(rootProject.file("models").path)
+    // The root `stageModels` task copies models/ without paints.tsv unless -PpaintsLicenceCleared=true
+    // (models/paints.NOTICE.txt: not licensed for public release). It must finish before assets are merged.
+    sourceSets["main"].assets.directories.add(rootProject.layout.buildDirectory.dir("staged-models").get().asFile.path)
     androidResources {
         noCompress += "onnx"
+    }
+}
+
+tasks.configureEach {
+    if (name == "preBuild" || (name.startsWith("merge") && name.endsWith("Assets")) || name.contains("Lint", ignoreCase = true)) {
+        dependsOn(":stageModels")
     }
 }
 

@@ -410,3 +410,20 @@ Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey:0
 - [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy
 - [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can
 - [ ] Verify: core tests, web build, browser-smoke, artist-workflow-diagnostic, CI incl. emulator
+
+## Audit remediation
+
+- [x] B1 Paint catalogue not shipped publicly: `stageModels` (root build) leaves out paints.tsv unless `-PpaintsLicenceCleared=true`; app shows "isn't available in this build". OWNER DECISION still needed on licensing before the flag is ever set.
+- [x] B2 PRIVACY_POLICY.md rewritten from the code (Hugging Face, fonts.gstatic.com, update check, camera/ML Kit, backup).
+- [x] B3 Backup rules (`dataExtractionRules`, `fullBackupContent`) exclude model-cache, neural-models, workspace.
+- [x] B4 convey pinned to full SHA; `gradle/verification-metadata.xml` (sha256) added.
+- [x] B5 `distributionSha256Sum` for gradle-9.9.1-bin; wrapper validation in every CI job that runs gradlew.
+- [x] B6 ci-report pinned to a commit; id-token only per job (ci-report needs OIDC); version comments on pinned actions.
+- [x] B7 Web depth model verified with SHA-256 before ONNX Runtime sees it.
+- [x] B8 Content-Security-Policy meta; checked with tools/tests/csp-check.py and browser-smoke.
+- [x] B9 Service worker cache version generated from content hash; `cache.put` awaited and caught.
+- [x] B10 No source map in dist; yarn.lock committed and failing on drift; ort/zxing are same-origin, lock-pinned (no SRI).
+- [x] B11 LICENSE (all rights reserved, source available), NOTICE, licences bundled in web dist, in-app Licences screen.
+- [x] B12 CI asserts public artifacts carry no paints.tsv / private fonts / source map (tools/ci/assert-public-artifacts.sh).
+- [x] B13 Artifact uploads fail if empty; ci-report gets the real status and per-step outcomes.
+- [x] B14 versionCode comment and maths agree; no released value changes.
