@@ -1309,7 +1309,7 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                     StrokeEngine.COMPOSITIONAL -> listOf(NeuralModelPart.COMPOSITIONAL_REGION, NeuralModelPart.COMPOSITIONAL_PAINTER)
                     StrokeEngine.PROCEDURAL -> emptyList()
                 }
-                if (parts.isNotEmpty()) Text("Single-pass stencil strokes from the pretrained model.", style = MaterialTheme.typography.bodySmall)
+                if (parts.isNotEmpty()) Text("Single-pass stencil strokes from a model you import: none is bundled, so import the file(s) below first.", style = MaterialTheme.typography.bodySmall)
                 for (part in parts) OutlinedButton(onClick = { importModel(part) }) { Text("Import ${part.fileName}") }
             }
             if (state.strokeBased && state.strokeEngine == StrokeEngine.PROCEDURAL) {

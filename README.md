@@ -23,11 +23,11 @@ Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
 
 - Opens an image, removes its background on the device (U²-Net), and separates the subject into
   sheets, **by tone** (a grey ramp) or **by colour** (the picture's own paint colours).
-- Any number of sheets, each with its own colour: greys by default in Tone mode, the colours found
+- Any number of sheets (up to 256 by tone, `TonalSeparator.MAX_SHEETS`, one per 8-bit brightness level; up to 1024 by colour), each with its own colour: greys by default in Tone mode, the colours found
   in the image in Colour mode.
 - Depth-assisted background removal combines U²-Net saliency and relative depth around uncertain
   subject edges, preserving confident segmentation and falling back if depth is unavailable.
-- Inspect each actual cut sheet at the selected physical width: unsupported-island and fine-opening markers, cut boundaries, and narrow-stock screening against the chosen minimum bridge width. Diagnostics are never exported or applied as cuts.
+- Inspect each actual cut sheet at the selected physical width: unsupported-island and fine-opening markers, cut boundaries, and narrow-stock screening against the chosen minimum bridge width. The Inspect view's coloured diagnostic raster and markers are on-screen only: they are never written to any export (PNG, ZIP, StencilPack, print PDF, SVG, DXF, HPGL, G-code) and never applied as cuts. The print PDF is separate: it prints its own text cutting tips (see Print PDF below), found by the same island and fine-opening detector.
 - Explicit RGB/can palettes can be selected before opening an image or choosing a rendering mode. Locked palettes retain their exact colours through rendering; changing count retains existing slots up to the new count and supplies editable suggestions for new slots. Automatic palettes remain optional.
 - Edit inferred depth in Light: paint raise/lower/set/smooth/flatten strokes with zoom/pan, strength and hardness; global edge-preserving smoothing, flattening, clamp and gamma remap; depth, false-colour and shaded previews, undo/reset/discard and explicit Apply. Both flat relighting and the 3D mesh use the corrected field. Subject alpha, original inference and chosen palette remain separate.
 - Two independent, non-destructive adjustment stacks: source/skin and final stencil image. Each provides levels/auto-levels, a draggable monotone value curve, exposure, brightness, contrast, gamma, shadows/highlights, saturation, warmth/tint, grayscale/invert, despeckle, edge-preserving smoothing, blur, sharpening, local contrast and hue-preserving value posterization. All lighting paths use the final adjusted pixels; alpha is preserved.
@@ -84,7 +84,7 @@ Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
   then per sheet an assembly map and the tiled pages. Nothing is trimmed: pages are laid left to right, top to
   bottom, each on top of the earlier ones, with the paper edge on thin guide marks the page underneath prints. A fixed
   3 mm border is unprintable, so at every join there is a 3 mm strip of blank paper (the top page's margin);
-  the artwork either side is at its true place and cut lines simply continue across the strip. Printouts label trapped islands and
+  the artwork either side is at its true place and cut lines simply continue across the strip. The printout's text tips (ISLAND, fine cut) label trapped islands and
   delicate openings in either cutaway areas or surviving stock, whichever is nearer and safely fits without crossing a cut. Gradient-lift painting notes stay on surviving stock. Tile codes avoid cut lines; a note that cannot safely fit goes to a
   non-cutting reference page beside the affected detail. Pages with nothing to cut are skipped and
   shown as blank on the map.
@@ -112,6 +112,20 @@ following the processed image's luminance contours. Areas narrower than the chos
 keep their original solid, potentially blotchy, paint openings rather than forcing strokes. Small, thin features and the black base stay untouched; stencil
 islands created by new gaps are filled back in. Explicit semantic reconstruction of
 exposed islands is still outstanding. See [the implementation and limitations](docs/STROKE_ISLANDS.md).
+
+**Neural stroke engines (Android only, models not bundled).** With Brush marks selected, the app also
+offers `StrokeEngine.TRANSFORMER` (Paint Transformer, needs `paint-transformer.onnx`) and
+`StrokeEngine.COMPOSITIONAL` (Compositional painter, needs `compositional-region.onnx` and
+`compositional-painter.onnx`) beside the default Procedural one. No weights ship with the app or
+this repository: you convert the checkpoints yourself and import each file with its **Import
+<file>** button. The importer copies the file into app-private storage, rejects anything over
+150 MB (`Inference.android.kt`), and requires the exact SHA-256 hash and ONNX input/output port names
+expected for that part (`NeuralModelPart`), so a different or wrongly converted file is refused. The
+web build has no import: the buttons are not offered there and an import attempt reports that it
+requires Android. The predicted marks are applied by `NeuralStrokeMask` only as optional negative space
+inside existing cut openings, limited to broad interiors, removing at most 20% of a sheet's opening area by default,
+never touching the base sheet, used only when the stencil has 16 sheets or fewer, and every newly kept area must connect to border-supported stock, so
+a model cannot add loose islands.
 
 ## Cutter files
 
@@ -141,8 +155,10 @@ Printing on paper is the separate **Print PDF** section (see below), not a cutte
 
 The formats are checked by parsing them back and with outside readers (ezdxf, pypdf, a browser).
 **None has been loaded into the cutter applications named above or run on a machine.** Cut a test
-piece first. Islands (a region enclosed by a cut) are traced faithfully and will fall out; nothing
-adds bridges yet.
+piece first. Islands (a region enclosed by a cut) are traced faithfully in the exported cutter
+files, which add no bridges of their own. Bridges exist only upstream, in the stencil itself: island
+planning (see above) can add concealed negative-stroke bridges, repaint islands from later layers, or
+add small later-layer marks before export; whatever remains is flagged, not fixed, and will fall out.
 
 ## Print PDF
 
