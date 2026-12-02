@@ -6,7 +6,7 @@ A Compose Multiplatform app: Android, and an installable web app. The stencil to
 [GraffitiXR](https://github.com/HereLiesAz/GraffitiXR) and was carried over without OpenCV, so the
 same Kotlin makes the same stencil on every target.
 
-Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
+Status and roadmap: [`tasks/todo.md`](tasks/todo.md) (open checkpoints are listed there; the latest `main` CI run passed on 2026-12-02).
 
 ## What it does today
 
@@ -74,7 +74,7 @@ Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
 - The guided studio begins with Image, then Subject (automatic isolation and manual remove/restore brush), then Palette (layer count, colour or tonal mapping, optional specific RGB/cans), Light and Adjust, followed by Edges, Inspect, Images, Print and Cutter. Choosing paints upfront constrains separation; deciding later lets the artist assign paint to the existing sheets in Inspect without changing cuts.
 - Loading shows one different tip per process start or restart with determinate progress. The workspace is modal until the current process succeeds or fails; Continue or any tap then dismisses the same tip.
-- A persistent source/result comparison (or single-image view) supports synchronized pinch-zoom and panning on both panes, plus explicit zoom and reset buttons. The result may show the processed image, finished stencil, or any sheet alone. Visual and touch behavior still require device verification.
+- A persistent source/result comparison (or single-image view) supports pinch-zoom and panning; both panes read one shared view transform (`ViewTransform` state in `App.kt`), so they move together by construction (the on-screen feel has not been measured), plus explicit zoom and reset buttons. The result may show the processed image, finished stencil, or any sheet alone. Visual and touch behavior still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
   transparent PNG; or every sheet plus the composite in one ZIP. Also exports a versioned
   [StencilPack](docs/STENCILPACK_V1.md) with individually named, aligned PNG sheets for
@@ -269,12 +269,10 @@ again for two seconds while it stays in view. A barcode can also be typed.
   Android, macOS and ChromeOS). Elsewhere (iPhone Safari, Firefox, Chrome on Windows and Linux) it falls back to
   [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT, the reader build only; its licence is `zxing/LICENSE` in
   the web build). The fallback is not part of the app bundle: `scanner.js` loads it on the first scan, from `zxing/`
-  next to the page, and the service worker keeps it for offline use. It is a 946 kB WebAssembly file (411 kB gzipped)
-  and 37 kB of JavaScript (13 kB gzipped); a browser with a `BarcodeDetector` never downloads it. Frames are
+  next to the page, and the service worker keeps it for offline use. Measured 2026-12-02 on the built `composeApp/build/dist` output (`gzip -9`): `zxing/zxing_reader.wasm` is 946,598 bytes (411,418 gzipped) and `zxing/zxing_reader.js` is 37,020 bytes (12,893 gzipped); these will drift with the zxing-wasm version; a browser with a `BarcodeDetector` never downloads it. Frames are
   decoded about 8 times a second, scaled to at most 960 px on the long side.
 - **Android decoding.** CameraX and ML Kit's on-device barcode scanner, the bundled model (no Play services download,
-  works offline). It adds about 13.6 MB to the release APK (arm64 and armeabi-v7a, not minified), most of it ML Kit's
-  native library.
+  works offline). Size impact, measured 2026-12-02 by listing the contents of the unsigned release APK built 2026-11-23 (85.4 MB total, arm64 and armeabi-v7a, not minified): ML Kit's `libbarhopper_v3.so` is 4.9 MB (arm64) and 3.2 MB (armeabi-v7a) and its three bundled `.tflite` models total 0.9 MB, about 9.1 MB of files in all, not counting its share of the dex. A with/without-ML-Kit A/B build was not run, so the earlier "13.6 MB" figure is withdrawn.
 - **Integrated:** The My cans picker scans and accepts manually typed barcodes, adds known cans
   without toggling off already-selected ones, and offers catalogue search to identify unknown codes.
   A recognized can without a colour value cannot form a stencil layer.
