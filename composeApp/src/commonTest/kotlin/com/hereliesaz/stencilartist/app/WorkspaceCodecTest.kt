@@ -1,0 +1,233 @@
+package com.hereliesaz.stencilartist.app
+
+import com.hereliesaz.stencilartist.core.*
+import com.hereliesaz.stencilartist.core.export.Paper
+import com.hereliesaz.stencilartist.core.paint.PaintMode
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The checkpoint format: exact round trips, the legacy layouts, and tolerance of odd values vs. strictness about structure. */
+class WorkspaceCodecTest {
+    private val image = RgbaImage(2, 2, intArrayOf(0xFF102030.toInt(), 0x80FFFFFF.toInt(), 0x00000000, 0xFFABCDEF.toInt()))
+
+    private fun populated(): WorkspaceSnapshot {
+        val light = SceneLight(SceneLightKind.SPOT, 10f, 20f, 2f, 1.5f, 0x123456, 2, false, 40f, .1f, -.2f, .3f)
+        val lighting = LightingParams(
+            enabled = true, azimuth = -90f, elevation = 33f, intensity = 1.2f, ambient = .4f, depthStrength = 5f,
+            extrusionThickness = .2f, reverseDepth = true, castShadows = false, lights = listOf(light, SceneLight()),
+            useSourceTexture = false, surfaceColor = 0xABCDEF, flatMatteMix = .5f, receiverEnabled = true,
+            receiverColor = 0x112233, receiverGap = .1f,
+        )
+        val adjustments = ImageAdjustments(
+            exposure = .5f, brightness = .1f, contrast = -.2f, gamma = 1.5f, black = .1f, white = .9f, autoLevels = true,
+            shadows = .2f, highlights = -.3f, saturation = 1.4f, warmth = .1f, tint = -.1f, grayscale = true, invert = true,
+            despeckle = true, edgeSmooth = 3, blur = 2, sharpen = .5f, clarity = .4f, posterize = 4,
+            curve = ToneCurve(5, 70, 130, 200, 250),
+        )
+        val stroke = MaskStroke(listOf(MaskPoint(1f, 2f), MaskPoint(3f, 4f)), 6f, restore = true, region = false)
+        val region = MaskStroke(listOf(MaskPoint(.5f, .5f)), 2f, restore = false, region = true)
+        val depth = DepthEdits(
+            strokes = listOf(DepthStroke(listOf(MaskPoint(1f, 1f)), 3f, DepthBrush.SMOOTH, .5f, .6f, .7f)),
+            smoothingPasses = 2, edgeThreshold = .3f, flatten = .4f, flattenTarget = .6f, low = .1f, high = .8f, gamma = 1.3f,
+        )
+        return WorkspaceSnapshot(
+            StencilSnapshot(
+                source = image, mode = SeparationMode.COLOUR,
+                toneParams = TonalParams(3, 7, 3, -20, Base.AUTO, listOf(0x000000, 0x808080, 0xFFFFFF)),
+                colorParams = ColorParams(3, 5, 2, ColorOrder.AUTO, listOf(0xFF0000, 0x00FF00, 0x0000FF)),
+                removeBackground = true, depthAssistedBackground = true, lighting = lighting,
+                flatLighting = lighting.copy(enabled = false), originalLightCompensation =
+                    OriginalLightCompensation(.5f, 30f, 40f, .3f, 4f, true),
+                sourceAdjustments = adjustments, preparedAdjustments = adjustments.copy(blur = 1),
+                maskStrokes = listOf(stroke, region), depthEdits = depth, strokeBased = true,
+                strokeEngine = StrokeEngine.COMPOSITIONAL, strokeWidthPixels = 13, paintMode = PaintMode.entries.last(),
+                pickCount = 29, savedCans = "cans:abc", savedAllowed = "brands:x", shownSheet = 1, viewProcessedImage = true,
+                keptUnused = listOf(0, 2), depthRequested = true,
+                lateColours = listOf(LateColour(1, 0x445566, 2, 2, "AQ==")),
+            ),
+            StudioUiSnapshot(
+                step = 6, view = WorkspaceView.CUT_RISKS, maskDraft = listOf(stroke), depthDraft = depth,
+                maskRestore = true, maskOverlay = false, maskRadius = 12.125f, maskRegion = false,
+                depthMode = DepthBrush.FLATTEN, depthRadius = 8.375f, depthStrength = .3f, depthHardness = .2f, depthTarget = .9f,
+                yaw = -40f, pitch = 15f, printWidthMm = 333.25f, safeBridgeWidthMm = 2f, cutterFormat = CutterFormat.GCODE,
+                cutterFitChoice = 2, cutterCustomWidthMm = 100.5, cutterCustomHeightMm = 200.5, cutterRollWidthMm = 610.0,
+                cutterEdgeMm = 5.0, cutterOverlapMm = 8.0, cutterCutLines = false, gcodeLaser = false, gcodeFeed = 900.0,
+                gcodeTravel = 5000.0, gcodePower = 800.0, gcodePasses = 3, gcodeSafeZ = 4.0, gcodeCutZ = -2.0,
+                paper = Paper("Custom", 100.0, 200.0), customWidthMm = 150.0, customHeightMm = 250.0, landscape = true,
+                mountMode = 1, boardWidthIn = 30.0, boardHeightIn = 40.0, borderIn = 1.5,
+            ),
+        )
+    }
+
+    private fun assertSame(expected: WorkspaceSnapshot, actual: WorkspaceSnapshot) {
+        assertEquals(expected.stencil.source.width, actual.stencil.source.width)
+        assertEquals(expected.stencil.source.pixels.toList(), actual.stencil.source.pixels.toList())
+        assertEquals(expected.stencil.copy(source = image), actual.stencil.copy(source = image))
+        assertEquals(expected.ui, actual.ui)
+    }
+
+    private fun roundTrip(value: WorkspaceSnapshot): WorkspaceSnapshot {
+        val key = WorkspaceCodec.sourceKey(value.stencil.source)
+        val main = WorkspaceCodec.encode(value, key)
+        assertEquals(key, WorkspaceCodec.sourceKeyOf(main))
+        return WorkspaceCodec.decode(main, WorkspaceCodec.encodeSource(value.stencil.source))
+    }
+
+    /** Splits a codec string into its length-prefixed tokens. */
+    private fun tokens(encoded: String): MutableList<String> {
+        val out = ArrayList<String>()
+        var at = 0
+        while (at < encoded.length) {
+            val colon = encoded.indexOf(':', at)
+            val length = encoded.substring(at, colon).toInt()
+            out += encoded.substring(colon + 1, colon + 1 + length)
+            at = colon + 1 + length
+        }
+        return out
+    }
+
+    private fun join(tokens: List<String>) = tokens.joinToString("") { "${it.length}:$it" }
+
+    @Test fun fullyPopulatedSnapshotRoundTrips() {
+        val value = populated()
+        assertSame(value, roundTrip(value))
+    }
+
+    @Test fun sourceKeyDependsOnContentAndSize() {
+        val other = RgbaImage(2, 2, image.pixels.copyOf().also { it[3] = 1 })
+        assertEquals(WorkspaceCodec.sourceKey(image), WorkspaceCodec.sourceKey(RgbaImage(2, 2, image.pixels.copyOf())))
+        assertTrue(WorkspaceCodec.sourceKey(image) != WorkspaceCodec.sourceKey(other))
+        assertTrue(WorkspaceCodec.sourceKey(RgbaImage(1, 4, image.pixels)) != WorkspaceCodec.sourceKey(image))
+    }
+
+    @Test fun checkpointDoesNotEmbedTheImage() {
+        val value = populated()
+        val main = WorkspaceCodec.encode(value, WorkspaceCodec.sourceKey(image))
+        assertTrue(main.length < WorkspaceCodec.encodeSource(image).length + 4000)
+        assertTrue(WorkspaceCodec.encodeSource(image) !in main)
+    }
+
+    @Test fun version2WithInlineImageStillReads() {
+        val value = populated()
+        assertSame(value, WorkspaceCodec.decode(WorkspaceCodec.encodeLegacy(value)))
+        assertNull(WorkspaceCodec.sourceKeyOf(WorkspaceCodec.encodeLegacy(value)))
+    }
+
+    /**
+     * v1 predates the per-stroke `region` flag and the UI's `maskRegion` flag. The repository history holds no
+     * v1 writer, so the fixture is the v2 layout with exactly those tokens removed and the version string rewritten.
+     */
+    @Test fun version1FixtureReadsWithLegacyDefaults() {
+        val ui = populated().ui
+        val value = WorkspaceSnapshot(
+            populated().stencil.copy(maskStrokes = listOf(MaskStroke(listOf(MaskPoint(1f, 2f)), 4f, restore = true))),
+            ui.copy(maskDraft = emptyList(), maskRegion = true),
+        )
+        val v2 = tokens(WorkspaceCodec.encodeLegacy(value))
+        val flipped = tokens(WorkspaceCodec.encodeLegacy(
+            WorkspaceSnapshot(
+                value.stencil.copy(maskStrokes = listOf(MaskStroke(listOf(MaskPoint(1f, 2f)), 4f, restore = true, region = true))),
+                value.ui.copy(maskRegion = false),
+            )))
+        val differing = v2.indices.filter { v2[it] != flipped[it] }
+        assertEquals(2, differing.size, "exactly the stroke region flag and the UI maskRegion flag differ")
+        val v1 = v2.toMutableList()
+        v1[0] = "stencil-workspace/1"
+        differing.sortedDescending().forEach { v1.removeAt(it) }
+        val decoded = WorkspaceCodec.decode(join(v1))
+        assertEquals(false, decoded.stencil.maskStrokes.single().region)
+        assertEquals(true, decoded.ui.maskRegion)
+        assertEquals(value.stencil.toneParams, decoded.stencil.toneParams)
+        assertEquals(value.ui.cutterFormat, decoded.ui.cutterFormat)
+        assertEquals(image.pixels.toList(), decoded.stencil.source.pixels.toList())
+    }
+
+    @Test fun unknownEnumNamesFallBackToDefaults() {
+        val value = populated()
+        val key = WorkspaceCodec.sourceKey(image)
+        val replaced = tokens(WorkspaceCodec.encode(value, key)).map {
+            when (it) {
+                "COLOUR", "COMPOSITIONAL", "CUT_RISKS", "GCODE", "FLATTEN", "SPOT", "SMOOTH" -> "FROM_THE_FUTURE"
+                PaintMode.entries.last().name -> "FROM_THE_FUTURE"
+                else -> it
+            }
+        }
+        val decoded = WorkspaceCodec.decode(join(replaced), WorkspaceCodec.encodeSource(image))
+        assertEquals(SeparationMode.TONE, decoded.stencil.mode)
+        assertEquals(StrokeEngine.PROCEDURAL, decoded.stencil.strokeEngine)
+        assertEquals(PaintMode.FREE, decoded.stencil.paintMode)
+        assertEquals(WorkspaceView.PREVIEW, decoded.ui.view)
+        assertEquals(CutterFormat.SVG, decoded.ui.cutterFormat)
+        assertEquals(DepthBrush.RAISE, decoded.ui.depthMode)
+        assertEquals(SceneLightKind.DIRECTIONAL, decoded.stencil.lighting.lights!!.first().kind)
+        // Everything unrelated survives.
+        assertEquals(value.ui.printWidthMm, decoded.ui.printWidthMm)
+        assertEquals(value.stencil.sourceAdjustments, decoded.stencil.sourceAdjustments)
+    }
+
+    private fun MutableList<String>.only(value: String): Int {
+        assertEquals(1, count { it == value }, "sentinel $value must occur exactly once")
+        return indexOf(value)
+    }
+
+    @Test fun outOfRangeAndNonFiniteNumbersAreRepairedNotFatal() {
+        val value = populated()
+        val tokens = tokens(WorkspaceCodec.encode(value, WorkspaceCodec.sourceKey(image)))
+        tokens[tokens.only("333.25")] = "1.0E9"
+        tokens[tokens.only("12.125")] = "NaN"
+        tokens[tokens.only("8.375")] = "Infinity"
+        tokens[tokens.only("6")] = "99"
+        tokens[tokens.only("13")] = "5000"
+        tokens[tokens.only("29")] = "0"
+        val decoded = WorkspaceCodec.decode(join(tokens), WorkspaceCodec.encodeSource(image))
+        assertEquals(1000f, decoded.ui.printWidthMm)
+        assertTrue(decoded.ui.maskRadius.isFinite() && decoded.ui.maskRadius >= .5f)
+        assertTrue(decoded.ui.depthRadius.isFinite() && decoded.ui.depthRadius >= .5f)
+        assertEquals(9, decoded.ui.step)
+        assertEquals(StrokeStyler.MAX_BRUSH_WIDTH_PIXELS, decoded.stencil.strokeWidthPixels)
+        assertEquals(1, decoded.stencil.pickCount)
+    }
+
+    @Test fun constructorRuleViolationsFallBackPerObject() {
+        val value = populated()
+        val key = WorkspaceCodec.sourceKey(image)
+        // 250 / 130 / 70 / 200 / 5 is not an ascending tone curve; the adjustments keep everything else.
+        val tokens = tokens(WorkspaceCodec.encode(value, key))
+        val at = tokens.indexOf("70") // first of the two curves: the source adjustments
+        assertTrue(tokens[at - 1] == "5" && tokens[at + 3] == "250")
+        tokens[at - 1] = "250"
+        val decoded = WorkspaceCodec.decode(join(tokens), WorkspaceCodec.encodeSource(image))
+        assertEquals(ToneCurve(), decoded.stencil.sourceAdjustments.curve)
+        assertEquals(value.stencil.sourceAdjustments.exposure, decoded.stencil.sourceAdjustments.exposure)
+    }
+
+    @Test fun unusableStrokesAreDroppedNotFatal() {
+        val value = populated()
+        val withBadStroke = value.copy(stencil = value.stencil.copy(
+            maskStrokes = listOf(MaskStroke(listOf(MaskPoint(1f, 1f)), 3.375f, false))))
+        val tokens = tokens(WorkspaceCodec.encode(withBadStroke, WorkspaceCodec.sourceKey(image)))
+        // Corrupt the only mask stroke's radius to NaN: it clamps to a default radius rather than dropping the file.
+        tokens[tokens.only("3.375")] = "NaN"
+        val decoded = WorkspaceCodec.decode(join(tokens), WorkspaceCodec.encodeSource(image))
+        assertNotNull(decoded.stencil.maskStrokes.firstOrNull())
+    }
+
+    @Test fun truncatedInputIsReportedAsCorruptNeverAsASilentPartialRead() {
+        val value = populated()
+        val key = WorkspaceCodec.sourceKey(image)
+        val blob = WorkspaceCodec.encodeSource(image)
+        val main = WorkspaceCodec.encode(value, key)
+        for (cut in listOf(0, 1, 5, 20, main.length / 4, main.length / 2, main.length - 20, main.length - 1)) {
+            assertFailsWith<CorruptWorkspace>("cut at $cut") { WorkspaceCodec.decode(main.substring(0, cut), blob) }
+        }
+        assertFailsWith<CorruptWorkspace> { WorkspaceCodec.decode(main + "1:x", blob) }
+        assertFailsWith<CorruptWorkspace> { WorkspaceCodec.decode(main, blob.substring(0, blob.length / 2)) }
+        assertFailsWith<CorruptWorkspace> { WorkspaceCodec.decode(main, null) }
+        assertFailsWith<CorruptWorkspace> { WorkspaceCodec.decode("17:stencil-workspace/9") }
+        assertFailsWith<CorruptWorkspace> { WorkspaceCodec.decode("not a checkpoint") }
+    }
+}
