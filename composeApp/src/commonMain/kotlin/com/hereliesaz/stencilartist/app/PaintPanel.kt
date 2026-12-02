@@ -1,6 +1,12 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.hereliesaz.stencilartist.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -117,7 +123,7 @@ internal fun PaintSection(state: StencilState) {
                 if (state.catalogueLoading) "Loading the paint catalogue..." else state.catalogueError ?: "The paint catalogue isn't loaded.",
                 style = MaterialTheme.typography.bodySmall, color = subdued,
             )
-            if (!state.catalogueLoading) OutlinedButton(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+            if (!state.catalogueLoading) OutlinedButton(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Try again") }
             return@Section
         }
         when (state.paintMode) {
@@ -169,7 +175,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
             items(sheets.size) { index ->
                 val rgb = sheets[index].color
                 Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(6.dp))
+                    Modifier.size(48.dp).clip(RoundedCornerShape(6.dp))
                         .border(if (editing == index) 3.dp else 1.dp,
                             if (editing == index) scheme.primary else scheme.outline, RoundedCornerShape(6.dp))
                         .clickable(enabled = !state.busy, role = Role.Button) {
@@ -179,7 +185,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                         .semantics { contentDescription = "Edit palette slot ${index + 1} colour ${PaletteColor.hex(rgb)}" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Swatch(rgb, 40.dp)
+                    Swatch(rgb, 44.dp)
                     Text("${index + 1}", style = MaterialTheme.typography.labelMedium,
                         color = if (Color(rgb).isLight()) Color.Black else Color.White)
                 }
@@ -240,7 +246,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 )
                 if (!state.catalogueLoading) {
-                    OutlinedButton(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+                    OutlinedButton(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Try again") }
                 }
             }
             Text("CUSTOM RGB COLOUR", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
@@ -270,22 +276,25 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                 val value = (draft shr shift) and 0xFF
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("$label $value", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(74.dp))
+                    fun nudge(d: Int) { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, (value + d).coerceIn(0, 255))) }
+                    ArrowButton("\u2212", "$label channel decrease", enabled = value > 0) { nudge(-1) }
                     Slider(
                         value = value.toFloat(),
                         onValueChange = { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, it.roundToInt())) },
                         valueRange = 0f..255f,
-                        modifier = Modifier.weight(1f).semantics { contentDescription = "$label channel" },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "$label channel" },
                     )
+                    ArrowButton("+", "$label channel increase", enabled = value < 255) { nudge(1) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { editing = null }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                OutlinedButton(onClick = { editing = null }, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
                 OutlinedButton(
                     onClick = {
                         if (candidate != null && applyColor(index, candidate)) editing = null
                     },
                     enabled = candidate != null && !duplicate && (candidate != current || (!existing && !custom)) && !state.busy,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).touchTarget(),
                 ) { Text("Apply colour") }
             }
         }
@@ -352,7 +361,7 @@ private fun MyCans(state: StencilState) {
     var open by remember { mutableStateOf(false) }
     val chosen = state.selected.filter { it.rgb != null }
     val layers = chosen.map { it.rgb }.distinct().size
-    OutlinedButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().touchTarget()) {
         Text(if (open) "Close the can picker" else if (chosen.isEmpty()) "Choose cans" else "Choose cans (${chosen.size} chosen)")
     }
     if (open) CanPicker(state)
@@ -406,7 +415,7 @@ private fun CanPicker(state: StencilState) {
             Spacer(Modifier.weight(1f))
             if (chosen.isNotEmpty()) Text(
                 "Clear all", style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.clickable(role = Role.Button) { state.clearCans() }.padding(4.dp),
+                modifier = Modifier.touchTarget().clickable(role = Role.Button) { state.clearCans() }.padding(horizontal = 8.dp, vertical = 12.dp),
             )
         }
         if (chosen.isEmpty()) {
@@ -524,12 +533,30 @@ private fun CanBrowser(
 /** One can top in the grid: only cans with a known colour reach this composable. */
 @Composable
 private fun CanTile(can: Can, selected: Boolean, artIndex: Int = 0, onOpen: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     Column(
-        Modifier.width(56.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onOpen)
+        Modifier.width(56.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+            .combinedClickable(
+                role = Role.Button, onClick = onOpen,
+                onClickLabel = "Open details", onLongClickLabel = "Show details",
+                onLongClick = { menu = true },
+            )
             .semantics { contentDescription = can.displayName + (if (selected) ", selected" else "") },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CanTop(can.rgb, selected, can.hexSource == HexSource.SAMPLED, 56.dp, artIndex = artIndex)
+        CanMenu(can, menu, { menu = false }, "Open details", onOpen)
+    }
+}
+
+/** Long-press details for a can: name, colour and one 48dp action. */
+@Composable
+private fun CanMenu(can: Can, expanded: Boolean, onDismiss: () -> Unit, actionLabel: String, action: () -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        Text(can.displayName + (can.rgb?.let { " · " + PaletteColor.hex(it) } ?: ""),
+            style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        DropdownMenuItem(text = { Text(actionLabel) }, modifier = Modifier.touchTarget(),
+            onClick = { onDismiss(); action() })
     }
 }
 
@@ -537,11 +564,18 @@ private fun CanTile(can: Can, selected: Boolean, artIndex: Int = 0, onOpen: () -
 @Composable
 private fun SelectedTop(can: Can, onRemove: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onRemove)
+        Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+            .combinedClickable(
+                role = Role.Button, onClick = onRemove,
+                onClickLabel = "Remove", onLongClickLabel = "Show details",
+                onLongClick = { menu = true },
+            )
             .semantics { contentDescription = "Remove ${can.displayName}" },
     ) {
-        CanTop(can.rgb, selected = false, sampled = can.hexSource == HexSource.SAMPLED, size = 40.dp)
+        CanTop(can.rgb, selected = false, sampled = can.hexSource == HexSource.SAMPLED, size = 48.dp)
+        CanMenu(can, menu, { menu = false }, "Remove", onRemove)
         Box(
             Modifier.align(Alignment.TopEnd).size(16.dp).clip(RoundedCornerShape(8.dp)).background(scheme.background),
             contentAlignment = Alignment.Center,
@@ -593,7 +627,7 @@ private fun CanCarousel(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("‹ Back", style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.clickable(role = Role.Button, onClick = onBack).padding(vertical = 6.dp, horizontal = 4.dp))
+                modifier = Modifier.touchTarget().clickable(role = Role.Button, onClick = onBack).padding(vertical = 12.dp, horizontal = 8.dp))
             Spacer(Modifier.weight(1f))
             Text("${pager.currentPage + 1} of ${cans.size}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
         }
@@ -673,13 +707,14 @@ private fun CanCarousel(
                         OutlinedButton(
                             onClick = { candidate?.let { state.saveCanColour(current, it) } },
                             enabled = candidate != null && candidate != current.rgb,
+                            modifier = Modifier.touchTarget(),
                         ) { Text("Save") }
                     }
                     if (hexDraft.isNotEmpty() && candidate == null) {
                         Text("Use six RGB hex digits.", style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                     if (current.hexSource == HexSource.USER) {
-                        OutlinedButton(onClick = { state.clearCanColour(current) }) { Text("Clear my colour") }
+                        OutlinedButton(onClick = { state.clearCanColour(current) }, modifier = Modifier.touchTarget()) { Text("Clear my colour") }
                     }
                     Text(
                         "Your approximation stays on this device, not in the manufacturer's catalogue.",
@@ -690,7 +725,7 @@ private fun CanCarousel(
             val isSelected = current in state.selected
             val selectable = current.rgb != null
             Box(
-                Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(6.dp))
+                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(6.dp))
                     .background(if (isSelected && onAssign == null) scheme.primary else scheme.surfaceVariant)
                     .clickable(enabled = selectable, role = if (onAssign != null) Role.Button else Role.Checkbox) {
                         if (onAssign != null) onAssign(current) else state.toggleCan(current)
@@ -720,7 +755,7 @@ private fun CanCarousel(
 private fun ArrowButton(glyph: String, description: String, enabled: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(
-        Modifier.size(32.dp).clip(RoundedCornerShape(16.dp)).background(scheme.surfaceVariant)
+        Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(scheme.surfaceVariant)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -777,7 +812,7 @@ private fun CanPage(can: Can, state: StencilState, signed: Float, pageWidth: Dp,
 private fun SmallChoice(text: String, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(
-        Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(6.dp))
+        Modifier.touchTarget().clip(RoundedCornerShape(6.dp))
             .background(if (selected) scheme.primary else scheme.surfaceVariant)
             .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,

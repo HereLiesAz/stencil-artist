@@ -152,7 +152,7 @@ fun ScannerPanel(onGtin: (String) -> Unit, onClose: () -> Unit, modifier: Modifi
         if (!open) {
             OutlinedButton(
                 onClick = { open = true; scanning = true; error = null },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().touchTarget(),
             ) { Text("Scan a can") }
         } else {
             Box(
@@ -184,11 +184,11 @@ fun ScannerPanel(onGtin: (String) -> Unit, onClose: () -> Unit, modifier: Modifi
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { if (scanning) scanning = false else { error = null; scanning = true } },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).touchTarget(),
                 ) { Text(if (scanning) "Stop" else "Scan again") }
                 OutlinedButton(
                     onClick = { scanning = false; open = false; error = null; onClose() },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).touchTarget(),
                 ) { Text("Close") }
             }
         }
@@ -225,7 +225,7 @@ private fun ManualBarcodeField(onNumber: (String) -> Unit) {
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 textStyle = TextStyle(color = scheme.onSurface, fontSize = 14.sp),
                 cursorBrush = SolidColor(scheme.primary),
-                modifier = Modifier.weight(1f).height(40.dp)
+                modifier = Modifier.weight(1f).height(48.dp)
                     .clip(RoundedCornerShape(6.dp)).background(scheme.surfaceVariant)
                     .border(1.dp, scheme.outline, RoundedCornerShape(6.dp))
                     .semantics { contentDescription = "Barcode number" },
@@ -236,7 +236,7 @@ private fun ManualBarcodeField(onNumber: (String) -> Unit) {
                     }
                 },
             )
-            OutlinedButton(onClick = ::submit, modifier = Modifier.width(72.dp)) { Text("Add") }
+            OutlinedButton(onClick = ::submit, modifier = Modifier.width(72.dp).touchTarget()) { Text("Add") }
         }
         problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
     }
