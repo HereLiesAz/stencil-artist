@@ -9,6 +9,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
@@ -66,16 +67,18 @@ internal class WorkspaceSaver(private val store: WorkspaceStore) {
         store.write(WorkspaceNames.MAIN, main)
         writtenSource = image
         writtenKey = key
-        if (newBlob) prune(key)
+        if (newBlob) workspaceBlobLock.withLock { prune(key) }
     }
 
-    /** Drops source images nothing refers to any more; the one an unreadable backup refers to is kept. */
+    /** Drops source images nothing refers to any more; those an unreadable backup or a saved version refer to are kept. */
     private suspend fun prune(current: String) {
         try {
             val keep = HashSet<String>()
             keep += WorkspaceNames.source(current)
             store.read(WorkspaceNames.UNREADABLE)?.let { WorkspaceCodec.sourceKeyOf(it) }
                 ?.let { keep += WorkspaceNames.source(it) }
+            val saved = ProjectLibrary(store).referencedSources() ?: return
+            saved.forEach { keep += WorkspaceNames.source(it) }
             store.names().filter { it !in keep }.forEach { store.delete(it) }
         } catch (cancelled: CancellationException) {
             throw cancelled
