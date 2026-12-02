@@ -87,6 +87,8 @@ jobs:
       - name: Build and lint
         id: build
         run: ./gradlew :androidApp:assembleDebug :androidApp:lintDebug --no-daemon --stacktrace
+      - name: App unit tests
+        run: ./gradlew :composeApp:testAndroidHostTest --no-daemon --stacktrace
       - name: APK carries the app's own Compose resources
         id: apkres
         run: |
