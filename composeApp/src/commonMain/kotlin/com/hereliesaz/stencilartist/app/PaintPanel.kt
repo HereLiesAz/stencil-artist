@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,6 +79,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import compose.conveyance.foundation.ConveyChip
+import compose.conveyance.foundation.ConveyListItem
+import compose.conveyance.foundation.ConveyReversal
+import compose.conveyance.foundation.ConveyReversalState
+import androidx.compose.runtime.key
 import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.Sheet
 import com.hereliesaz.stencilartist.core.paint.Can
@@ -98,16 +104,16 @@ internal fun PaintSection(state: StencilState) {
     val subdued = MaterialTheme.colorScheme.onSurfaceVariant
     Section("Paint") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice("Decide colours later", selected = state.paintMode == PaintMode.FREE && state.customPalette == null) {
+            PaintChip("Decide colours later", selected = state.paintMode == PaintMode.FREE && state.customPalette == null) {
                 state.selectPaintMode(PaintMode.FREE)
                 state.useCustomPalette(false)
             }
-            Choice("Choose colours now", selected = state.paintMode == PaintMode.FREE && state.customPalette != null) {
+            PaintChip("Choose colours now", selected = state.paintMode == PaintMode.FREE && state.customPalette != null) {
                 state.selectPaintMode(PaintMode.FREE)
                 state.useCustomPalette(true)
             }
-            Choice("Pick for me", selected = state.paintMode == PaintMode.PICK_FOR_ME) { state.selectPaintMode(PaintMode.PICK_FOR_ME) }
-            Choice("My cans", selected = state.paintMode == PaintMode.MY_CANS) { state.selectPaintMode(PaintMode.MY_CANS) }
+            PaintChip("Pick for me", selected = state.paintMode == PaintMode.PICK_FOR_ME) { state.selectPaintMode(PaintMode.PICK_FOR_ME) }
+            PaintChip("My cans", selected = state.paintMode == PaintMode.MY_CANS) { state.selectPaintMode(PaintMode.MY_CANS) }
         }
         if (state.paintMode == PaintMode.FREE) {
             if (state.customPalette == null) {
@@ -313,9 +319,9 @@ private fun PickForMe(state: StencilState) {
     )
     Text("BRANDS", style = MaterialTheme.typography.labelSmall, color = subdued)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Choice("All", selected = state.allowed.isEmpty()) { state.allowAll() }
+        PaintChip("All", selected = state.allowed.isEmpty()) { state.allowAll() }
         for (brand in catalogue.brands) {
-            Choice(brand, selected = CanFilter.brandActive(state.allowed, brand)) { state.toggleBrand(brand) }
+            PaintChip(brand, selected = CanFilter.brandActive(state.allowed, brand)) { state.toggleBrand(brand) }
         }
     }
     for (brand in catalogue.brands) {
@@ -327,7 +333,7 @@ private fun PickForMe(state: StencilState) {
         Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (line in lines) {
-                    Choice(line, selected = CanFilter.lineActive(state.allowed, brand, line)) { state.toggleLine(brand, line) }
+                    PaintChip(line, selected = CanFilter.lineActive(state.allowed, brand, line)) { state.toggleLine(brand, line) }
                 }
             }
         }
@@ -423,7 +429,7 @@ private fun CanPicker(state: StencilState) {
         } else {
             Column(Modifier.heightIn(max = 130.dp).verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (can in chosen) SelectedTop(can) { state.removeCan(can) }
+                    for (can in chosen) key(can.canKey) { SelectedTop(can) { state.removeCan(can) } }
                 }
             }
         }
@@ -560,26 +566,42 @@ private fun CanMenu(can: Can, expanded: Boolean, onDismiss: () -> Unit, actionLa
     }
 }
 
-/** A selected can as a small top with a remove control; tapping it removes the can. */
+/**
+ * A selected can as a small top. Removing it (tap or long-press menu) collapses it in place to an
+ * "Undo" residue for a few seconds; only when that window elapses is [onRemove] called.
+ */
 @Composable
 private fun SelectedTop(can: Can, onRemove: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
-    Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
-            .combinedClickable(
-                role = Role.Button, onClick = onRemove,
-                onClickLabel = "Remove", onLongClickLabel = "Show details",
-                onLongClick = { menu = true },
-            )
-            .semantics { contentDescription = "Remove ${can.displayName}" },
+    val reversal = remember { ConveyReversalState(listOf(can)) }
+    val commit by androidx.compose.runtime.rememberUpdatedState(onRemove)
+    LaunchedEffect(reversal.items) { if (reversal.items.isEmpty()) commit() }
+    ConveyReversal(
+        item = can, state = reversal, residueHeight = 48.dp,
+        modifier = Modifier.size(48.dp),
+        residueContent = {
+            Box(Modifier.size(48.dp).semantics { contentDescription = "Undo remove ${can.displayName}" }, contentAlignment = Alignment.Center) {
+                Text("Undo", style = MaterialTheme.typography.labelSmall)
+            }
+        },
     ) {
-        CanTop(can.rgb, selected = false, sampled = can.hexSource == HexSource.SAMPLED, size = 48.dp)
-        CanMenu(can, menu, { menu = false }, "Remove", onRemove)
         Box(
-            Modifier.align(Alignment.TopEnd).size(16.dp).clip(RoundedCornerShape(8.dp)).background(scheme.background),
-            contentAlignment = Alignment.Center,
-        ) { Text("×", style = MaterialTheme.typography.labelSmall, color = scheme.onSurface) }
+            Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+                .combinedClickable(
+                    role = Role.Button, onClick = { reversal.destroy(can) },
+                    onClickLabel = "Remove", onLongClickLabel = "Show details",
+                    onLongClick = { menu = true },
+                )
+                .semantics { contentDescription = "Remove ${can.displayName}" },
+        ) {
+            CanTop(can.rgb, selected = false, sampled = can.hexSource == HexSource.SAMPLED, size = 48.dp)
+            CanMenu(can, menu, { menu = false }, "Remove") { reversal.destroy(can) }
+            Box(
+                Modifier.align(Alignment.TopEnd).size(16.dp).clip(RoundedCornerShape(8.dp)).background(scheme.background),
+                contentAlignment = Alignment.Center,
+            ) { Text("×", style = MaterialTheme.typography.labelSmall, color = scheme.onSurface) }
+        }
     }
 }
 
@@ -809,14 +831,17 @@ private fun CanPage(can: Can, state: StencilState, signed: Float, pageWidth: Dp,
 
 /** A compact chip for filters inside the picker. */
 @Composable
-private fun SmallChoice(text: String, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier.touchTarget().clip(RoundedCornerShape(6.dp))
-            .background(if (selected) scheme.primary else scheme.surfaceVariant)
-            .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, color = if (selected) scheme.onPrimary else scheme.onSurface, style = MaterialTheme.typography.labelMedium) }
+private fun SmallChoice(text: String, selected: Boolean, onClick: () -> Unit) = PaintChip(text, selected, onClick = onClick)
+
+/** A selectable tag: one ConveyChip whose selection is a colour morph, on a 48dp touch target. */
+@Composable
+private fun PaintChip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    ConveyChip(
+        label = { Text(text, style = MaterialTheme.typography.labelLarge) },
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier.touchTarget().semantics { role = Role.RadioButton },
+    )
 }
 
 /** The search box, in the same dark field as the number fields. */
@@ -887,11 +912,13 @@ internal fun PaintListSection(state: StencilState) {
         Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((i, entry) in listed.withIndex()) {
                 val item = items[i]
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Swatch(entry.layer.color, 28.dp)
-                    Column(Modifier.weight(1f)) {
+                ConveyListItem(
+                    leading = { Swatch(entry.layer.color, 28.dp) },
+                    title = {
                         Text("${entry.sheet + 1}  ${item.brand} · ${item.name}", style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    subtitle = {
                         Text(
                             listOfNotNull(item.code, if (item.sampled) "sampled" else null,
                                 if (item.userColour) "your colour" else null,
@@ -899,16 +926,18 @@ internal fun PaintListSection(state: StencilState) {
                             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    Text(
-                        when (item.quality) {
-                            MatchQuality.EXACT -> "Exact"
-                            MatchQuality.CLOSE -> "Close"
-                            MatchQuality.APPROXIMATE -> "Approximate"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
+                    },
+                    trailing = {
+                        Text(
+                            when (item.quality) {
+                                MatchQuality.EXACT -> "Exact"
+                                MatchQuality.CLOSE -> "Close"
+                                MatchQuality.APPROXIMATE -> "Approximate"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                )
             }
         }
         for (entry in layers.filter { !it.used }) {
