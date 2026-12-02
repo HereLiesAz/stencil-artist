@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
 
 class TracerTest {
     private fun corners(r: Ring) = r.points.map { it.x.toInt() to it.y.toInt() }
@@ -186,5 +187,70 @@ class TracerTest {
         val b = unitEdges(Tracer.trace(inverse, w, h)).filterNot { onBorder(it) }.toSet()
         assertEquals(a, b)
         assertTrue(a.isNotEmpty())
+    }
+
+    /** The old algorithm: every outer in ascending area order, bbox test, then exact containment. */
+    private fun linearOwners(outers: List<Tracer.Outer>, holes: List<Tracer.Hole>): IntArray {
+        val bySmallest = outers.indices.sortedBy { outers[it].area }
+        return IntArray(holes.size) { h ->
+            val hole = holes[h]
+            bySmallest.first { i ->
+                val o = outers[i]
+                hole.probeX > o.minX && hole.probeX < o.maxX && hole.probeY > o.minY && hole.probeY < o.maxY &&
+                    o.ring.contains(hole.probeX, hole.probeY)
+            }
+        }
+    }
+
+    private fun outersAndHoles(mask: BooleanArray, w: Int, h: Int): Pair<List<Tracer.Outer>, List<Tracer.Hole>> {
+        val outers = ArrayList<Tracer.Outer>()
+        val holes = ArrayList<Tracer.Hole>()
+        for (shape in Tracer.trace(mask, w, h)) {
+            val pts = shape.outer.points
+            outers.add(Tracer.Outer(shape.outer, shape.outer.signedArea, pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y }))
+            for (hole in shape.holes) {
+                val a = hole.points[0]
+                val b = hole.points[1]
+                // Foreground is on the right of travel; the probe is the centre of the pixel there.
+                val (px, py) = when {
+                    b.x > a.x -> a.x to a.y
+                    b.y > a.y -> (a.x - 1) to a.y
+                    b.x < a.x -> (a.x - 1) to (a.y - 1)
+                    else -> a.x to (a.y - 1)
+                }
+                holes.add(Tracer.Hole(hole, px + 0.5, py + 0.5))
+            }
+        }
+        return outers to holes
+    }
+
+    @Test
+    fun indexedHoleAssignmentMatchesTheLinearScanOnRandomMasks() {
+        for (seed in 1L..40L) {
+            val w = 20 + (seed.toInt() * 7) % 60
+            val h = 20 + (seed.toInt() * 11) % 50
+            for (percent in intArrayOf(35, 50, 65)) {
+                val mask = randomMask(seed * 31 + percent, w, h, percent)
+                val (outers, holes) = outersAndHoles(mask, w, h)
+                assertContentEquals(linearOwners(outers, holes), Tracer.ownersOf(outers, holes, w, h), "seed $seed $percent%")
+            }
+        }
+    }
+
+    private inline fun measureMs(block: () -> Unit): Long {
+        val mark = TimeSource.Monotonic.markNow()
+        block()
+        return mark.elapsedNow().inWholeMilliseconds
+    }
+
+    @Test
+    fun noiseMaskTracesInBoundedTime() {
+        val w = 1000
+        val h = 1000
+        val rnd = Lcg(7)
+        val mask = BooleanArray(w * h) { rnd.below(2) == 0 }
+        // Held at 3.9 s before the index; the bound is generous so slow runners and Wasm do not flake.
+        val ms = measureMs { Tracer.trace(mask, w, h) }
+        assertTrue(ms < 2000, "1000x1000 noise took $ms ms")
     }
 }

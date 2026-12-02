@@ -33,8 +33,11 @@ object Tracer {
         }
     }
 
-    private class Outer(val ring: Ring, val area: Double, val minX: Double, val minY: Double, val maxX: Double, val maxY: Double)
-    private class Hole(val ring: Ring, val probeX: Double, val probeY: Double)
+    internal class Outer(val ring: Ring, val area: Double, val minX: Double, val minY: Double, val maxX: Double, val maxY: Double)
+    internal class Hole(val ring: Ring, val probeX: Double, val probeY: Double)
+
+    /** Side of an index cell, in pixels. */
+    private const val CELL = 16
 
     /** Traces [mask] (row-major, [width] by [height]) into shapes, in the order their outer rings are met scanning rows top to bottom. */
     fun trace(mask: BooleanArray, width: Int, height: Int): List<Shape> {
@@ -97,17 +100,50 @@ object Tracer {
         }
 
         val holesOf = Array(outers.size) { ArrayList<Ring>() }
-        val bySmallest = outers.indices.sortedBy { outers[it].area }
-        for (hole in holes) {
-            val owner = bySmallest.firstOrNull { i ->
-                val o = outers[i]
-                hole.probeX > o.minX && hole.probeX < o.maxX && hole.probeY > o.minY && hole.probeY < o.maxY &&
-                    o.ring.contains(hole.probeX, hole.probeY)
-            }
-            checkNotNull(owner) { "hole without an enclosing outline" }
-            holesOf[owner].add(hole.ring)
-        }
+        val owners = ownersOf(outers, holes, width, height)
+        for (h in holes.indices) holesOf[owners[h]].add(holes[h].ring)
         return outers.indices.map { Shape(outers[it].ring, holesOf[it]) }
+    }
+
+    /**
+     * For each hole, the index of the smallest outer ring (ties: the one met first) that contains the
+     * hole's probe point. Outers go into a uniform grid by bounding box, in ascending area order, so a
+     * probe only tests the outers whose box reaches its cell, and the first hit in a cell is the owner:
+     * the same answer as testing every outer in area order, without holes x outers work.
+     */
+    internal fun ownersOf(outers: List<Outer>, holes: List<Hole>, width: Int, height: Int): IntArray {
+        val cols = width / CELL + 1
+        val rows = height / CELL + 1
+        val bySmallest = outers.indices.sortedBy { outers[it].area }
+        val cells = arrayOfNulls<Ints>(cols * rows)
+        for (i in bySmallest) {
+            val o = outers[i]
+            val c0 = (o.minX.toInt() / CELL).coerceIn(0, cols - 1)
+            val c1 = (o.maxX.toInt() / CELL).coerceIn(0, cols - 1)
+            val r0 = (o.minY.toInt() / CELL).coerceIn(0, rows - 1)
+            val r1 = (o.maxY.toInt() / CELL).coerceIn(0, rows - 1)
+            for (r in r0..r1) for (c in c0..c1) {
+                val cell = cells[r * cols + c] ?: Ints().also { cells[r * cols + c] = it }
+                cell.add(i)
+            }
+        }
+        return IntArray(holes.size) { h ->
+            val hole = holes[h]
+            val cell = cells[(hole.probeY.toInt() / CELL).coerceIn(0, rows - 1) * cols + (hole.probeX.toInt() / CELL).coerceIn(0, cols - 1)]
+            var owner = -1
+            if (cell != null) {
+                for (k in 0 until cell.size) {
+                    val o = outers[cell.data[k]]
+                    if (hole.probeX > o.minX && hole.probeX < o.maxX && hole.probeY > o.minY && hole.probeY < o.maxY &&
+                        o.ring.contains(hole.probeX, hole.probeY)
+                    ) {
+                        owner = cell.data[k]
+                        break
+                    }
+                }
+            }
+            checkNotNull(owner.takeIf { it >= 0 }) { "hole without an enclosing outline" }
+        }
     }
 
     /** Which turn to take at a corner, given arrival heading [d]: right first, then straight, then left. -1 if none. */
