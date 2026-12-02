@@ -95,29 +95,25 @@ import com.hereliesaz.stencilartist.core.paint.ShoppingList
 import com.hereliesaz.stencilartist.core.paint.displayName
 
 /**
- * The Paint section under "Separate by" in Colour mode: Free, Pick for me or My cans, the controls of
- * each, and the one-line caveat about colour values.
+ * Paint, as one flow: the layer colours are always shown and a tap edits one (or picks it from the picture);
+ * "Match spray cans" swaps them for real cans, and "Only cans I have" narrows that to the person's own.
+ * [editing] is the layer whose colour is open for editing, hoisted so a tap on the canvas can fill it.
  */
 @Composable
-internal fun PaintSection(state: StencilState) {
+internal fun PaintSection(state: StencilState, editing: Int?, onEditing: (Int?) -> Unit) {
     val subdued = MaterialTheme.colorScheme.onSurfaceVariant
     Section("Paint") {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-            PaintChip("Decide colours later", selected = state.paintMode == PaintMode.FREE && state.customPalette == null) {
-                state.selectPaintMode(PaintMode.FREE)
-                state.useCustomPalette(false)
+        if (state.mode == SeparationMode.COLOUR) {
+            ToggleRow("Match spray cans", state.snapped) {
+                onEditing(null)
+                state.selectPaintMode(if (it) PaintMode.PICK_FOR_ME else PaintMode.FREE)
             }
-            PaintChip("Choose colours now", selected = state.paintMode == PaintMode.FREE && state.customPalette != null) {
-                state.selectPaintMode(PaintMode.FREE)
-                state.useCustomPalette(true)
+            if (state.snapped) ToggleRow("Only cans I have", state.paintMode == PaintMode.MY_CANS) {
+                state.selectPaintMode(if (it) PaintMode.MY_CANS else PaintMode.PICK_FOR_ME)
             }
-            PaintChip("Pick for me", selected = state.paintMode == PaintMode.PICK_FOR_ME) { state.selectPaintMode(PaintMode.PICK_FOR_ME) }
-            PaintChip("My cans", selected = state.paintMode == PaintMode.MY_CANS) { state.selectPaintMode(PaintMode.MY_CANS) }
         }
-        if (state.paintMode == PaintMode.FREE) {
-            if (state.customPalette == null) {
-                Hint("Assign paint colours in Check cuts.")
-            } else FreePaletteEditor(state)
+        if (!state.snapped) {
+            FreePaletteEditor(state, editingLayer = editing, onEditing = onEditing)
             return@Section
         }
         LaunchedEffect(state.paintMode) { state.ensureCatalogue() }
@@ -154,7 +150,12 @@ internal fun PaintSection(state: StencilState) {
  * without changing the requested sheet count.
  */
 @Composable
-internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
+internal fun FreePaletteEditor(
+    state: StencilState,
+    existing: Boolean = false,
+    editingLayer: Int? = null,
+    onEditing: ((Int?) -> Unit)? = null,
+) {
     val snapshot = if (existing) state.separation ?: return else null
     val sheets = snapshot?.sheets ?: state.editablePalette.map(::Sheet)
     fun applyColor(index: Int, color: Int): Boolean {
@@ -163,10 +164,13 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
         return true
     }
     val scheme = MaterialTheme.colorScheme
-    var editing by remember(state.mode, snapshot) { mutableStateOf<Int?>(null) }
+    // Hoisted when the caller wants canvas taps to fill the open layer; local otherwise.
+    var localEditing by remember(state.mode, snapshot) { mutableStateOf<Int?>(null) }
+    val editing = if (onEditing != null) editingLayer else localEditing
+    fun edit(layer: Int?) { if (onEditing != null) onEditing(layer) else localEditing = layer }
 
     if (existing) Hint("Cuts and paint order stay the same. Remaking the stencil clears these colours.")
-    else if (state.customPalette == null && state.source != null) Hint("Lock the colours to keep them when the lighting changes.")
+    else Hint("Tap a colour to change it. While one is open, tap the picture to pick from it.")
     run {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
             items(sheets.size) { index ->
@@ -176,8 +180,9 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                         .border(if (editing == index) 3.dp else 1.dp,
                             if (editing == index) scheme.primary else scheme.outline, MaterialTheme.shapes.small)
                         .clickable(enabled = !state.busy, role = Role.Button) {
-                            editing = if (editing == index) null else index
-                            if (editing != null) state.ensureCatalogue()
+                            val next = if (editing == index) null else index
+                            edit(next)
+                            if (next != null) state.ensureCatalogue()
                         }
                         .semantics { contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}" },
                     contentAlignment = Alignment.Center,
@@ -190,12 +195,13 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
         }
     }
 
+    // Editing a colour locks the palette; this is the one way back to the image's own colours.
     val custom = state.customPalette != null
-    if (!existing) OutlinedButton(onClick = {
-        editing = null
-        state.useCustomPalette(!custom)
+    if (!existing && custom) OutlinedButton(onClick = {
+        edit(null)
+        state.useCustomPalette(false)
     }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-        Text(if (custom) "Use automatic colours" else "Lock colours")
+        Text("Use automatic colours")
     }
 
     val index = editing
@@ -230,7 +236,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                             }
                             else -> {
                                 val applied = applyColor(index, rgb)
-                                if (applied) editing = null
+                                if (applied) edit(null)
                                 applied
                             }
                         }
@@ -285,10 +291,10 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                OutlinedButton(onClick = { editing = null }, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
+                OutlinedButton(onClick = { edit(null) }, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
                 OutlinedButton(
                     onClick = {
-                        if (candidate != null && applyColor(index, candidate)) editing = null
+                        if (candidate != null && applyColor(index, candidate)) edit(null)
                     },
                     enabled = candidate != null && !duplicate && (candidate != current || (!existing && !custom)) && !state.busy,
                     modifier = Modifier.weight(1f).touchTarget(),

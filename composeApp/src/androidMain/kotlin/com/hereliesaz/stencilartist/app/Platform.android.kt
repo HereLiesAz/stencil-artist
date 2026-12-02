@@ -110,3 +110,10 @@ internal actual fun stencilPerformanceEnabled(): Boolean =
 internal actual fun reportStencilPerformance(record: String) {
     android.util.Log.d("StencilPerf", record)
 }
+
+/** Debuggable builds fail fast on a Convey violation; release builds log it. */
+@Composable
+internal actual fun conveyStrictMode(): Boolean {
+    val info = LocalContext.current.applicationInfo
+    return (info.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+}

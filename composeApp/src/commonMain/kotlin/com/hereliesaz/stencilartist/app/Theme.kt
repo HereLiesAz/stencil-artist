@@ -30,42 +30,50 @@ private val StudioShapes = Shapes(
     extraLarge = RoundedCornerShape(16.dp),
 )
 
-/** Charcoal, paper and weathered teal sampled from the launcher artwork.
- * Stencil and paint previews retain their independent neutral backgrounds and exact paint colours.
+/**
+ * The single accent. It marks the one Hero act on a screen (Export, or Open image) and nothing else,
+ * so the eye always knows where the way forward is. Spray-paint orange, readable with near-black ink.
+ */
+internal val Accent = Color(0xFFFF5A1F)
+
+/**
+ * Monochrome: near-black ground, white ink, greys for structure. The artwork is the only colour on
+ * screen apart from the [Accent]. Stencil and paint previews keep their own exact colours.
  */
 private val StudioPalette = darkColorScheme(
-    primary = Color(0xFF97C4C9),
-    onPrimary = Color(0xFF132A2E),
-    primaryContainer = Color(0xFF416770),
-    onPrimaryContainer = Color(0xFFEFEBE5),
-    secondary = Color(0xFFBAC8C8),
-    onSecondary = Color(0xFF202728),
-    secondaryContainer = Color(0xFF344446),
-    onSecondaryContainer = Color(0xFFEFEBE5),
-    tertiary = Color(0xFFEFEBE5),
-    onTertiary = Color(0xFF151B1D),
-    tertiaryContainer = Color(0xFF414645),
-    onTertiaryContainer = Color(0xFFEFEBE5),
-    background = Color(0xFF151B1D),
-    onBackground = Color(0xFFEFEBE5),
-    surface = Color(0xFF202728),
-    onSurface = Color(0xFFEFEBE5),
-    surfaceVariant = Color(0xFF283233),
-    onSurfaceVariant = Color(0xFFBAC8C8),
-    surfaceTint = Color(0xFF97C4C9),
-    surfaceContainerLowest = Color(0xFF101618),
-    surfaceContainerLow = Color(0xFF1A2022),
-    surfaceContainer = Color(0xFF202728),
-    surfaceContainerHigh = Color(0xFF283233),
-    surfaceContainerHighest = Color(0xFF344446),
-    inverseSurface = Color(0xFFEFEBE5),
-    inverseOnSurface = Color(0xFF151B1D),
-    inversePrimary = Color(0xFF416770),
-    outline = Color(0xFF71888B),
-    outlineVariant = Color(0xFF495C60),
+    primary = Color(0xFFF2F2F2),
+    onPrimary = Color(0xFF0B0B0B),
+    primaryContainer = Color(0xFF2A2A2A),
+    onPrimaryContainer = Color(0xFFF2F2F2),
+    secondary = Color(0xFFBDBDBD),
+    onSecondary = Color(0xFF0B0B0B),
+    secondaryContainer = Color(0xFF262626),
+    onSecondaryContainer = Color(0xFFF2F2F2),
+    tertiary = Accent,
+    onTertiary = Color(0xFF0B0B0B),
+    tertiaryContainer = Color(0xFF262626),
+    onTertiaryContainer = Color(0xFFF2F2F2),
+    background = Color(0xFF0B0B0B),
+    onBackground = Color(0xFFF2F2F2),
+    surface = Color(0xFF141414),
+    onSurface = Color(0xFFF2F2F2),
+    surfaceVariant = Color(0xFF1F1F1F),
+    onSurfaceVariant = Color(0xFFA6A6A6),
+    surfaceTint = Color(0xFF141414),
+    surfaceContainerLowest = Color(0xFF080808),
+    surfaceContainerLow = Color(0xFF101010),
+    surfaceContainer = Color(0xFF141414),
+    surfaceContainerHigh = Color(0xFF1F1F1F),
+    surfaceContainerHighest = Color(0xFF292929),
+    inverseSurface = Color(0xFFF2F2F2),
+    inverseOnSurface = Color(0xFF0B0B0B),
+    inversePrimary = Color(0xFF3A3A3A),
+    outline = Color(0xFF5C5C5C),
+    outlineVariant = Color(0xFF333333),
+    // Errors stay legible without a second hue: a pale warm grey-red, used for text only.
     error = Color(0xFFFFB4A7),
-    onError = Color(0xFF421B17),
-    errorContainer = Color(0xFF66312B),
+    onError = Color(0xFF0B0B0B),
+    errorContainer = Color(0xFF3A1F1B),
     onErrorContainer = Color(0xFFFFDAD4),
 )
 

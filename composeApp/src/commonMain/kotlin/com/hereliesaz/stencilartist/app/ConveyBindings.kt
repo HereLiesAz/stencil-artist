@@ -48,6 +48,9 @@ import compose.conveyance.ConveyGrammar
 import compose.conveyance.ConveySystem
 import compose.conveyance.ConveyWeight
 import compose.conveyance.LocalConveyGrammar
+import compose.conveyance.LocalConveyWeightRegistry
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import compose.conveyance.conveyPress
 import compose.conveyance.conveyWeight
 import compose.conveyance.foundation.ConveyConstruct
@@ -62,13 +65,40 @@ import org.jetbrains.compose.resources.Font
  * The Conveyance adoption layer. Everything the rest of the UI needs from Convey goes through here, so
  * the grammar, the violation policy, the font and the act/gate vocabulary each live in one place.
  *
- * Hierarchy per stage (the registry is per surface, and a stage's controls come and go with it):
- *   Hero    exactly one: the stage's forward act. "Next: <name>" in the footer; "Open image" in the empty
- *           state (where Next cannot go anywhere); the final cutter download on the last stage.
- *   Primary at most two (ConveySystem is given maxPrimaryWeight = 2): the stage's own deliverables
- *           (the PNG exports, the print PDF, applying a mask or depth edit).
+ * Hierarchy per screen (the registry is per surface):
+ *   Hero    exactly one: "Export" in the studio's top bar; "Open image" on the empty screen and in the
+ *           projects gallery. It is the only control drawn in the accent colour.
+ *   Primary at most two (ConveySystem is given maxPrimaryWeight = 2): the export sheet's Save.
  *   Everything else is Secondary or Ghost and is left undeclared.
+ * Undoable destruction (deleting a saved version, removing a can) goes through ConveyReversal, and an
+ * export that cannot run yet escorts the person to the reason (ConveyEscorted, EXPORT_GATE).
+ * In debug builds a violation throws, so a screen with two Heroes fails the moment it is drawn.
  */
+
+/** Whether Convey violations end the session: debug builds and local development pages. */
+@Composable
+internal expect fun conveyStrictMode(): Boolean
+
+/** What happens on a violation: thrown when [strict], otherwise logged and survived. */
+internal fun conveyViolation(strict: Boolean, message: String) {
+    if (strict) throw IllegalStateException("[convey] $message")
+    println("[convey] $message")
+}
+
+/**
+ * Checks, once the screen has settled, that it carries exactly one Hero. Convey's own registry already
+ * refuses a second one; this also catches a screen that has lost its Hero altogether.
+ */
+@Composable
+internal fun HeroAudit(screen: String) {
+    val registry = LocalConveyWeightRegistry.current
+    val strict = conveyStrictMode()
+    LaunchedEffect(screen) {
+        delay(1_500)
+        val heroes = registry.heroCount
+        if (heroes != 1) conveyViolation(strict, "$screen has $heroes Hero acts; it needs exactly one. ${registry.snapshot()}")
+    }
+}
 
 /** What the motion in this app means. Eight meanings at most; these are seven and each is used. */
 @Composable
@@ -97,15 +127,16 @@ internal fun rememberStencilGrammar(): ConveyGrammar = rememberConveyGrammar {
 }
 
 /**
- * The Convey root. A violation is only ever logged: on the web the library's default is to throw,
- * and an uncaught exception would take the whole installed app down with it.
+ * The Convey root. In debug builds and on a local development page a violation throws; in a release
+ * it is logged, since an uncaught exception would take the whole installed app down with it.
  */
 @Composable
 internal fun StencilConveySystem(content: @Composable () -> Unit) {
+    val strict = conveyStrictMode()
     ConveySystem(
         grammar = rememberStencilGrammar(),
         maxPrimaryWeight = 2,
-        onViolation = { message -> println("[convey] $message") },
+        onViolation = { message -> conveyViolation(strict, message) },
         content = content,
     )
 }
@@ -167,15 +198,16 @@ internal fun ConveyAction(
     val scheme = MaterialTheme.colorScheme
     val resolved = gate ?: OpenGate
     val satisfied = resolved.isSatisfied()
+    // The accent belongs to the Hero alone; everything else is ink on grey.
     val container = when (weight) {
-        ConveyWeight.Hero -> scheme.primary
-        ConveyWeight.Primary -> scheme.primaryContainer
+        ConveyWeight.Hero -> scheme.tertiary
+        ConveyWeight.Primary -> scheme.primary
         else -> Color.Transparent
     }
     val ink = when (weight) {
-        ConveyWeight.Hero -> scheme.onPrimary
-        ConveyWeight.Primary -> scheme.onPrimaryContainer
-        else -> scheme.primary
+        ConveyWeight.Hero -> scheme.onTertiary
+        ConveyWeight.Primary -> scheme.onPrimary
+        else -> scheme.onSurface
     }
     val shape = CircleShape
     val declared = weight == ConveyWeight.Hero || weight == ConveyWeight.Primary

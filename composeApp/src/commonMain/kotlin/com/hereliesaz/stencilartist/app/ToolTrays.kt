@@ -1,0 +1,516 @@
+package com.hereliesaz.stencilartist.app
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import compose.conveyance.ConveyWeight
+import compose.conveyance.LocalConveyGrammar
+import compose.conveyance.foundation.ConveyChip
+import compose.conveyance.foundation.ConveyOutcome
+import compose.conveyance.foundation.ConveyYield
+import compose.conveyance.foundation.conveyGateLocation
+import compose.conveyance.foundation.conveyYield
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hereliesaz.stencilartist.core.Base
+import com.hereliesaz.stencilartist.core.LightPointer
+import com.hereliesaz.stencilartist.core.ViewTransform
+import com.hereliesaz.stencilartist.core.LightingParams
+import com.hereliesaz.stencilartist.core.DepthLighting
+import com.hereliesaz.stencilartist.core.ImageAdjustments
+import com.hereliesaz.stencilartist.core.RgbaImage
+import com.hereliesaz.stencilartist.core.MaskCorrections
+import com.hereliesaz.stencilartist.core.MaskPoint
+import com.hereliesaz.stencilartist.core.MaskStroke
+import com.hereliesaz.stencilartist.core.DepthBrush
+import com.hereliesaz.stencilartist.core.DepthStroke
+import com.hereliesaz.stencilartist.core.DepthEdits
+import com.hereliesaz.stencilartist.core.ToneCurve
+import com.hereliesaz.stencilartist.core.SceneLight
+import com.hereliesaz.stencilartist.core.SceneLightKind
+import com.hereliesaz.stencilartist.core.ColorOrder
+import com.hereliesaz.stencilartist.core.export.Board
+import com.hereliesaz.stencilartist.core.export.BoardGrid
+import com.hereliesaz.stencilartist.core.export.GcodeOptions
+import com.hereliesaz.stencilartist.core.export.MountOptions
+import com.hereliesaz.stencilartist.core.export.Paper
+import com.hereliesaz.stencilartist.core.export.PrintOptions
+import com.hereliesaz.stencilartist.core.export.PrintPdf
+import com.hereliesaz.stencilartist.core.export.PrintPlan
+import com.hereliesaz.stencilartist.core.export.PrintSizing
+import com.hereliesaz.stencilartist.core.export.TileSpec
+import com.hereliesaz.stencilartist.core.export.Tiling
+import com.hereliesaz.stencilartist.core.Sheet
+import com.hereliesaz.stencilartist.core.Separation
+import com.hereliesaz.stencilartist.core.CutInspection
+import com.hereliesaz.stencilartist.core.StencilInspection
+import com.hereliesaz.stencilartist.core.StrokeStyler
+import kotlin.math.PI
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.disabled
+import kotlinx.coroutines.flow.collectLatest
+
+/** Which pictures the Light tool can show; the first is its default. */
+internal fun lightViews(state: StencilState): List<WorkspaceView> = buildList {
+    add(WorkspaceView.PREPARED)
+    if (state.lighting.enabled || state.flatLighting.enabled) {
+        add(WorkspaceView.DEPTH); add(WorkspaceView.FALSE_COLOUR); add(WorkspaceView.SHADED)
+    }
+    if (state.lighting.enabled) { add(WorkspaceView.ORBIT); add(WorkspaceView.OCCLUSION) }
+}
+
+/** The picture [tool] shows: the stored view where the tool offers it, else the tool's own default. */
+internal fun StudioUi.shownView(state: StencilState, tool: StudioTool = this.tool): WorkspaceView = when (tool) {
+    StudioTool.SUBJECT -> if (state.removeBackground && state.automaticMask != null) WorkspaceView.MASKING else WorkspaceView.PREPARED
+    StudioTool.COLOUR, StudioTool.EDGES -> WorkspaceView.PREVIEW
+    StudioTool.LIGHT -> view.takeIf { it in lightViews(state) } ?: WorkspaceView.PREPARED
+    StudioTool.CHECK -> if (view == WorkspaceView.CUT_RISKS) WorkspaceView.CUT_RISKS else WorkspaceView.LAYERS
+}
+
+/** The active tool's controls, and nothing else. Rare controls fold under Advanced. */
+@Composable
+internal fun ToolTray(state: StencilState, ui: StudioUi, modifier: Modifier) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(ui.tool) { scroll.scrollTo(0) }
+    Column(
+        modifier.verticalScroll(scroll).padding(Space.l),
+        verticalArrangement = Arrangement.spacedBy(Space.l),
+    ) {
+        if (state.source == null) return@Column
+        when (ui.tool) {
+            StudioTool.SUBJECT -> SubjectTray(state, ui)
+            StudioTool.COLOUR -> ColourTray(state, ui)
+            StudioTool.LIGHT -> LightTray(state, ui)
+            StudioTool.EDGES -> EdgesTray(state, ui)
+            StudioTool.CHECK -> CheckTray(state, ui)
+        }
+    }
+}
+
+@Composable
+private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
+    ToggleRow("Cut out subject", state.removeBackground) { state.removeBackground(it) }
+    val source = state.source
+    if (state.removeBackground && source != null) {
+        if (state.automaticMask == null) Hint("Finding the subject…")
+        else {
+            Label("Brush")
+            ChipRow {
+                val current = MaskBrush.of(maskRestore, maskRegion)
+                for (brush in MaskBrush.entries) Choice(brush.label, current == brush) {
+                    maskRestore = brush.restore; maskRegion = brush.region
+                }
+            }
+            if (!maskRegion) LabelledSlider("Brush size", maskRadius.roundToInt().toString() + " px", maskRadius,
+                1f..maxOf(2f, maxOf(source.width, source.height) / 5f)) { maskRadius = it }
+            Hint(if (maskRegion) "Tap an area of the picture." else "Paint on the picture.")
+            ToggleRow("Show removed in red", maskOverlay) { maskOverlay = it }
+            OutlinedButton(onClick = { maskDraft = emptyList() }, enabled = maskDraft.isNotEmpty() && !state.busy,
+                modifier = Modifier.touchTarget()) { Text("Reset mask") }
+        }
+    }
+    Advanced(StudioTool.SUBJECT in advanced, { advanced = if (it) advanced + StudioTool.SUBJECT else advanced - StudioTool.SUBJECT }) {
+        if (state.removeBackground) ToggleRow("Use depth to find edges", state.depthAssistedBackground) { state.depthAssistedBackground(it) }
+        else Hint("Nothing more here while the whole frame is kept.")
+    }
+}
+
+@Composable
+private fun ColourTray(state: StencilState, ui: StudioUi) = with(ui) {
+    val tone = state.toneParams
+    val colour = state.colorParams
+    Section("Looks") {
+        val current = Look.matching(state.lookSettings)
+        ChipRow { for (look in Look.entries) Choice(look.label, current == look) { editingLayer = null; state.applyLook(look) } }
+    }
+    Section("Layers") {
+        ChipRow {
+            Choice("By colour", state.mode == SeparationMode.COLOUR) { editingLayer = null; state.selectMode(SeparationMode.COLOUR) }
+            Choice("By tone", state.mode == SeparationMode.TONE) { editingLayer = null; state.selectMode(SeparationMode.TONE) }
+        }
+        if (!state.snapped) Stepper(state.sheetCount, 1..state.maxSheets, "layers") { editingLayer = null; state.setSheetCount(it) }
+    }
+    PaintSection(state, editingLayer) { editingLayer = it }
+    Advanced(StudioTool.COLOUR in advanced, { advanced = if (it) advanced + StudioTool.COLOUR else advanced - StudioTool.COLOUR }) {
+        if (state.mode == SeparationMode.TONE) Section("First coat") {
+            ChipRow {
+                for ((base, name) in listOf(Base.AUTO to "Auto", Base.DARK to "Dark", Base.LIGHT to "Light")) {
+                    Choice(name, tone.base == base) { state.update(tone.copy(base = base)) }
+                }
+            }
+        } else Section("Paint order") {
+            ChipRow {
+                for ((order, name) in listOf(
+                    ColorOrder.AUTO to "Auto", ColorOrder.LIGHT_TO_DARK to "Light to dark",
+                    ColorOrder.DARK_TO_LIGHT to "Dark to light", ColorOrder.LARGEST_FIRST to "Largest first",
+                )) Choice(name, colour.order == order) { state.update(colour.copy(order = order)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
+    val light = state.lighting
+    val flat = state.flatLighting
+    ChipRow {
+        Choice("Original", !light.enabled && !flat.enabled) {
+            if (flat.enabled) state.updateFlatLighting(flat.copy(enabled = false))
+            if (light.enabled) state.updateLighting(light.copy(enabled = false))
+        }
+        Choice("Relight", flat.enabled || light.enabled) {
+            if (!light.enabled) state.updateFlatLighting(flat.copy(enabled = true))
+        }
+    }
+    if (flat.enabled) {
+        Hint("Drag on the picture to move the light.")
+        LabelledSlider("Intensity", oneDecimal(flat.intensity), flat.intensity, 0f..2f) {
+            lightPoke++; state.updateFlatLighting(flat.copy(intensity = it))
+        }
+        LabelledSlider("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
+    }
+    if (light.enabled) Hint("3D relief is on. Drag on the picture to move its main light.")
+    Section("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
+
+    Advanced(StudioTool.LIGHT in advanced, { advanced = if (it) advanced + StudioTool.LIGHT else advanced - StudioTool.LIGHT }) {
+        val views = lightViews(state)
+        if (views.size > 1) Section("Show") {
+            ChipRow {
+                for (option in views) {
+                    val name = when (option) {
+                        WorkspaceView.PREPARED -> "Image"
+                        WorkspaceView.DEPTH -> "Depth map"
+                        else -> option.label
+                    }
+                    Choice(name, shownView(state) == option) { view = option }
+                }
+            }
+        }
+        if (flat.enabled) Section("Relight") {
+            LabelledSlider("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
+                lightPoke++; state.updateFlatLighting(flat.copy(azimuth = it))
+            }
+            LabelledSlider("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
+                lightPoke++; state.updateFlatLighting(flat.copy(elevation = it))
+            }
+            LabelledSlider("Relief strength", oneDecimal(flat.depthStrength), flat.depthStrength, 0f..10f) {
+                state.updateFlatLighting(flat.copy(depthStrength = it))
+            }
+            LabelledSlider("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
+                state.updateFlatLighting(flat.copy(flatMatteMix = it))
+            }
+            Hint("Matte mix swaps image colour for white so the new light shows in dark areas. It shades; it casts no shadows.")
+            ToggleRow("Reverse depth", flat.reverseDepth) { state.updateFlatLighting(flat.copy(reverseDepth = it)) }
+        }
+        Section("3D relief") {
+            ToggleRow("Use 3D relief", light.enabled) {
+                if (it) state.updateLighting(light.copy(enabled = true))
+                else { state.updateLighting(light.copy(enabled = false)); state.updateFlatLighting(flat.copy(enabled = true)) }
+            }
+            if (light.enabled) ReliefControls(state, ui)
+        }
+        if (flat.enabled || (light.enabled && light.useSourceTexture)) OriginalLightControls(state)
+        if (light.enabled || flat.enabled) Section("Depth") { DepthControls(state, ui) }
+        Section("After lighting") { ImageAdjustmentEditor(state.preparedAdjustments, state::updatePreparedAdjustments) }
+    }
+}
+
+@Composable
+private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
+    val light = state.lighting
+    Label("Surface")
+    ChipRow {
+        Choice("Image colours", light.useSourceTexture) { state.updateLighting(light.copy(useSourceTexture = true)) }
+        Choice("Solid colour", !light.useSourceTexture) {
+            state.updateLighting(light.copy(useSourceTexture = false, surfaceColor = state.baseColour))
+        }
+    }
+    if (!light.useSourceTexture) SceneRgbEditor("Surface colour", light.surfaceColor) { state.updateLighting(light.copy(surfaceColor = it)) }
+    ToggleRow("Receive shadows on backdrop", light.receiverEnabled) { state.updateLighting(light.copy(receiverEnabled = it)) }
+    if (light.receiverEnabled) {
+        Hint("The backdrop fills the frame and is cut as part of the stencil.")
+        SceneRgbEditor("Backdrop colour", light.receiverColor) { state.updateLighting(light.copy(receiverColor = it)) }
+        LabelledSlider("Backdrop gap", (light.receiverGap * 100).roundToInt().toString() + "% of image edge",
+            light.receiverGap, .01f.. .2f) { state.updateLighting(light.copy(receiverGap = it)) }
+    }
+    SceneLightsEditor(light, state::updateLighting)
+    LabelledSlider("Ambient light", formatLightValue(light.ambient), light.ambient, 0f..2f) { state.updateLighting(light.copy(ambient = it)) }
+    LabelledSlider("Depth strength", formatLightValue(light.depthStrength), light.depthStrength, 0f..10f) {
+        state.updateLighting(light.copy(depthStrength = it))
+    }
+    LabelledSlider("Extrusion thickness", formatLightValue(light.extrusionThickness), light.extrusionThickness, .01f..0.5f) {
+        state.updateLighting(light.copy(extrusionThickness = it))
+    }
+    ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
+    ToggleRow("Cast shadows", light.castShadows) { state.updateLighting(light.copy(castShadows = it)) }
+    val shown = shownView(state)
+    if (state.reliefScene != null && (shown == WorkspaceView.ORBIT || shown == WorkspaceView.OCCLUSION)) {
+        LabelledSlider("Orbit yaw", yaw.roundToInt().toString() + "°", yaw, -180f..180f) { yaw = it }
+        LabelledSlider("Orbit pitch", pitch.roundToInt().toString() + "°", pitch, -80f..80f) { pitch = it }
+        Hint("Orbit and occlusion are for checking only. The stencil uses the front view.")
+    }
+}
+
+@Composable
+private fun OriginalLightControls(state: StencilState) = Section("Original light") {
+    val original = state.originalLightCompensation
+    Hint("Reduces shading from the light in the photo. Cast shadows and blown highlights stay.")
+    LabelledSlider("Reduce original light", (original.amount * 100).roundToInt().toString() + "%", original.amount, 0f..1f) {
+        state.updateOriginalLightCompensation(original.copy(amount = it))
+    }
+    if (original.amount > 0f) {
+        LabelledSlider("Original azimuth", original.azimuth.roundToInt().toString() + "°", original.azimuth, -180f..180f) {
+            state.updateOriginalLightCompensation(original.copy(azimuth = it))
+        }
+        LabelledSlider("Original elevation", original.elevation.roundToInt().toString() + "°", original.elevation, 0f..90f) {
+            state.updateOriginalLightCompensation(original.copy(elevation = it))
+        }
+        LabelledSlider("Original ambient", oneDecimal(original.ambient), original.ambient, .15f..1f) {
+            state.updateOriginalLightCompensation(original.copy(ambient = it))
+        }
+        LabelledSlider("Original depth strength", oneDecimal(original.depthStrength), original.depthStrength, 0f..10f) {
+            state.updateOriginalLightCompensation(original.copy(depthStrength = it))
+        }
+        ToggleRow("Reverse original depth", original.reverseDepth) {
+            state.updateOriginalLightCompensation(original.copy(reverseDepth = it))
+        }
+    }
+}
+
+/** Depth editing. Edits apply as they are made (and undo like any other edit); the depth views paint height. */
+@Composable
+private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
+    val subject = state.depthSubject
+    if (subject == null || state.inferredDepth == null) {
+        OutlinedButton(onClick = { view = WorkspaceView.DEPTH; state.requestDepth() }, enabled = !state.busy,
+            modifier = Modifier.touchTarget()) { Text("Load depth") }
+        if (state.busy) Hint("Available when the update finishes.")
+        return@with
+    }
+    val draft = depthDraft
+    val onEdit: (DepthEdits) -> Unit = { depthDraft = it; if (view !in DEPTH_VIEWS) view = WorkspaceView.DEPTH }
+    Hint("Show the depth map, then paint height on the picture.")
+    ChipRow {
+        for (brush in DepthBrush.entries) Choice(brush.name.lowercase().replaceFirstChar { it.uppercase() }, depthMode == brush) {
+            depthMode = brush; if (view !in DEPTH_VIEWS) view = WorkspaceView.DEPTH
+        }
+    }
+    LabelledSlider("Brush size", depthRadius.roundToInt().toString() + " px", depthRadius,
+        1f..maxOf(2f, maxOf(subject.width, subject.height) / 5f)) { depthRadius = it }
+    LabelledSlider("Brush strength", (depthStrength * 100).roundToInt().toString() + "%", depthStrength, 0f..1f) { depthStrength = it }
+    LabelledSlider("Brush hardness", (depthHardness * 100).roundToInt().toString() + "%", depthHardness, 0f..1f) { depthHardness = it }
+    if (depthMode == DepthBrush.SET) LabelledSlider("Paint height", (depthTarget * 100).roundToInt().toString() + "%", depthTarget, 0f..1f) { depthTarget = it }
+    if (depthMode == DepthBrush.FLATTEN) Hint("Flatten pulls the painted area towards its average height.")
+    Label("Whole depth map")
+    LabelledSlider("Smoothing passes", draft.smoothingPasses.toString(), draft.smoothingPasses.toFloat(), 0f..4f) {
+        onEdit(draft.copy(smoothingPasses = it.roundToInt()))
+    }
+    if (draft.smoothingPasses > 0) LabelledSlider("Smoothing edge tolerance", (draft.edgeThreshold * 100).roundToInt().toString() + "%", draft.edgeThreshold, .01f..1f) {
+        onEdit(draft.copy(edgeThreshold = it))
+    }
+    LabelledSlider("Flatten amount", (draft.flatten * 100).roundToInt().toString() + "%", draft.flatten, 0f..1f) { onEdit(draft.copy(flatten = it)) }
+    if (draft.flatten > 0f) LabelledSlider("Flatten height", (draft.flattenTarget * 100).roundToInt().toString() + "%", draft.flattenTarget, 0f..1f) {
+        onEdit(draft.copy(flattenTarget = it))
+    }
+    LabelledSlider("Far clamp", (draft.low * 100).roundToInt().toString() + "%", draft.low, 0f.. .99f) {
+        onEdit(draft.copy(low = it.coerceAtMost(draft.high - .01f)))
+    }
+    LabelledSlider("Near clamp", (draft.high * 100).roundToInt().toString() + "%", draft.high, .01f..1f) {
+        onEdit(draft.copy(high = it.coerceAtLeast(draft.low + .01f)))
+    }
+    LabelledSlider("Depth gamma", oneDecimal(draft.gamma), draft.gamma, .25f..4f) { onEdit(draft.copy(gamma = it)) }
+    OutlinedButton(onClick = { onEdit(DepthEdits()) }, enabled = draft != DepthEdits(), modifier = Modifier.touchTarget()) {
+        Text("Reset depth")
+    }
+}
+
+@Composable
+private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
+    val tone = state.toneParams
+    Section("Openings") {
+        ChipRow {
+            Choice("Solid shapes", !state.strokeBased) { state.useStrokeBased(false) }
+            Choice("Brush marks", state.strokeBased) { state.useStrokeBased(true) }
+        }
+        if (state.strokeBased && state.supportsNeuralStrokes) {
+            val importModel = rememberNeuralModelImporter({ state.selectStrokeEngine(state.strokeEngine) }, state::fail)
+            ChipRow { for (engine in StrokeEngine.entries) Choice(engine.label, state.strokeEngine == engine) { state.selectStrokeEngine(engine) } }
+            val parts = when (state.strokeEngine) {
+                StrokeEngine.TRANSFORMER -> listOf(NeuralModelPart.PAINT_TRANSFORMER)
+                StrokeEngine.COMPOSITIONAL -> listOf(NeuralModelPart.COMPOSITIONAL_REGION, NeuralModelPart.COMPOSITIONAL_PAINTER)
+                StrokeEngine.PROCEDURAL -> emptyList()
+            }
+            if (parts.isNotEmpty()) Hint("This engine needs a model file. None is included: import it below first.")
+            for (part in parts) OutlinedButton(onClick = { importModel(part) }) { Text("Import ${part.fileName}") }
+        }
+        if (state.strokeBased && state.strokeEngine == StrokeEngine.PROCEDURAL) {
+            LabelledSlider("Brush size", "${state.strokeWidthPixels} px", state.strokeWidthPixels.toFloat(),
+                StrokeStyler.MIN_BRUSH_WIDTH_PIXELS.toFloat()..StrokeStyler.MAX_BRUSH_WIDTH_PIXELS.toFloat(),
+            ) { state.chooseStrokeWidth(it.roundToInt()) }
+            Hint("Areas narrower than the brush stay solid.")
+        }
+    }
+    Advanced(StudioTool.EDGES in advanced, { advanced = if (it) advanced + StudioTool.EDGES else advanced - StudioTool.EDGES }) {
+        // Smoothing is a median filter and must be odd: the slider counts in steps of two.
+        LabelledSlider("Smoothing", "${state.smoothing} px", (state.smoothing - 1) / 2f, 0f..15f) { state.setSmoothing(it.roundToInt() * 2 + 1) }
+        LabelledSlider("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
+        if (state.mode == SeparationMode.TONE) {
+            LabelledSlider("Tonal bias", tone.bias.let { if (it > 0) "+$it" else "$it" }, tone.bias.toFloat(), -100f..100f) {
+                state.update(tone.copy(bias = it.roundToInt()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
+    val stencil = state.separation
+    val shown = shownView(state)
+    ChipRow {
+        Choice("Sheets", shown == WorkspaceView.LAYERS) { view = WorkspaceView.LAYERS }
+        Choice("Cut risks", shown == WorkspaceView.CUT_RISKS) {
+            view = WorkspaceView.CUT_RISKS
+            if (state.shownSheet == null && stencil != null) state.show(0)
+        }
+    }
+    if (stencil == null) { Hint("Making the stencil…"); return@with }
+    SheetStrip(stencil.sheets, state.shownSheet, state::show)
+    if (shown == WorkspaceView.CUT_RISKS) {
+        if (state.shownSheet == null) Hint("Choose a sheet to check.")
+        LabelledSlider("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { printWidthMm = it }
+        LabelledSlider("Minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
+        inspection?.getOrNull()?.let { CutLegend(it) }
+            ?: inspection?.exceptionOrNull()?.let { Text("Couldn't check this sheet. ${it.message.orEmpty()}", color = MaterialTheme.colorScheme.error) }
+    }
+    if (state.snapped) PaintListSection(state)
+    else Section("Paint colours") { FreePaletteEditor(state, existing = true) }
+}
+
+/** The key to the cut-risk picture. These markings are never printed or exported. */
+@Composable
+private fun CutLegend(inspection: CutInspection) {
+    val legend = listOf(
+        StencilInspection.STOCK to "Sheet",
+        StencilInspection.CUT to "Opening",
+        StencilInspection.EDGE to "Cut line",
+        StencilInspection.ISLAND to "${inspection.islands} loose islands",
+        StencilInspection.FINE to "${inspection.fineCuts} openings under 1.5 mm",
+        StencilInspection.NARROW to "${inspection.narrowStockPixels} px of thin sheet",
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        for ((color, description) in legend) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Box(Modifier.size(12.dp).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outline))
+                Text(description, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    Hint("Thin sheet is an estimate, not a strength guarantee.")
+}
+
+internal val DEPTH_VIEWS = listOf(WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED)

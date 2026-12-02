@@ -95,3 +95,10 @@ internal actual fun stencilPerformanceEnabled(): Boolean =
 /** Numeric and categorical diagnostics only, in the local browser console. */
 internal actual fun reportStencilPerformance(record: String): Unit =
     js("console.info('StencilPerf ' + record)")
+
+private fun developmentPage(): Boolean =
+    js("['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location.hostname) || new URLSearchParams(globalThis.location.search).get('debug') === '1'")
+
+/** A local development page (or ?debug=1) fails fast on a Convey violation; the published app logs it. */
+@Composable
+internal actual fun conveyStrictMode(): Boolean = remember { developmentPage() }

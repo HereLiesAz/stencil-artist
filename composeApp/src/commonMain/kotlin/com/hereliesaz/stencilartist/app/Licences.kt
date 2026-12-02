@@ -35,15 +35,11 @@ private val THIRD_PARTY = listOf(
     "Depth Anything V2 Small (downloaded on first use)" to "Apache License 2.0",
 )
 
-/** A small "Licences" button at the top right and, when tapped, a full-screen list. One call site in App. */
+/** The full-screen licence list. The projects screen links to it; it is not part of the studio. */
 @Composable
-internal fun BoxScope.LicencesEntry() {
-    var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, modifier = Modifier.align(Alignment.TopEnd).padding(Space.s).touchTarget()) {
-        Text("Licences")
-    }
-    if (open) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clickable { open = false }) {
+internal fun LicencesScreen(onClose: () -> Unit) {
+    run {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clickable { onClose() }) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(Space.l),
                 verticalArrangement = Arrangement.spacedBy(Space.m),
@@ -60,7 +56,7 @@ internal fun BoxScope.LicencesEntry() {
                 }
                 Text("Full texts are in the repository (NOTICE, LICENSE) and in the web build under licenses/.",
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { open = false }, modifier = Modifier.touchTarget()) { Text("Close") }
+                OutlinedButton(onClick = onClose, modifier = Modifier.touchTarget()) { Text("Close") }
             }
         }
     }
