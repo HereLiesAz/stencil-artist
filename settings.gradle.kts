@@ -15,6 +15,11 @@ dependencyResolutionManagement {
             }
             filter { includeModule("com.github.HereLiesAz.AzNavRail", "aznavrail-updates") }
         }
+        // Convey design system (Conveyance Manifesto), published through JitPack.
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroup("com.github.HereLiesAz.convey") }
+        }
     }
 }
 

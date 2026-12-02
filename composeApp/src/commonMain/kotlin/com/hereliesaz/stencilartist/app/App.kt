@@ -46,6 +46,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -76,6 +78,20 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import compose.conveyance.ConveyWeight
+import compose.conveyance.LocalConveyGrammar
+import compose.conveyance.foundation.ConveyChip
+import compose.conveyance.foundation.ConveyOutcome
+import compose.conveyance.foundation.ConveySegmentedControl
+import compose.conveyance.foundation.ConveyYield
+import compose.conveyance.foundation.conveyGateLocation
+import compose.conveyance.foundation.conveyYield
+import compose.conveyance.tokens.ConveyColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -181,7 +197,7 @@ internal val LOADING_TIPS = listOf(
 /** The whole app: one screen, shared by Android and the web. */
 @Composable
 fun App() {
-    StencilArtistTheme {
+    StencilArtistTheme { StencilConveySystem {
         val scope = rememberCoroutineScope()
         val models = rememberModelLoader()
         val catalogueLoader = rememberCatalogueLoader()
@@ -268,7 +284,7 @@ fun App() {
                 }
             }
         }
-    }
+    } }
 }
 
 /** The stage dropdown's button: the current stage, its place in the sequence, and a chevron. */
@@ -490,8 +506,14 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
         ui.lightPoke++
         state.updateFlatLighting(current.copy(azimuth = angles.azimuth, elevation = angles.elevation))
     } else null
+    val grammar = LocalConveyGrammar.current
+    val guideAlpha by animateFloatAsState(if (guideOn) 1f else 0f, grammar[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
     Box(modifier.onGloballyPositioned { originInRoot = it.positionInRoot(); areaSize = it.size }) {
-    Column(Modifier.fillMaxSize()) {
+    // The picture is the engaged element: while the stencil updates it gives way a little and fills in place.
+    Column(Modifier.fillMaxSize().conveyYield(
+        if (state.updating) ConveyYield.Determinate(state.processingProgress) else ConveyYield.Idle,
+        fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+    )) {
         if (source != null) {
             val status = state.workspaceWarning ?: if (state.workspaceSaved) "Workspace saved" else "Saving workspace…"
             Text(status, modifier = Modifier.padding(horizontal = 8.dp).semantics { contentDescription = status },
@@ -582,11 +604,14 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
         }
     }
     if (state.updating) {
-        LinearProgressIndicator(progress = { state.processingProgress },
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp).semantics { contentDescription = "Updating" })
+        // No bar of its own: the picture above deforms. This node only tells assistive technology why.
+        Spacer(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp).semantics {
+            contentDescription = "Updating"
+            progressBarRangeInfo = ProgressBarRangeInfo(state.processingProgress.coerceIn(0f, 1f), 0f..1f)
+        })
     }
-    if (guideOn) {
-        LightGuide(flatLight.azimuth, flatLight.elevation, flatLight.intensity, null, Modifier.matchParentSize())
+    if (guideAlpha > 0.01f) {
+        LightGuide(flatLight.azimuth, flatLight.elevation, flatLight.intensity, null, Modifier.matchParentSize(), guideAlpha)
     }
     }
 }
@@ -668,8 +693,22 @@ private fun Preview(state: StencilState, pick: () -> Unit, lightAt: ((Offset) ->
             ) {
                 Spacer(Modifier.weight(1f))
                 if (state.source != null) {
-                    Choice("Compare", selected = split) { split = true }
-                    Choice("Single", selected = !split) { split = false }
+                    for (compare in listOf(true, false)) {
+                        val chosen = split == compare
+                        ConveyChip(
+                            label = { Text(if (compare) "Compare" else "Single", style = MaterialTheme.typography.labelLarge) },
+                            selected = chosen,
+                            onClick = { split = compare },
+                            selectedColor = MaterialTheme.colorScheme.primary,
+                            selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                            unselectedColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.touchTarget().semantics(mergeDescendants = true) {
+                                role = Role.RadioButton; selected = chosen
+                                onClick(label = null) { split = compare; true }
+                            },
+                        )
+                    }
                 }
             }
             val stencil = state.separation
@@ -682,7 +721,12 @@ private fun Preview(state: StencilState, pick: () -> Unit, lightAt: ((Offset) ->
                         Text("Stencil Artist", style = MaterialTheme.typography.displaySmall)
                         Text("From image to paint-ready layers",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = pick) { Text("Open image") }
+                        ConveyAction(
+                            onClick = pick, weight = ConveyWeight.Hero,
+                            purpose = "Open the image to turn into a stencil",
+                            produces = ConveyOutcome.StateChange("an image is loaded and the studio opens on it"),
+                            modifier = Modifier.conveyGateLocation(conveyGateOf(IMAGE_GATE, false)),
+                        ) { Text("Open image") }
                     }
                 }
             } else {
@@ -845,11 +889,25 @@ private fun ShowChoice(state: StencilState, ui: StudioUi) {
                 WorkspaceView.DEPTH -> "Depth map"
                 else -> option.label
             }
-            Choice(label, current == option) {
+            val chosen = current == option
+            val choose = {
                 ui.view = option
                 if (option == WorkspaceView.PREPARED) state.showProcessed(true)
                 else if (option == WorkspaceView.PREVIEW) state.showProcessed(false)
             }
+            ConveyChip(
+                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                selected = chosen,
+                onClick = choose,
+                selectedColor = MaterialTheme.colorScheme.primary,
+                selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                unselectedColor = MaterialTheme.colorScheme.surfaceVariant,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.touchTarget().semantics(mergeDescendants = true) {
+                    role = Role.RadioButton; selected = chosen
+                    onClick(label = null) { choose(); true }
+                },
+            )
         }
     }
 }
@@ -933,6 +991,13 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
     }
 
     val canExport = state.separation != null && !state.busy && exporting == null
+    val exportGate = conveyGateOf(EXPORT_GATE, canExport)
+    val exportWaiting = when {
+        state.separation == null -> "Exports wait for the stencil to be made."
+        state.busy -> "Exports wait for the stencil to finish updating."
+        exporting != null -> "Finishing $exporting before the next export."
+        else -> null
+    }
     Column(modifier.background(MaterialTheme.colorScheme.surface)) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(stepScroll).padding(16.dp),
@@ -1042,10 +1107,7 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                 LabelledSlider("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
                     state.updateFlatLighting(flat.copy(flatMatteMix = it))
                 }
-                OutlinedButton(onClick = { state.updateFlatLighting(flat.copy(reverseDepth = !flat.reverseDepth)) },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (flat.reverseDepth) "Depth reversed" else "Reverse depth")
-                }
+                ToggleRow("Reverse depth", flat.reverseDepth) { state.updateFlatLighting(flat.copy(reverseDepth = it)) }
             }
             if (light.enabled) {
                 Text("SURFACE MATERIAL", style = MaterialTheme.typography.labelSmall)
@@ -1064,8 +1126,8 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                         state.updateLighting(light.copy(surfaceColor = it))
                     }
                 }
-                Choice("Receive shadows on backdrop", light.receiverEnabled) {
-                    state.updateLighting(light.copy(receiverEnabled = !light.receiverEnabled))
+                ToggleRow("Receive shadows on backdrop", light.receiverEnabled) {
+                    state.updateLighting(light.copy(receiverEnabled = it))
                 }
                 if (light.receiverEnabled) {
                     Text("The backdrop fills the frame and becomes part of the stencil. Turn it off to retain transparency.",
@@ -1097,14 +1159,8 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                     light.depthStrength, 0f..10f) { state.updateLighting(light.copy(depthStrength = it)) }
                 LabelledSlider("Extrusion thickness", formatLightValue(light.extrusionThickness),
                     light.extrusionThickness, .01f..0.5f) { state.updateLighting(light.copy(extrusionThickness = it)) }
-                OutlinedButton(onClick = { state.updateLighting(light.copy(reverseDepth = !light.reverseDepth)) },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (light.reverseDepth) "Depth reversed" else "Reverse depth")
-                }
-                OutlinedButton(onClick = { state.updateLighting(light.copy(castShadows = !light.castShadows)) },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (light.castShadows) "Geometric shadows on" else "Geometric shadows off")
-                }
+                ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
+                ToggleRow("Geometric shadows", light.castShadows) { state.updateLighting(light.copy(castShadows = it)) }
             }
         }
 
@@ -1128,8 +1184,8 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                     LabelledSlider("Original depth strength", oneDecimal(original.depthStrength), original.depthStrength, 0f..10f) {
                         state.updateOriginalLightCompensation(original.copy(depthStrength = it))
                     }
-                    OutlinedButton(onClick = { state.updateOriginalLightCompensation(original.copy(reverseDepth = !original.reverseDepth)) }) {
-                        Text(if (original.reverseDepth) "Original depth reversed" else "Reverse original depth")
+                    ToggleRow("Reverse original depth", original.reverseDepth) {
+                        state.updateOriginalLightCompensation(original.copy(reverseDepth = it))
                     }
                 }
             }
@@ -1291,32 +1347,34 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedButton(
+            ExportWaiting(exportWaiting)
+            ConveyAction(
                 onClick = { startExport("Composite PNG") { RasterExports.png(it) } },
-                enabled = canExport,
-                modifier = Modifier.fillMaxWidth(),
+                gate = exportGate, fillWidth = true,
+                weight = ConveyWeight.Primary,
+                purpose = "Save the finished stencil as one transparent PNG",
+                produces = ConveyOutcome.ExternalAction("a composite PNG file is saved"),
             ) { Text("Download composite PNG") }
             state.shownSheet?.let { sheet ->
-                OutlinedButton(
+                ConveyAction(
                     onClick = { startExport("Sheet ${sheet + 1} PNG") { RasterExports.png(it, sheet) } },
-                    enabled = canExport,
-                    modifier = Modifier.fillMaxWidth(),
+                    gate = exportGate, fillWidth = true,
                 ) { Text("Download sheet ${sheet + 1} PNG") }
             }
-            OutlinedButton(
+            ConveyAction(
                 onClick = { startExport("StencilPack") { RasterExports.stencilPack(it) } },
-                enabled = canExport,
-                modifier = Modifier.fillMaxWidth(),
+                gate = exportGate, fillWidth = true,
+                weight = ConveyWeight.Primary,
+                purpose = "Save the layers as a StencilPack for Graffux / GraffitiXR",
+                produces = ConveyOutcome.ExternalAction("a layered StencilPack file is saved"),
             ) { Text("Export layered StencilPack for Graffux / GraffitiXR") }
-            OutlinedButton(
+            ConveyAction(
                 onClick = ::shareStencilPack,
-                enabled = canExport,
-                modifier = Modifier.fillMaxWidth(),
+                gate = exportGate, fillWidth = true,
             ) { Text("Send StencilPack to Graffux / GraffitiXR") }
-            OutlinedButton(
+            ConveyAction(
                 onClick = { startExport("PNG archive") { RasterExports.allPngsZip(it) } },
-                enabled = canExport,
-                modifier = Modifier.fillMaxWidth(),
+                gate = exportGate, fillWidth = true,
             ) { Text("Download all sheets + composite ZIP") }
             if (exporting != null) Text(
                 "Exporting ${exporting}...",
@@ -1522,25 +1580,33 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
             val width = printWidthMm.toDouble()
             val options = gcodeResult.getOrNull()
             val cutterReady = canExport && fitError == null && gcodeError == null && options != null
+            val cutterGate = conveyGateOf(EXPORT_GATE, cutterReady)
+            if (!cutterReady) ExportWaiting(fitError ?: gcodeError ?: exportWaiting
+                ?: "Check the cutter settings above before downloading.")
             state.shownSheet?.let { sheet ->
-                OutlinedButton(
+                ConveyAction(
                     onClick = {
                         if (cutterReady && options != null) startExport("Sheet ${sheet + 1} ${format.label}") {
                             CutterExports.make(it, format, width, sheet, fit, lines, options)
                         }
                     },
-                    enabled = cutterReady,
-                    modifier = Modifier.fillMaxWidth(),
+                    gate = cutterGate, fillWidth = true,
+                    weight = ConveyWeight.Primary,
+                    purpose = "Save one sheet as a cutter file",
+                    produces = ConveyOutcome.ExternalAction("a ${format.label} file for one sheet is saved"),
                 ) { Text("Download sheet ${sheet + 1} ${format.label}") }
             }
-            OutlinedButton(
+            // The last stage has no "Next", so its forward act is the whole job's cutter file.
+            ConveyAction(
                 onClick = {
                     if (cutterReady && options != null) startExport("All sheets ${format.label}") {
                         CutterExports.make(it, format, width, null, fit, lines, options)
                     }
                 },
-                enabled = cutterReady,
-                modifier = Modifier.fillMaxWidth(),
+                gate = cutterGate, fillWidth = true,
+                weight = if (step == STUDIO_STEPS.lastIndex) ConveyWeight.Hero else ConveyWeight.Secondary,
+                purpose = "Save every sheet as a cutter file",
+                produces = ConveyOutcome.ExternalAction("a ${format.label} file for all sheets is saved"),
             ) { Text("Download all sheets ${format.label}") }
         }
 
@@ -1586,10 +1652,15 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
             }
             if (step < STUDIO_STEPS.lastIndex) {
                 val next = STUDIO_STEPS[step + 1].first
-                Button(
+                // With no image, "Open image" is the forward act and carries the Hero; Next only points back to it.
+                val hasImage = state.source != null
+                ConveyAction(
                     onClick = { openStep(state, step + 1) },
-                    enabled = state.source != null,
-                    modifier = Modifier.touchTarget().semantics { contentDescription = "Next: $next" },
+                    gate = conveyGateOf(IMAGE_GATE, hasImage),
+                    contentDescription = "Next: $next",
+                    weight = if (hasImage) ConveyWeight.Hero else ConveyWeight.Secondary,
+                    purpose = "Go on to the $next stage",
+                    produces = ConveyOutcome.Navigate(next),
                 ) { Text("$next →") }
             }
         }
@@ -1767,17 +1838,24 @@ private fun PrintSection(
             }
         }
         val ok = canExport && options.isSuccess
+        val printGate = conveyGateOf(EXPORT_GATE, ok)
+        if (!ok) ExportWaiting(
+            options.exceptionOrNull()?.message
+                ?: if (exporting != null) "Finishing $exporting before the next export."
+                else "Print files wait for the stencil to be ready.",
+        )
         state.shownSheet?.let { sheet ->
-            OutlinedButton(
+            ConveyAction(
                 onClick = { onExport("Sheet ${sheet + 1} print PDF", sheet) },
-                enabled = ok,
-                modifier = Modifier.fillMaxWidth(),
+                gate = printGate, fillWidth = true,
             ) { Text(if (exporting != null && exporting.endsWith("print PDF")) "Preparing PDF..." else "Download sheet ${sheet + 1} print PDF") }
         }
-        OutlinedButton(
+        ConveyAction(
             onClick = { onExport("All sheets print PDF", null) },
-            enabled = ok,
-            modifier = Modifier.fillMaxWidth(),
+            gate = printGate, fillWidth = true,
+            weight = ConveyWeight.Primary,
+            purpose = "Save the tiled print PDF for every sheet",
+            produces = ConveyOutcome.ExternalAction("a print PDF of all sheets is saved"),
         ) { Text("Download all sheets print PDF") }
     }
 }
@@ -1880,6 +1958,14 @@ private fun DecisionCard(
     }
 }
 
+/** Says why an export is held back. A blocked export shakes, then carries the person here. */
+@Composable
+private fun ExportWaiting(reason: String?) {
+    if (reason == null) return
+    Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.conveyGateLocation(conveyGateOf(EXPORT_GATE, false)))
+}
+
 @Composable
 internal fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1910,7 +1996,13 @@ private fun SubjectMaskControls(source: RgbaImage, ui: StudioUi, committed: List
         OutlinedButton(onClick = { maskDraft = maskDraft.dropLast(1) }, enabled = maskDraft.isNotEmpty()) { Text("Undo edit") }
         OutlinedButton(onClick = { maskDraft = emptyList() }, enabled = maskDraft.isNotEmpty()) { Text("Reset to automatic") }
         OutlinedButton(onClick = { maskDraft = committed }, enabled = maskDraft != committed) { Text("Discard draft") }
-        Button(onClick = onApply, enabled = maskDraft != committed) { Text("Apply mask") }
+        ConveyAction(
+            onClick = { if (maskDraft != committed) onApply() },
+            gate = conveyGateOf("mask-edited", maskDraft != committed),
+            weight = ConveyWeight.Primary,
+            purpose = "Apply the painted mask corrections to the stencil",
+            produces = ConveyOutcome.StateChange("the subject mask is rebuilt with the corrections"),
+        ) { Text("Apply mask") }
     }
 }
 
@@ -2044,7 +2136,13 @@ private fun DepthGeometryControls(subject: RgbaImage, ui: StudioUi,
         OutlinedButton(onClick = { onEdit(draft.copy(strokes = draft.strokes.dropLast(1))) }, enabled = draft.strokes.isNotEmpty()) { Text("Undo stroke") }
         OutlinedButton(onClick = { onEdit(DepthEdits()) }, enabled = draft != DepthEdits()) { Text("Reset inferred depth") }
         OutlinedButton(onClick = { onEdit(committed) }, enabled = draft != committed) { Text("Discard draft") }
-        Button(onClick = onApply, enabled = draft != committed) { Text("Apply depth edits") }
+        ConveyAction(
+            onClick = { if (draft != committed) onApply() },
+            gate = conveyGateOf("depth-edited", draft != committed),
+            weight = ConveyWeight.Primary,
+            purpose = "Apply the painted depth edits to the relief",
+            produces = ConveyOutcome.StateChange("the depth map is rebuilt with the edits"),
+        ) { Text("Apply depth edits") }
     }
 }
 
@@ -2154,16 +2252,23 @@ internal fun Color.isLight(): Boolean = luminance() > 0.179f
 @Composable
 internal fun Choice(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    // One chip that recolours, never a swapped pair: the change of selection carries the "morph" meaning.
+    // The fill is read in the draw phase so the animation repaints without recomposing the panel every frame.
+    val progress by animateFloatAsState(if (selected) 1f else 0f, LocalConveyGrammar.current["morph"], label = "choice")
+    val inkOnFill by remember { derivedStateOf { progress > 0.5f } }
+    val rest = scheme.surfaceVariant
+    val chosen = scheme.primary
+    val ink = if (inkOnFill) scheme.onPrimary else scheme.onSurface
     Box(
         modifier
             .touchTarget()
             .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) scheme.primary else scheme.surfaceVariant)
+            .drawBehind { drawRect(lerp(rest, chosen, progress.coerceIn(0f, 1f))) }
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (selected) scheme.onPrimary else scheme.onSurface, style = MaterialTheme.typography.labelLarge)
+        Text(text, color = ink, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -2194,7 +2299,7 @@ private fun ImageAdjustmentEditor(settings: ImageAdjustments, onChange: (ImageAd
     }
     when (group) {
         0 -> {
-            Choice("Auto levels", selected = settings.autoLevels) { onChange(settings.copy(autoLevels = !settings.autoLevels)) }
+            ToggleRow("Auto levels", settings.autoLevels) { onChange(settings.copy(autoLevels = it)) }
             LabelledSlider("Exposure", oneDecimal(settings.exposure), settings.exposure, -2f..2f) { onChange(settings.copy(exposure = it)) }
             LabelledSlider("Brightness", oneDecimal(settings.brightness), settings.brightness, -1f..1f) { onChange(settings.copy(brightness = it)) }
             LabelledSlider("Contrast", oneDecimal(settings.contrast), settings.contrast, -1f..1f) { onChange(settings.copy(contrast = it)) }
@@ -2205,10 +2310,8 @@ private fun ImageAdjustmentEditor(settings: ImageAdjustments, onChange: (ImageAd
             LabelledSlider("Highlights", oneDecimal(settings.highlights), settings.highlights, -1f..1f) { onChange(settings.copy(highlights = it)) }
         }
         1 -> {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Choice("Grayscale", settings.grayscale) { onChange(settings.copy(grayscale = !settings.grayscale)) }
-                Choice("Invert", settings.invert) { onChange(settings.copy(invert = !settings.invert)) }
-            }
+            ToggleRow("Grayscale", settings.grayscale) { onChange(settings.copy(grayscale = it)) }
+            ToggleRow("Invert", settings.invert) { onChange(settings.copy(invert = it)) }
             if (!settings.grayscale) {
                 LabelledSlider("Saturation", oneDecimal(settings.saturation), settings.saturation, 0f..2f) { onChange(settings.copy(saturation = it)) }
                 LabelledSlider("Warmth", oneDecimal(settings.warmth), settings.warmth, -1f..1f) { onChange(settings.copy(warmth = it)) }
@@ -2217,7 +2320,7 @@ private fun ImageAdjustmentEditor(settings: ImageAdjustments, onChange: (ImageAd
         }
         3 -> ToneCurveEditor(settings.curve) { onChange(settings.copy(curve = it)) }
         else -> {
-            Choice("Despeckle", settings.despeckle) { onChange(settings.copy(despeckle = !settings.despeckle)) }
+            ToggleRow("Despeckle", settings.despeckle) { onChange(settings.copy(despeckle = it)) }
             LabelledSlider("Edge-preserving smoothing", settings.edgeSmooth.toString(), settings.edgeSmooth.toFloat(), 0f..64f) {
                 onChange(settings.copy(edgeSmooth = it.roundToInt()))
             }
@@ -2226,8 +2329,8 @@ private fun ImageAdjustmentEditor(settings: ImageAdjustments, onChange: (ImageAd
             }
             LabelledSlider("Sharpen", oneDecimal(settings.sharpen), settings.sharpen, 0f..2f) { onChange(settings.copy(sharpen = it)) }
             LabelledSlider("Local contrast", oneDecimal(settings.clarity), settings.clarity, -1f..2f) { onChange(settings.copy(clarity = it)) }
-            Choice("Posterize value", settings.posterize > 0) {
-                onChange(settings.copy(posterize = if (settings.posterize == 0) 4 else 0))
+            ToggleRow("Posterize value", settings.posterize > 0) {
+                onChange(settings.copy(posterize = if (it) 4 else 0))
             }
             if (settings.posterize > 0) {
                 LabelledSlider("Value bands", settings.posterize.toString(), settings.posterize.toFloat(), 2f..16f) {
@@ -2378,9 +2481,7 @@ private fun SceneLightsEditor(lighting: LightingParams, onChange: (LightingParam
                 LabelledSlider("Aim Y", oneDecimal(light.targetY), light.targetY, -.5f.. .5f) { edit(light.copy(targetY = it)) }
                 LabelledSlider("Aim Z", oneDecimal(light.targetZ), light.targetZ, -.5f..1f) { edit(light.copy(targetZ = it)) }
             }
-            OutlinedButton(onClick = { edit(light.copy(castsShadows = !light.castsShadows)) }) {
-                Text(if (light.castsShadows) "This light casts shadows" else "This light does not cast shadows")
-            }
+            ToggleRow("This light casts shadows", light.castsShadows) { edit(light.copy(castsShadows = it)) }
             LabelledSlider("Shadow filter radius", light.softness.toString(), light.softness.toFloat(), 0f..4f) {
                 edit(light.copy(softness = it.roundToInt()))
             }

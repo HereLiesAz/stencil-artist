@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -35,9 +36,10 @@ internal fun LightGuide(
     intensity: Float,
     spreadDeg: Float?,
     modifier: Modifier = Modifier,
+    alpha: Float = 1f,
 ) {
     Canvas(
-        modifier = modifier.semantics { contentDescription = G.describe(azimuthDeg, elevationDeg) },
+        modifier = modifier.graphicsLayer { this.alpha = alpha }.semantics { contentDescription = G.describe(azimuthDeg, elevationDeg) },
     ) {
         val c = Offset(size.width / 2f, size.height / 2f)
         val r = min(size.width, size.height) * LightPointer.GUIDE_RADIUS_FRACTION

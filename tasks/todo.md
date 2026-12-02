@@ -400,3 +400,13 @@ Decisions (user): keep 3D scene but smooth the extrusion; depth relight is the d
 - [x] Adjusting a setting never covers the preview with a tip; the previous image stays visible with a small "Updating" indicator; tips only for the first, heavy load (LoadingNotice, StencilState, Platform actuals)
 - [x] Light stage shows a live wireframe light and cone over the preview while a slider is moved, even when the render lags (new LightGuide.kt)
 - [x] 3D extrusion is smooth: edge-preserving depth smoothing before extrusion (core ReliefScene/DepthLighting + tests)
+
+## Convey adoption (whole UI)
+
+Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey:0.5.1`) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
+
+- [x] Spike: dependency resolves; wasm compile + dist and Android assemble pass
+- [ ] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings
+- [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy
+- [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can
+- [ ] Verify: core tests, web build, browser-smoke, artist-workflow-diagnostic, CI incl. emulator

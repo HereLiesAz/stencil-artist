@@ -50,6 +50,7 @@ kotlin {
             implementation(compose.components.resources)
             implementation(libs.compose.material3)
             implementation(libs.kotlinx.coroutines.core)
+            implementation("com.github.HereLiesAz.convey:convey:c91ef3e")
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)

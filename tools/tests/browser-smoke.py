@@ -25,6 +25,20 @@ def control(page, name):
     return page.get_by_role("button", name=name, exact=True).first
 
 
+def advance(page, name):
+    """Click a stage control that is rebuilt as the stage changes: retry until the live node takes the click."""
+    for attempt in range(6):
+        node = control(page, name)
+        try:
+            node.wait_for(state="visible", timeout=30000)
+            node.click(force=True, timeout=5000)
+            return
+        except Exception:
+            if attempt == 5:
+                raise
+            page.wait_for_timeout(500)
+
+
 def smoke(browser, url, width, height, directory, profile=False):
     context = browser.new_context(viewport={"width": width, "height": height},
                                   device_scale_factor=1, accept_downloads=True,
@@ -111,8 +125,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         page.screenshot(path=directory / f"{label}-subject.png")
 
         for stage in ("Palette", "Light", "Adjust", "Edges", "Inspect", "Images"):
-            control(page, f"Next: {stage}").wait_for(state="visible")
-            control(page, f"Next: {stage}").click(force=True)
+            advance(page, f"Next: {stage}")
         with page.expect_download(timeout=30000) as download:
             control(page, "Download composite PNG").click(force=True)
         output = directory / f"{label}-composite.png"
