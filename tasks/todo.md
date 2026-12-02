@@ -48,7 +48,7 @@ Status: **full depth/extrusion, lighting, material and stencil-preparation plan 
 
 The artist has approved the entire depth/stencil plan and instructed continuous implementation, not a fresh approval at each phase. Preserve Image → Subject → Palette → Light → Adjust → Edges → Inspect → export. Depth remains optional inside Light; the original-image workflow must not require inference. See [approved architecture and material plan](../docs/DEPTH_RELIGHT_DISCUSSION.md). The original plan's implementation checkpoints remain above.
 
-- [ ] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions.
+- [x] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions. Checked 2026-12-02: the latest `CI` run on `main` (run 46870894952, commit d0727d8) passed all four jobs (Core tests JVM and Wasm, Android build and lint, artist-workflow, Android artist workflow emulator); an earlier run that day (af8e00b) had failed and was followed by passing runs. Re-check before relying on this.
 - [ ] Run automated no-depth browser import, acknowledgement, stage navigation and PNG download at wide and narrow viewports (`tools/tests/browser-smoke.py`, called by repository CI); inspect screenshots and record the passing run before closing this checkpoint.
 - [ ] Run a browser smoke test on the actual current app: image, mask correction, early/deferred arbitrary palettes, flat relight, depth draft/apply, textured and solid relief, placed lights, backdrop, cut inspection and exports. Check narrow/wide layouts and loading acknowledgement on success/failure.
 - [ ] Improve shadow quality where controlled fixtures expose acne, striping or bias; test finite and directional lights, opacity, self/cast visibility and source framing. Keep coarse mesh limits explicit.
@@ -403,10 +403,19 @@ Decisions (user): keep 3D scene but smooth the extrusion; depth relight is the d
 
 ## Convey adoption (whole UI)
 
-Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey:0.5.1`) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
+Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`, pinned to commit `c91ef3e` in `composeApp/build.gradle.kts`, not a release tag) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
 
 - [x] Spike: dependency resolves; wasm compile + dist and Android assemble pass
-- [ ] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings
-- [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy
-- [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can
+- [x] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings (`StencilConveySystem` in `ConveyBindings.kt`: seven meanings, `maxPrimaryWeight = 2`; `App.kt` wraps the whole UI in it)
+- [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy. Partly done: `ConveyAction` with Hero/Primary/Secondary weights, `ConveyYield` for processing, and `ConveyEscorted` in `ConveyBindings.kt`; not yet audited that every stage has exactly one Hero or that every blocked export is escorted
+- [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can. Paint panel partly done (`ConveyChip`, `ConveyListItem`, `ConveyReversal` in `PaintPanel.kt`); `Scanner.kt` uses no Convey components yet; switches not verified
 - [ ] Verify: core tests, web build, browser-smoke, artist-workflow-diagnostic, CI incl. emulator
+
+## Audit remediation (2026-12-02)
+
+- [ ] D1 README accuracy: bridges, neural stroke engines and user-supplied models, diagnostics export wording, `TonalSeparator.MAX_SHEETS`
+- [ ] D2 Convey checkboxes/version and CI status reconciled with the code and the CI runs
+- [ ] D3 Unmeasured README size/sync claims measured and dated, or removed
+- [ ] D4 Cutter-format structural assertions in `tools/tests/artist-workflow-diagnostic.py`
+- [ ] D5 `composeApp` tests (bundle limit, ZIP assembly, pure state logic)
+- [ ] D6 In-app neural engine copy says the model must be imported
