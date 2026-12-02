@@ -773,12 +773,14 @@ private fun PreviewPane(
                                 val c = event.changes.first { it.pressed }
                                 last = c.position
                                 if (c.position != c.previousPosition) {
-                                    val place = light
-                                    if (place != null) {
-                                        if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                                        if (moved) place(origin + c.position)
-                                    } else transform(c.position, 1f, c.position - c.previousPosition, size)
-                                    if (moved || place == null) c.consume()
+                                    // Finger jitter below the touch slop is still a tap, so double-tap zoom keeps working.
+                                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                                    if (moved) {
+                                        val place = light
+                                        if (place != null) place(origin + c.position)
+                                        else transform(c.position, 1f, c.position - c.previousPosition, size)
+                                        c.consume()
+                                    }
                                 }
                             }
                         } while (event.changes.any { it.pressed })
