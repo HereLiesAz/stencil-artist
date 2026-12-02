@@ -48,7 +48,7 @@ Status: **full depth/extrusion, lighting, material and stencil-preparation plan 
 
 The artist has approved the entire depth/stencil plan and instructed continuous implementation, not a fresh approval at each phase. Preserve Image → Subject → Palette → Light → Adjust → Edges → Inspect → export. Depth remains optional inside Light; the original-image workflow must not require inference. See [approved architecture and material plan](../docs/DEPTH_RELIGHT_DISCUSSION.md). The original plan's implementation checkpoints remain above.
 
-- [ ] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions.
+- [x] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions. Checked 2026-12-02: the latest `CI` run on `main` (run 46870894952, commit d0727d8) passed all four jobs (Core tests JVM and Wasm, Android build and lint, artist-workflow, Android artist workflow emulator); an earlier run that day (af8e00b) had failed and was followed by passing runs. Re-check before relying on this.
 - [ ] Run automated no-depth browser import, acknowledgement, stage navigation and PNG download at wide and narrow viewports (`tools/tests/browser-smoke.py`, called by repository CI); inspect screenshots and record the passing run before closing this checkpoint.
 - [ ] Run a browser smoke test on the actual current app: image, mask correction, early/deferred arbitrary palettes, flat relight, depth draft/apply, textured and solid relief, placed lights, backdrop, cut inspection and exports. Check narrow/wide layouts and loading acknowledgement on success/failure.
 - [ ] Improve shadow quality where controlled fixtures expose acne, striping or bias; test finite and directional lights, opacity, self/cast visibility and source framing. Keep coarse mesh limits explicit.
@@ -403,10 +403,87 @@ Decisions (user): keep 3D scene but smooth the extrusion; depth relight is the d
 
 ## Convey adoption (whole UI)
 
-Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey:0.5.1`) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
+Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`, pinned to commit `c91ef3e` in `composeApp/build.gradle.kts`, not a release tag) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
 
 - [x] Spike: dependency resolves; wasm compile + dist and Android assemble pass
-- [ ] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings
-- [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy
-- [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can
+- [x] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings (`StencilConveySystem` in `ConveyBindings.kt`: seven meanings, `maxPrimaryWeight = 2`; `App.kt` wraps the whole UI in it)
+- [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy. Partly done: `ConveyAction` with Hero/Primary/Secondary weights, `ConveyYield` for processing, and `ConveyEscorted` in `ConveyBindings.kt`; not yet audited that every stage has exactly one Hero or that every blocked export is escorted
+- [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can. Paint panel partly done (`ConveyChip`, `ConveyListItem`, `ConveyReversal` in `PaintPanel.kt`); `Scanner.kt` uses no Convey components yet; switches not verified
 - [ ] Verify: core tests, web build, browser-smoke, artist-workflow-diagnostic, CI incl. emulator
+
+## Audit remediation (six glee audits; everything gets fixed)
+
+Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tick when merged to the work branch with a test or a stated reason it has none.
+
+### A. Core (`:core`)
+- [x] A1 Tracer hole→owner assignment is O(holes×outers): index it (`vector/Tracer.kt:152-162`)
+- [x] A2 Cap `smoothing`/`closing` in `TonalParams`/`ColorParams`; fix `Raster.kt:211` Int overflow
+- [x] A3 Inline/avoid boxing in `box.pass` (`Raster.kt:267`)
+- [x] A4 `MaskCorrections` reuse buffers across region strokes
+- [x] A5 Guard `StrokeStyler`/`IslandPlanner` memory on oversize input
+- [x] A6 `IslandPlanner` mark islands adjacent to a carved bridge as supported (`:374-384`)
+- [x] A7 `refineMask` aliasing; `Tiling` infinite height consistency
+- [x] A8 `export/Clip.kt` check() robustness, -0.0 equality, O(n·k) contains
+- [x] A9 Replace tautological assert (`StencilPrintTipsTest.kt:74`)
+- [x] A10 Remove dead code `fitCount`, `shadowLength`
+
+### B. Security, privacy, release
+- [x] B1 Paint catalogue: gated, then the owner cleared the licence — ships by default; `-PpaintsLicenceCleared=false` leaves it out
+- [x] B2 Rewrite PRIVACY_POLICY (camera, model download, update check, backup, ML Kit)
+- [x] B3 Backup rules; `allowBackup` data-extraction exclusions
+- [x] B4 Pin convey by full SHA; dependency verification metadata
+- [x] B5 Gradle wrapper `distributionSha256Sum`; wrapper validation in every job
+- [x] B6 Pin `ci-report` to SHA; drop unneeded `id-token: write`; version comments
+- [x] B7 Web depth model SHA-256 check
+- [x] B8 CSP meta on web build
+- [x] B9 Service worker: automated versioning, awaited/caught cache.put
+- [x] B10 Drop source map from public dist; SRI/lock for ort/zxing
+- [x] B11 NOTICE/LICENSE, bundle OFL + ORT licences, OSS licence screen
+- [x] B12 CI assertion: no private fonts / paints in public artifacts
+- [x] B13 `if-no-files-found: error` on gate artifact uploads; ci-report summaries carry real result
+- [x] B14 versionCode comment/maths
+
+### C. App layer robustness
+- [x] C1 Export save survives activity recreation; `configChanges`
+- [x] C2 `produceState` guards in MASKING/DEPTH previews
+- [x] C3 Catch `Throwable` (rethrow cancellation) in remake/restore/save
+- [x] C4 Model import failure never reported as success
+- [x] C5 Workspace save: image in own file, debounce, no per-tick rewrite
+- [x] C6 `WorkspaceCodec` tolerant read (enum fallback, clamp), `.bak`, round-trip + v1 fixture tests
+- [x] C7 Scanner: Android message, stop camera on error, dispose race
+- [x] C8 Temp-file/tensor/cache leaks (depth download, `runNamed`, `stencil-shares`)
+- [x] C9 EXIF rotation API 26-27 divergence; ORT version doc drift
+- [x] C10 Android R8 release build verified
+
+### D. Claims, docs, tests
+- [x] D1 README: bridges claim, neural stroke engines + import requirement, diagnostics wording
+- [x] D2 todo.md Convey items/version
+- [x] D3 Size/perf figures: mark as dated manual measurements or measure in CI
+- [x] D4 Structural asserts for G-code/HPGL/DXF in browser diagnostic
+- [x] D5 composeApp tests (bundle limit, ZIP/state logic)
+- [x] D6 In-app neural-engine copy says the model must be imported
+
+### E. UI slop
+- [x] E1 Delete stage-intro paragraphs; phone controls reachable
+- [x] E2 Single "Open image"; tagline
+- [x] E3 DecisionCard → chips, no restating text
+- [x] E4 Labels: sentence case, drop redundant Section wrappers
+- [x] E5 Helper text pruned/rewritten; dev notes removed; two-finger hint once
+- [x] E6 Terminology: colour, sheet/layer, Export, Check cuts, preview pair names
+- [x] E7 Loading tip: remove modal
+- [x] E8 Saved status, contentDescription fixes, visible-name match
+- [x] E9 Disabled states explained; shapes/spacing from theme scale
+- [x] E10 Print/Cutter copy; "Minimum bridge width"
+
+### F. Design overhaul
+- [ ] F1 Canvas-first studio, 5 tools, tray
+- [ ] F2 Single before/after canvas with wipe
+- [ ] F3 Global undo/redo + versions; live mask/depth strokes
+- [ ] F4 Direct manipulation gestures
+- [ ] F5 Defaults on import + Looks; depth/3D under Advanced
+- [ ] F6 First run: empty state, in-place progress
+- [ ] F7 Export sheet (one tap)
+- [ ] F8 Convey: Hero=Export, reversal for undo, violations fail in debug
+- [ ] F9 Monochrome visual direction
+- [ ] F10 Projects gallery
+- [ ] F11 Delete list (Image stage, dropdown, banners, Compare/Single, six mask chips, four-way paint choice)

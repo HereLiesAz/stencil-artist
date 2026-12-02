@@ -14,3 +14,4 @@ local.properties
 
 # User-owned, non-redistributable brand fonts.
 /private-branding/
+__pycache__/

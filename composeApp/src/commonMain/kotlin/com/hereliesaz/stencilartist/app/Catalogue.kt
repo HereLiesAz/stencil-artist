@@ -10,9 +10,16 @@ import com.hereliesaz.stencilartist.core.paint.PaintCatalogue
  * with no code in the Wasm bundle.
  */
 interface CatalogueLoader {
-    /** The bytes of [fileName]. Throws if the file is not bundled or cannot be read. */
+    /**
+     * The bytes of [fileName]. Throws [CatalogueUnavailableException] if the file is not bundled in
+     * this build (public builds leave `paints.tsv` out: see models/paints.NOTICE.txt), and any other
+     * exception if it is bundled but cannot be read.
+     */
     suspend fun readBytes(fileName: String): ByteArray
 }
+
+/** The data file is deliberately absent from this build; the app carries on without it. */
+class CatalogueUnavailableException : Exception("The paint catalogue isn't available in this build.")
 
 /** This platform's [CatalogueLoader]: the APK's assets on Android, an HTTP fetch of `models/<file>` in the browser. */
 @Composable

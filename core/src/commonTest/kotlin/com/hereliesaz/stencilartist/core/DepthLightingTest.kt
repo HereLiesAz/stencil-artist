@@ -78,6 +78,23 @@ class DepthLightingTest {
     }
 
     @Test
+    fun refineMaskNeverReturnsItsInputArray() {
+        val saliency = floatArrayOf(.95f, .05f, .5f, .5f)
+        // Too few seeds, flat depth, and a non-finite sample all fall back to the input values.
+        val weak = DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f))
+        assertTrue(weak !== saliency)
+        val larger = FloatArray(10) { if (it < 4) .95f else if (it < 8) .05f else .5f }
+        assertTrue(DepthLighting.refineMask(larger, FloatArray(10) { .5f }) !== larger)
+        val nan = FloatArray(10) { if (it == 3) Float.NaN else .5f }
+        val fromNan = DepthLighting.refineMask(larger, nan)
+        assertTrue(fromNan !== larger)
+        assertContentEquals(larger, fromNan)
+        // So mutating the result cannot corrupt the caller's confidence.
+        weak[0] = 0f
+        assertEquals(.95f, saliency[0])
+    }
+
+    @Test
     fun relightingIsAppliedToSourceBeforeCutsAndNeverRewritesAlpha() {
         val colors = IntArray(25) { 0x801080F0.toInt() }
         colors[0] = 0x00123456

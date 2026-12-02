@@ -26,7 +26,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.style.TextAlign
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
@@ -47,9 +46,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -59,10 +56,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -104,7 +102,7 @@ import com.hereliesaz.stencilartist.core.paint.displayName
 internal fun PaintSection(state: StencilState) {
     val subdued = MaterialTheme.colorScheme.onSurfaceVariant
     Section("Paint") {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             PaintChip("Decide colours later", selected = state.paintMode == PaintMode.FREE && state.customPalette == null) {
                 state.selectPaintMode(PaintMode.FREE)
                 state.useCustomPalette(false)
@@ -118,8 +116,7 @@ internal fun PaintSection(state: StencilState) {
         }
         if (state.paintMode == PaintMode.FREE) {
             if (state.customPalette == null) {
-                Text("Generate layers from the image first; assign their paint colours in Inspect without changing any cuts.",
-                    style = MaterialTheme.typography.bodySmall, color = subdued)
+                Hint("Assign paint colours in Check cuts.")
             } else FreePaletteEditor(state)
             return@Section
         }
@@ -127,7 +124,7 @@ internal fun PaintSection(state: StencilState) {
         val catalogue = state.catalogue
         if (catalogue == null) {
             Text(
-                if (state.catalogueLoading) "Loading the paint catalogue..." else state.catalogueError ?: "The paint catalogue isn't loaded.",
+                if (state.catalogueLoading) "Loading the paint catalogue…" else state.catalogueError ?: "The paint catalogue isn't loaded.",
                 style = MaterialTheme.typography.bodySmall, color = subdued,
             )
             if (!state.catalogueLoading) OutlinedButton(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Try again") }
@@ -138,7 +135,7 @@ internal fun PaintSection(state: StencilState) {
             else -> MyCans(state)
         }
         Text(
-            "Can colours are approximate. Sampled and personally entered values are not verified paint measurements.",
+            "Can colours are approximate. Sampled and entered colours are not measured.",
             style = MaterialTheme.typography.bodySmall, color = subdued,
         )
     }
@@ -168,28 +165,21 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     var editing by remember(state.mode, snapshot) { mutableStateOf<Int?>(null) }
 
-    Text(if (existing) "Assign paint to existing sheets. Cuts and paint order remain unchanged. Rebuilding layers discards these assignments."
-        else if (state.customPalette != null) "Custom palette locked. Edit any slot; rendering cannot change the chosen colours."
-        else if (state.source == null) "Choose your own colours now, or leave the palette automatic until an image is opened."
-        else "Automatic palette. Edit a swatch or lock the displayed colours to keep them through lighting changes.",
-        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-    if (!existing && state.mode == SeparationMode.COLOUR) {
-        Text("Swatches are palette slots; the selected paint order determines final sheet numbers.",
-            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-    }
+    if (existing) Hint("Cuts and paint order stay the same. Remaking the stencil clears these colours.")
+    else if (state.customPalette == null && state.source != null) Hint("Lock the colours to keep them when the lighting changes.")
     run {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
             items(sheets.size) { index ->
                 val rgb = sheets[index].color
                 Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(6.dp))
+                    Modifier.size(48.dp).clip(MaterialTheme.shapes.small)
                         .border(if (editing == index) 3.dp else 1.dp,
-                            if (editing == index) scheme.primary else scheme.outline, RoundedCornerShape(6.dp))
+                            if (editing == index) scheme.primary else scheme.outline, MaterialTheme.shapes.small)
                         .clickable(enabled = !state.busy, role = Role.Button) {
                             editing = if (editing == index) null else index
                             if (editing != null) state.ensureCatalogue()
                         }
-                        .semantics { contentDescription = "Edit palette slot ${index + 1} colour ${PaletteColor.hex(rgb)}" },
+                        .semantics { contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}" },
                     contentAlignment = Alignment.Center,
                 ) {
                     Swatch(rgb, 44.dp)
@@ -205,7 +195,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
         editing = null
         state.useCustomPalette(!custom)
     }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-        Text(if (custom) "Use automatic colours" else "Lock custom palette")
+        Text(if (custom) "Use automatic colours" else "Lock colours")
     }
 
     val index = editing
@@ -218,12 +208,12 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
         }
         val draft = candidate ?: current
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .border(1.dp, scheme.outline, RoundedCornerShape(8.dp)).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                .border(1.dp, scheme.outline, MaterialTheme.shapes.medium).padding(Space.m),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            Text(if (existing) "SHEET ${index + 1}" else "PALETTE SLOT ${index + 1}", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-            Text("SPRAY CAN COLOURS", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            Text("Layer ${index + 1}", style = MaterialTheme.typography.titleSmall)
+            Label("Spray can colours")
             if (state.catalogue != null) {
                 CanBrowser(
                     state = state,
@@ -235,7 +225,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                         when {
                             rgb == null -> false
                             !existing && sheets.indices.any { it != index && (sheets[it].color and 0xFFFFFF) == (rgb and 0xFFFFFF) } -> {
-                                state.fail("Another sheet already has that colour.")
+                                state.fail("Another layer already has that colour.")
                                 false
                             }
                             else -> {
@@ -248,7 +238,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                 )
             } else {
                 Text(
-                    if (state.catalogueLoading) "Loading spray can colours..."
+                    if (state.catalogueLoading) "Loading spray can colours…"
                     else state.catalogueError ?: "Spray can catalogue unavailable.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 )
@@ -256,8 +246,8 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                     OutlinedButton(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Try again") }
                 }
             }
-            Text("CUSTOM RGB COLOUR", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Label("Custom colour")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                 Swatch(draft, 52.dp)
                 BasicTextField(
                     value = hexText,
@@ -268,7 +258,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                     cursorBrush = SolidColor(scheme.primary),
                     modifier = Modifier.weight(1f).fieldBox("Hex colour, six digits"),
                     decorationBox = { inner ->
-                        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) { inner() }
+                        Box(Modifier.padding(horizontal = Space.m), contentAlignment = Alignment.CenterStart) { inner() }
                     },
                 )
             }
@@ -276,12 +266,12 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                 Text("Enter a six-digit hex colour, such as #1A2B3C.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.error)
             } else if (duplicate) {
-                Text("Another sheet already uses this colour.",
+                Text("Another layer already uses this colour.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.error)
             }
             for ((label, shift) in listOf("Red" to 16, "Green" to 8, "Blue" to 0)) {
                 val value = (draft shr shift) and 0xFF
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     Text("$label $value", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(74.dp))
                     fun nudge(d: Int) { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, (value + d).coerceIn(0, 255))) }
                     ArrowButton("\u2212", "$label channel decrease", enabled = value > 0) { nudge(-1) }
@@ -294,7 +284,7 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
                     ArrowButton("+", "$label channel increase", enabled = value < 255) { nudge(1) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 OutlinedButton(onClick = { editing = null }, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
                 OutlinedButton(
                     onClick = {
@@ -312,14 +302,14 @@ internal fun FreePaletteEditor(state: StencilState, existing: Boolean = false) {
 private fun PickForMe(state: StencilState) {
     val catalogue = state.catalogue ?: return
     val subdued = MaterialTheme.colorScheme.onSurfaceVariant
-    Text("LAYERS", style = MaterialTheme.typography.labelSmall, color = subdued)
+    Label("Layers")
     Stepper(value = state.pickCount, range = 1..state.pickMax, label = "layers", onChange = state::choosePickCount)
     Text(
-        "Up to ${state.pickMax} (the different colours the allowed cans come in).",
+        "Up to ${state.pickMax}, the number of distinct colours in the allowed cans.",
         style = MaterialTheme.typography.bodySmall, color = subdued,
     )
-    Text("BRANDS", style = MaterialTheme.typography.labelSmall, color = subdued)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Label("Brands")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         PaintChip("All", selected = state.allowed.isEmpty()) { state.allowAll() }
         for (brand in catalogue.brands) {
             PaintChip(brand, selected = CanFilter.brandActive(state.allowed, brand)) { state.toggleBrand(brand) }
@@ -329,10 +319,10 @@ private fun PickForMe(state: StencilState) {
         if (!CanFilter.brandActive(state.allowed, brand)) continue
         val lines = catalogue.lines(brand)
         if (lines.size < 2) continue
-        Text(brand.uppercase() + " LINES", style = MaterialTheme.typography.labelSmall, color = subdued)
+        Label("$brand lines")
         // Some brands have thirty lines: the chips scroll in a bounded box instead of pushing the panel away.
         Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 for (line in lines) {
                     PaintChip(line, selected = CanFilter.lineActive(state.allowed, brand, line)) { state.toggleLine(brand, line) }
                 }
@@ -341,16 +331,16 @@ private fun PickForMe(state: StencilState) {
     }
     val chosen = state.paintLayers
     if (state.busy && chosen.isEmpty()) {
-        Text("Matching the image's colours to cans...", style = MaterialTheme.typography.bodySmall, color = subdued)
+        Text("Matching the image's colours to cans…", style = MaterialTheme.typography.bodySmall, color = subdued)
     } else if (chosen.isNotEmpty()) {
-        Text("CHOSEN CANS", style = MaterialTheme.typography.labelSmall, color = subdued)
+        Label("Chosen cans")
         val cans = chosen.map { it.layer.primary }.filter { it.rgb != null }
         var viewing by remember { mutableStateOf<Int?>(null) }
         val index = viewing
         if (index != null && index in cans.indices) {
             CanCarousel(state, cans, index, readOnly = true, onBack = { viewing = null })
         } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 for ((i, can) in cans.withIndex()) CanTile(can, selected = false, artIndex = i) { viewing = i }
             }
         }
@@ -369,11 +359,11 @@ private fun MyCans(state: StencilState) {
     val chosen = state.selected.filter { it.rgb != null }
     val layers = chosen.map { it.rgb }.distinct().size
     OutlinedButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().touchTarget()) {
-        Text(if (open) "Close the can picker" else if (chosen.isEmpty()) "Choose cans" else "Choose cans (${chosen.size} chosen)")
+        Text(if (open) "Close can picker" else "Choose cans")
     }
     if (open) CanPicker(state)
     if (chosen.isEmpty()) {
-        Text("No cans chosen yet. The stencil needs at least one.", style = MaterialTheme.typography.bodySmall, color = subdued)
+        Text("Choose at least one can.", style = MaterialTheme.typography.bodySmall, color = subdued)
     } else {
         Text(
             "${chosen.size} can${if (chosen.size == 1) "" else "s"} chosen: $layers layer${if (layers == 1) "" else "s"}.",
@@ -398,15 +388,15 @@ private fun CanPicker(state: StencilState) {
     val scheme = MaterialTheme.colorScheme
     val chosen = state.selected.filter { it.rgb != null }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-            .border(1.dp, scheme.outline, RoundedCornerShape(8.dp)).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+            .border(1.dp, scheme.outline, MaterialTheme.shapes.medium).padding(Space.m),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         ScannerPanel(onGtin = state::addCanByBarcode, onClose = {}, resultNote = state.barcodeNote)
         val unknown = state.unknownBarcode
         unknown?.let { gtin ->
             Text(
-                "Unknown barcode $gtin. Find its can and choose it to remember this code.",
+                "Barcode $gtin isn't known. Find its can below to remember it.",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
         }
@@ -418,18 +408,18 @@ private fun CanPicker(state: StencilState) {
             assignLabel = "Remember barcode for this can",
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("SELECTED (${chosen.size})", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            Label("Selected (${chosen.size})")
             Spacer(Modifier.weight(1f))
             if (chosen.isNotEmpty()) Text(
                 "Clear all", style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.touchTarget().clickable(role = Role.Button) { state.clearCans() }.padding(horizontal = 8.dp, vertical = 12.dp),
+                modifier = Modifier.touchTarget().clickable(role = Role.Button) { state.clearCans() }.padding(horizontal = Space.s, vertical = Space.m),
             )
         }
         if (chosen.isEmpty()) {
             Text("Nothing selected.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         } else {
             Column(Modifier.heightIn(max = 130.dp).verticalScroll(rememberScrollState())) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     for (can in chosen) key(can.canKey) { SelectedTop(can) { state.removeCan(can) } }
                 }
             }
@@ -487,7 +477,7 @@ private fun CanBrowser(
         )
     } else {
         SearchField(query, onChange = { query = it })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             SmallChoice("All brands", selected = brand == null) { brand = null }
             for (b in catalogue.brands.filter { name -> catalogue.cans(name).any { it.rgb != null } }) {
                 SmallChoice(b, selected = brand == b) { brand = b }
@@ -507,7 +497,7 @@ private fun CanBrowser(
             Text("No can matches.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         } else {
             Text(
-                "${results.size} cans · scroll to browse",
+                "${results.size} cans",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
             // The parent control panel is vertically scrollable; the grid must have a finite
@@ -516,8 +506,8 @@ private fun CanBrowser(
                 columns = GridCells.Adaptive(minSize = 68.dp),
                 modifier = Modifier.fillMaxWidth().height(320.dp).background(Color.White),
                 state = gridState,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.m),
+                verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 items(results.size) { i ->
                     val can = results[i]
@@ -530,7 +520,7 @@ private fun CanBrowser(
                 }
             }
             Text(
-                "Tap a can top to view the whole can. Swipe or use the arrows to browse.",
+                "Tap a can to see it whole.",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
         }
@@ -542,7 +532,7 @@ private fun CanBrowser(
 private fun CanTile(can: Can, selected: Boolean, artIndex: Int = 0, onOpen: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(
-        Modifier.width(56.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+        Modifier.width(56.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
             .combinedClickable(
                 role = Role.Button, onClick = onOpen,
                 onClickLabel = "Open details", onLongClickLabel = "Show details",
@@ -561,7 +551,7 @@ private fun CanTile(can: Can, selected: Boolean, artIndex: Int = 0, onOpen: () -
 private fun CanMenu(can: Can, expanded: Boolean, onDismiss: () -> Unit, actionLabel: String, action: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         Text(can.displayName + (can.rgb?.let { " · " + PaletteColor.hex(it) } ?: ""),
-            style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = Space.l, vertical = Space.s))
         DropdownMenuItem(text = { Text(actionLabel) }, modifier = Modifier.touchTarget(),
             onClick = { onDismiss(); action() })
     }
@@ -590,7 +580,7 @@ private fun SelectedTop(can: Can, onRemove: () -> Unit) {
         },
     ) {
         Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+            Modifier.size(48.dp).clip(MaterialTheme.shapes.medium)
                 .combinedClickable(
                     role = Role.Button, onClick = { reversal.destroy(can) },
                     onClickLabel = "Remove", onLongClickLabel = "Show details",
@@ -601,7 +591,7 @@ private fun SelectedTop(can: Can, onRemove: () -> Unit) {
             CanTop(can.rgb, selected = false, sampled = can.hexSource == HexSource.SAMPLED, size = 48.dp)
             CanMenu(can, menu, { menu = false }, "Remove") { reversal.destroy(can) }
             Box(
-                Modifier.align(Alignment.TopEnd).size(16.dp).clip(RoundedCornerShape(8.dp)).background(scheme.background),
+                Modifier.align(Alignment.TopEnd).size(16.dp).clip(MaterialTheme.shapes.medium).background(scheme.background),
                 contentAlignment = Alignment.Center,
             ) { Text("×", style = MaterialTheme.typography.labelSmall, color = scheme.onSurface) }
         }
@@ -648,15 +638,15 @@ private fun CanCarousel(
                 else -> false
             }
         },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("‹ Back", style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.touchTarget().clickable(role = Role.Button, onClick = onBack).padding(vertical = 12.dp, horizontal = 8.dp))
+                modifier = Modifier.touchTarget().clickable(role = Role.Button, onClick = onBack).padding(vertical = Space.m, horizontal = Space.s))
             Spacer(Modifier.weight(1f))
             Text("${pager.currentPage + 1} of ${cans.size}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             ArrowButton("‹", "Previous can", enabled = pager.currentPage > 0) { go(-1) }
             // The pager follows touch by itself. A mouse drag does not move it in the browser, so a drag
             // that no child consumed turns the page by one: the same swipe, by mouse.
@@ -703,15 +693,15 @@ private fun CanCarousel(
                     mutableStateOf(current.rgb?.let(PaletteColor::hex).orEmpty())
                 }
                 val candidate = PaletteColor.parseHex(hexDraft)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     Text(
-                        if (current.rgb == null) "ADD YOUR COLOUR TO THIS CAN"
-                        else "EDIT YOUR SAVED CAN COLOUR",
-                        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+                        if (current.rgb == null) "Add your colour for this can"
+                        else "Your colour for this can",
+                        style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
                         if (candidate != null) Swatch(candidate, 36.dp)
                         BasicTextField(
@@ -723,7 +713,7 @@ private fun CanCarousel(
                             cursorBrush = SolidColor(scheme.primary),
                             modifier = Modifier.weight(1f).fieldBox("Can colour hex"),
                             decorationBox = { inner ->
-                                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                                Box(Modifier.padding(horizontal = Space.m), contentAlignment = Alignment.CenterStart) {
                                     if (hexDraft.isEmpty()) Text("#RRGGBB", color = scheme.onSurfaceVariant)
                                     inner()
                                 }
@@ -742,7 +732,7 @@ private fun CanCarousel(
                         OutlinedButton(onClick = { state.clearCanColour(current) }, modifier = Modifier.touchTarget()) { Text("Clear my colour") }
                     }
                     Text(
-                        "Your approximation stays on this device, not in the manufacturer's catalogue.",
+                        "Saved on this device only.",
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                     )
                 }
@@ -750,7 +740,7 @@ private fun CanCarousel(
             val isSelected = current in state.selected
             val selectable = current.rgb != null
             Box(
-                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(6.dp))
+                Modifier.fillMaxWidth().height(48.dp).clip(MaterialTheme.shapes.small)
                     .background(if (isSelected && onAssign == null) scheme.primary else scheme.surfaceVariant)
                     .clickable(enabled = selectable, role = if (onAssign != null) Role.Button else Role.Checkbox) {
                         if (onAssign != null) onAssign(current) else state.toggleCan(current)
@@ -780,7 +770,7 @@ private fun CanCarousel(
 private fun ArrowButton(glyph: String, description: String, enabled: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(scheme.surfaceVariant)
+        Modifier.size(48.dp).clip(CircleShape).background(scheme.surfaceVariant)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -811,7 +801,7 @@ private fun CanPage(can: Can, state: StencilState, signed: Float, pageWidth: Dp,
         }
         Column(
             Modifier.align(Alignment.CenterStart).padding(start = 52.dp).graphicsLayer { alpha = (1f - 2f * abs(signed)).coerceIn(0f, 1f) },
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             Text(can.brand, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(can.line, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -856,7 +846,7 @@ private fun PaintChip(text: String, selected: Boolean, modifier: Modifier = Modi
 private fun SearchField(query: String, onChange: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column {
-        Text("SEARCH", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        Label("Search cans")
         BasicTextField(
             value = query,
             onValueChange = onChange,
@@ -866,7 +856,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
             cursorBrush = SolidColor(scheme.primary),
             modifier = Modifier.fieldBox("Search cans"),
             decorationBox = { inner ->
-                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.padding(horizontal = Space.m), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) Text("Name, code or brand", color = scheme.onSurfaceVariant, fontSize = 14.sp)
                     inner()
                 }
@@ -882,7 +872,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 @Composable
 private fun Swatch(rgb: Int?, size: Dp) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(5.dp)
+    val shape = MaterialTheme.shapes.small
     val base = Modifier.size(size).clip(shape)
     if (rgb != null) {
         Box(base.background(Color(rgb)).border(1.dp, scheme.outline, shape))
@@ -916,7 +906,7 @@ internal fun PaintListSection(state: StencilState) {
             "${listed.size} layer${if (listed.size == 1) "" else "s"} used",
             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
         )
-        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             for ((i, entry) in listed.withIndex()) {
                 val item = items[i]
                 ConveyListItem(
@@ -949,7 +939,7 @@ internal fun PaintListSection(state: StencilState) {
         }
         for (entry in layers.filter { !it.used }) {
             val keptNow = (entry.layer.color and 0xFFFFFF) in state.keptUnused
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 Text(
                     PaintPlan.unusedNote(entry) + if (keptNow) " (kept on the lists)." else ".",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),

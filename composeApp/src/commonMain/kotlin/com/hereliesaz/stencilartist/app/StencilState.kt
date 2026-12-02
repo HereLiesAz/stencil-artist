@@ -237,8 +237,8 @@ class StencilState(
                 if (recoveringFromFailure && snapped && source != null) remake(settle = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
-                catalogueError = "The paint catalogue couldn't be loaded."
+            } catch (error: Throwable) {
+                catalogueError = (error as? CatalogueUnavailableException)?.message ?: "The paint catalogue couldn't be loaded."
             } finally {
                 catalogueLoading = false
             }
@@ -377,7 +377,7 @@ class StencilState(
      */
     fun addCanByBarcode(gtin: String) {
         unknownBarcode = null
-        barcodeNote = "Looking up $gtin..."
+        barcodeNote = "Looking up $gtin…"
         ensureCatalogue()
         scope.launch {
             catalogueJob?.join()
@@ -537,24 +537,19 @@ class StencilState(
     var preview: ImageBitmap? by mutableStateOf(null)
         private set
 
-    /** One tip per processing generation, including its acknowledgement phase. */
+    /** Processing state. Every generation runs without a modal: progress is shown in place, over the picture. */
     var loadingNotice: LoadingNotice by mutableStateOf(LoadingNotice())
         private set
 
-    /** Actual processing state, not whether its completed notice is still visible. */
+    /** Actual processing state. */
     val busy: Boolean get() = loadingNotice.processing
 
     /**
-     * Re-processing after a setting change: the previous picture stays on screen, no tip or blur is
-     * shown and interaction is not blocked. [busy] is still true, so exports stay disabled and the
-     * pending (or stale) stencil is never exportable. Show a thin bar driven by [processingProgress].
+     * Processing is running. The picture stays on screen and interaction is not blocked; [busy] is
+     * still true, so exports stay disabled and the pending (or stale) stencil is never exportable.
+     * The workspace shows [processingProgress] in place.
      */
     val updating: Boolean get() = loadingNotice.updating
-
-    /** Consume an acknowledgement only after the current job has ended. */
-    fun dismissLoadingNotice() {
-        loadingNotice = loadingNotice.dismiss()
-    }
 
     /**
      * Fraction of completed processing stages (depth, masking, relighting, separation,
@@ -889,7 +884,8 @@ class StencilState(
             separation = null
             paintLayers = emptyList()
         }
-        loadingNotice = loadingNotice.begin(LOADING_TIPS.size, blocking)
+        // Never blocking: the first load of an image shows its progress in place, like any update.
+        loadingNotice = loadingNotice.begin(1, blocking = false)
         processingProgress = 0f
         run = scope.launch {
             // Diagnostics are local and opt-in. No image content, paths or network telemetry.
@@ -923,7 +919,7 @@ class StencilState(
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (error: Exception) {
+                    } catch (error: Throwable) {
                         if (generation == request) {
                             depthAttempted = true
                             depthError = "Depth unavailable; using standard masking and original lighting."
@@ -992,7 +988,7 @@ class StencilState(
                         rendered.second
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (error: Exception) {
+                    } catch (error: Throwable) {
                         notes += "3D scene rendering unavailable; using original lighting."
                         adjusted
                     }
@@ -1074,7 +1070,7 @@ class StencilState(
                                 com.hereliesaz.stencilartist.core.NeuralStrokeMask.apply(finished, List(finished.sheets.size) { marks })
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
-                            } catch (error: Exception) {
+                            } catch (error: Throwable) {
                                 notes += "${wantedEngine.label} unavailable: ${error.message}. Used procedural brush marks."
                                 StrokeStyler.stylize(lit, finished, strokeWidthPixels = wantedStrokeWidth)
                             }
@@ -1128,16 +1124,16 @@ class StencilState(
             } catch (cancelled: CancellationException) {
                 cancelledRun = true
                 throw cancelled
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 if (generation == request) {
                     separation = null
                     paintLayers = emptyList()
                     reliefScene = null
                     preview = null
-                    message = "Couldn't make a stencil: " + (error.message ?: "Unknown processing error.")
+                    message = "Couldn't make a stencil: " + describeFailure(error)
                 }
             } finally {
-                // Both success and failure unlock acknowledgement; an obsolete job cannot.
+                // Both success and failure end the work; an obsolete job cannot.
                 if (generation == request) {
                     loadingNotice = loadingNotice.finish()
                     if (started != null && !cancelledRun) {
@@ -1177,5 +1173,21 @@ class StencilState(
         const val KEY_ALLOWED = "paint.allowed"
         const val KEY_BARCODES = "paint.barcodes"
         const val KEY_USER_COLOURS = "paint.user-colours"
+    }
+}
+
+/**
+ * A user-presentable reason for [error]. Message-less errors and out-of-memory / missing-native-library
+ * errors (which are [Error]s, not [Exception]s) still say something useful.
+ */
+internal fun describeFailure(error: Throwable): String {
+    val name = error::class.simpleName.orEmpty()
+    return when {
+        name == "OutOfMemoryError" -> "The device ran out of memory. Close other apps or use a smaller image."
+        name == "UnsatisfiedLinkError" || name == "NoClassDefFoundError" || name == "ExceptionInInitializerError" ->
+            "A required on-device component couldn't be loaded (${error.message ?: name})."
+        !error.message.isNullOrBlank() -> error.message!!
+        name.isNotEmpty() -> name
+        else -> "Unknown processing error."
     }
 }

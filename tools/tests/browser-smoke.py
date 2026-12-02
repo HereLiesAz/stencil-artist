@@ -14,7 +14,7 @@ from threading import Thread
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from PIL import Image
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 
 def control(page, name):
@@ -36,6 +36,26 @@ def advance(page, name):
         except Exception:
             if attempt == 5:
                 raise
+            page.wait_for_timeout(500)
+
+
+def export_png(page):
+    """Click the enabled export and return its download. Without a modal, the panel can still be
+    rebuilding when the stencil lands (the node is replaced, or the click arrives just before the
+    gate opens), so retry until the live node takes the click, as `advance` does for stage buttons."""
+    from playwright.sync_api import Error as PlaywrightError
+    for attempt in range(4):
+        target = control(page, "Export composite PNG")
+        try:
+            target.wait_for(state="visible", timeout=30000)
+            expect(target).to_be_enabled(timeout=120000)
+            with page.expect_download(timeout=20000) as pending:
+                target.click(force=True, timeout=5000)
+            return pending.value
+        except (PlaywrightError, AssertionError) as problem:
+            if attempt == 3:
+                raise
+            print(f"RETRY export: {str(problem).splitlines()[0]}", flush=True)
             page.wait_for_timeout(500)
 
 
@@ -78,58 +98,17 @@ def smoke(browser, url, width, height, directory, profile=False):
             control(page, "Open image").click(force=True)
         chooser.value.set_files({"name": "smoke.png", "mimeType": "image/png",
                                  "buffer": buffer.getvalue()})
-        # Completion acknowledgement is mandatory; do not skip it by sleeping.
-        # The native browser dialog is a real modal DOM element, not a canvas overlay.
-        modal = page.locator("dialog#stencil-loading-notice[open]")
-        modal.get_by_role("button", name="Continue", exact=True).wait_for(timeout=120000)
-        page.screenshot(path=directory / f"{label}-acknowledgement.png")
-        # Role locators query DOM semantics, not Chromium's platform accessibility tree.
-        # A native modal leaves underlying Compose nodes in the DOM but makes them inert.
-        assert modal.evaluate("(dialog) => dialog.matches(':modal')"), "Dialog is not modal"
-        next_stage = control(page, "Next: Palette")
-        next_stage.wait_for(state="attached")
-        assert next_stage.evaluate("""element => {
-            element.focus();
-            return document.activeElement !== element;
-        }"""), "Workspace control accepted focus through the modal"
-        for key in ("Tab", "Shift+Tab"):
-            page.keyboard.press(key)
-            assert modal.evaluate("""dialog =>
-                document.activeElement === document.body ||
-                dialog.contains(document.activeElement)
-            """), "Keyboard focus escaped the modal"
-        assert next_stage.evaluate("""element => {
-            const r = element.getBoundingClientRect();
-            const x = Math.max(0, Math.min(innerWidth - 1, r.x + r.width / 2));
-            const y = Math.max(0, Math.min(innerHeight - 1, r.y + r.height / 2));
-            const hit = document.elementFromPoint(x, y);
-            return document.querySelector('dialog:modal').contains(hit);
-        }"""), "Pointer hit testing escaped the modal"
-        # Inspect Chromium's actual accessibility tree, not Playwright's DOM role query.
-        cdp = context.new_cdp_session(page)
-        try:
-            nodes = cdp.send("Accessibility.getFullAXTree")["nodes"]
-            assert not any(not node.get("ignored", False)
-                           and node.get("role", {}).get("value") == "button"
-                           and node.get("name", {}).get("value") == "Next: Palette"
-                           for node in nodes), "Workspace exposed to assistive technology"
-        finally:
-            cdp.detach()
-        page.keyboard.press("Escape")
-        assert modal.evaluate("(dialog) => dialog.matches(':modal')"), "Escape dismissed acknowledgement"
-        modal.get_by_role("button", name="Continue", exact=True).click()
-        modal.wait_for(state="detached")
-        control(page, "Continue").wait_for(state="hidden")
-        # Require actual Subject navigation after the modal has gone away.
+        # Processing shows its progress in place; nothing blocks the studio. No dialog may appear,
+        # and Subject's controls stay usable while the stencil is made.
         control(page, "Next: Palette").wait_for(state="visible")
+        assert page.locator("dialog").count() == 0, "A modal dialog appeared during processing"
         page.screenshot(path=directory / f"{label}-subject.png")
 
-        for stage in ("Palette", "Light", "Adjust", "Edges", "Inspect", "Images"):
+        for stage in ("Palette", "Light", "Adjust", "Edges", "Check cuts", "Export"):
             advance(page, f"Next: {stage}")
-        with page.expect_download(timeout=30000) as download:
-            control(page, "Download composite PNG").click(force=True)
+        # The export waits behind the stencil; its accessible state says when it is ready.
         output = directory / f"{label}-composite.png"
-        download.value.save_as(output)
+        export_png(page).save_as(output)
         with Image.open(output) as decoded:
             assert decoded.size == (80, 48), f"Wrong export dimensions: {decoded.size}"
             rgba = decoded.convert("RGBA")
@@ -140,18 +119,15 @@ def smoke(browser, url, width, height, directory, profile=False):
         page.screenshot(path=directory / f"{label}-images.png")
         # Observe the persisted checkpoint through the real storage transaction; do not assume
         # that completion of a download implies the asynchronously saved stage is committed.
-        page.get_by_label("Workspace saved", exact=True).wait_for(state="visible", timeout=30000)
+        page.get_by_label("Saved", exact=True).wait_for(state="visible", timeout=30000)
         page.reload(wait_until="load", timeout=90000)
         page.locator("#loading").wait_for(state="detached", timeout=90000)
         page.keyboard.press("Tab")
-        modal.get_by_role("button", name="Continue", exact=True).wait_for(timeout=120000)
-        modal.get_by_role("button", name="Continue", exact=True).click()
-        modal.wait_for(state="detached")
-        control(page, "Download composite PNG").wait_for(state="visible")
-        with page.expect_download(timeout=30000) as restored_download:
-            control(page, "Download composite PNG").click(force=True)
+        control(page, "Export composite PNG").wait_for(state="visible")
+        assert page.locator("dialog").count() == 0, "A modal dialog appeared after restoring"
+        expect(control(page, "Export composite PNG")).to_be_enabled(timeout=120000)
         restored = directory / f"{label}-restored.png"
-        restored_download.value.save_as(restored)
+        export_png(page).save_as(restored)
         with Image.open(output) as before, Image.open(restored) as after:
             assert before.size == after.size
             assert before.convert("RGBA").tobytes() == after.convert("RGBA").tobytes(), "Restored stencil changed"
@@ -160,7 +136,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         if profile:
             assert any("status=ok " in record and "total_ms=" in record for record in records), (
                 "No successful processing timing record")
-        print(f"PASS {label}: startup, transparent image import, acknowledgement, stages, PNG download")
+        print(f"PASS {label}: startup, transparent image import, in-place progress, stages, PNG export")
     finally:
         try:
             page.screenshot(path=directory / f"{label}-last.png")

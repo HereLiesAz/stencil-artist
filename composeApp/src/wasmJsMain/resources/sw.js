@@ -11,15 +11,17 @@
 //  - The SHELL (index.html, the app's JavaScript, the manifest, icons) is small. Network first, so
 //    a new release is picked up on the next visit; the cache is the fallback when offline.
 //
-// Bump VERSION when a heavy file changes under the same name (a model is replaced, the ONNX
-// runtime or the zxing-wasm reader is upgraded, models/paints.tsv is rebuilt). The app's own .wasm files are content-hashed and need no bump.
-const VERSION = 'v4';
+// VERSION is not edited by hand. The build (composeApp/build.gradle.kts, `wasmJsProcessResources`)
+// replaces the placeholder below with a hash of every heavy file it ships (models, the ONNX runtime,
+// the zxing-wasm reader, the paint catalogue when it is included), so a heavy file that changes under
+// the same name always gets new caches. The app's own .wasm files are content-hashed already.
+const VERSION = '__BUILD_VERSION__';
 const SHELL = `stencil-artist-shell-${VERSION}`;
 const HEAVY = `stencil-artist-heavy-${VERSION}`;
 
 const SHELL_FILES = ['./', 'index.html', 'stencil-artist.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
-  'icons/apple-touch-icon.png', 'scanner.js'];
+  'icons/apple-touch-icon.png', 'scanner.js', 'register-sw.js'];
 
 const isHeavy = (url) => /\.(wasm|onnx|tsv)$/.test(url.pathname) || url.pathname.includes('/ort/') ||
   url.pathname.includes('/zxing/');
@@ -65,7 +67,15 @@ async function networkFirst(request) {
   const cache = await caches.open(SHELL);
   try {
     const response = await fetch(request);
-    if (response.status === 200) cache.put(request, response.clone());
+    if (response.status === 200) {
+      // Awaited and caught: an unhandled rejection (cache full, storage cleared) must not break a
+      // page load whose network fetch succeeded, and the write must finish before the worker idles.
+      try {
+        await cache.put(request, response.clone());
+      } catch (_) {
+        // The fetched response still belongs to the caller.
+      }
+    }
     return response;
   } catch (offline) {
     const hit = await cache.match(request, { ignoreSearch: true });

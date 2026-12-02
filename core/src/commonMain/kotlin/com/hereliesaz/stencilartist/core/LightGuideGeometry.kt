@@ -4,7 +4,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.tan
 
 /** A 2D point in unit guide space (x right, y down, subject centre at 0,0). */
 data class GuidePoint(val x: Float, val y: Float)
@@ -40,12 +39,6 @@ object LightGuideGeometry {
     fun coneFillAlpha(intensity: Float, elevationDeg: Float): Float {
         val e = 0.55f + 0.45f * sin(elevationDeg.coerceIn(0f, 90f) * DEG)
         return (0.2f * intensity.coerceIn(0f, 1f) * e).coerceIn(0f, 0.2f)
-    }
-
-    /** Short on-ground shadow-cast length hint: long when grazing, short when overhead. */
-    fun shadowLength(elevationDeg: Float): Float {
-        val e = elevationDeg.coerceIn(0f, 90f)
-        return if (e >= 89f) 0f else (cos(e * DEG) / maxOf(tan(maxOf(e, 5f) * DEG), 0.2f)).coerceIn(0f, 1f)
     }
 
     /**

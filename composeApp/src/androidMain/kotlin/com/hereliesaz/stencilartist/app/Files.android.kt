@@ -5,14 +5,24 @@ import android.content.Context
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,29 +30,52 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** Files in app cache older than this are leftovers (an abandoned save, a share nobody is reading any more). */
+private const val STALE_AFTER_MS = 24L * 60 * 60 * 1000
+
+private fun deleteStale(directory: File, keep: Set<String> = emptySet()) {
+    val cutoff = System.currentTimeMillis() - STALE_AFTER_MS
+    directory.listFiles()?.forEach { if (it.name !in keep && it.lastModified() < cutoff) it.delete() }
+}
 
 @Composable
 actual fun rememberFileSaver(): FileSaver {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
+    // The token survives activity recreation and process death (it is saved instance state); the bytes live in a
+    // cache file it names, so the write can be completed even if the process that started the export is gone.
+    var token by rememberSaveable { mutableStateOf<String?>(null) }
     val saver = remember { DocumentSaver(context, scope) }
+    saver.token = token
+    saver.setToken = { token = it }
     // The system's "save as" screen: the user picks where the file goes, and the app needs no
     // storage permission because it is only ever given that one document.
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         saver.finish(if (result.resultCode == Activity.RESULT_OK) result.data else null)
     }
-    saver.launch = { launcher.launch(it) }
+    saver.openPicker = { launcher.launch(it) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            deleteStale(DocumentSaver.directory(context), setOfNotNull(token?.let { "$it.bin" }, token?.let { "$it.meta" }))
+        }
+    }
     return saver
 }
 
-private class DocumentSaver(private val context: Context, private val scope: CoroutineScope) : FileSaver {
-    var launch: (Intent) -> Unit = {}
+/** Who started which export, and whom to tell. Process-wide, because a recreated activity gets a new saver. */
+private object PendingExports {
+    class Waiting(val owner: Any, val onResult: (Boolean) -> Unit)
+    val waiting = ConcurrentHashMap<String, Waiting>()
+}
 
-    /** The file waiting for the user to choose where it goes, and who to tell. One at a time. */
-    private var pending: Pair<ExportFile, (Boolean) -> Unit>? = null
+private class DocumentSaver(private val context: Context, private val scope: CoroutineScope) : FileSaver {
+    var openPicker: (Intent) -> Unit = {}
+    var token: String? = null
+    var setToken: (String?) -> Unit = {}
 
     override fun save(file: ExportFile, onResult: (Boolean) -> Unit) {
-        pending = file to onResult
         // DocumentsUI appends the canonical MIME extension if the requested filename
         // disagrees with it (e.g. stencil.plt.hpgl or stencil.gcode.txt).
         // Cutter filenames are part of their import contract. Ask Android for the
@@ -54,29 +87,74 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
                 MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
             else -> file.mimeType
         }
-        launch(
-            Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(documentMime)
-                .putExtra(Intent.EXTRA_TITLE, file.name)
-        )
+        val fresh = UUID.randomUUID().toString()
+        scope.launch {
+            // Stash the bytes before the picker opens: the picker can outlive this activity instance.
+            val stashed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val folder = directory(context)
+                    token?.let { old -> File(folder, "$old.bin").delete(); File(folder, "$old.meta").delete() }
+                    File(folder, "$fresh.bin").writeBytes(file.bytes)
+                    File(folder, "$fresh.meta").writeText(file.name + "\n" + file.mimeType)
+                }.exceptionOrNull()
+            }
+            if (stashed is CancellationException) throw stashed
+            if (stashed != null) { onResult(false); return@launch }
+            token?.let { PendingExports.waiting.remove(it) }
+            PendingExports.waiting[fresh] = PendingExports.Waiting(this@DocumentSaver, onResult)
+            token = fresh
+            setToken(fresh)
+            openPicker(
+                Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(documentMime)
+                    .putExtra(Intent.EXTRA_TITLE, file.name)
+            )
+        }
     }
 
     fun finish(chosen: Intent?) {
-        val (file, onResult) = pending ?: return
-        pending = null
+        val current = token ?: return
+        token = null
+        setToken(null)
+        val waiting = PendingExports.waiting.remove(current)
         val uri = chosen?.data
-        if (uri == null) {
-            onResult(false)
-            return
-        }
+        val bytesFile = File(directory(context), "$current.bin")
+        val metaFile = File(directory(context), "$current.meta")
+        // Only the saver that started the export may report to its caller; a recreated one (or one restored after
+        // the process died) tells the user itself, because the original caller no longer exists.
+        val live = waiting != null && waiting.owner === this
         scope.launch {
-            val written = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(file.bytes) } != null }
-                    .getOrDefault(false)
+            val name = withContext(Dispatchers.IO) { runCatching { metaFile.readLines().firstOrNull() }.getOrNull() } ?: "your file"
+            if (uri == null) {
+                withContext(Dispatchers.IO) { bytesFile.delete(); metaFile.delete() }
+                // The user backed out: only a live caller needs to hear it; there is nothing to announce otherwise.
+                if (live) waiting?.onResult?.invoke(false)
+                return@launch
             }
-            onResult(written)
+            val failure = withContext(Dispatchers.IO) {
+                runCatching {
+                    check(bytesFile.isFile) { "The export was no longer available" }
+                    val out = context.contentResolver.openOutputStream(uri) ?: error("Could not open the chosen document")
+                    out.use { stream -> bytesFile.inputStream().use { it.copyTo(stream) } }
+                }.exceptionOrNull().also {
+                    // A failed write must not leave the empty document the system already created.
+                    if (it != null) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                    bytesFile.delete(); metaFile.delete()
+                }
+            }
+            if (failure is CancellationException) throw failure
+            if (live) waiting?.onResult?.invoke(failure == null)
+            else toast(if (failure == null) "Saved $name" else "Couldn't save $name: export again")
         }
+    }
+
+    private fun toast(text: String) {
+        Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
+    }
+
+    companion object {
+        fun directory(context: Context) = File(context.cacheDir, "pending-exports").apply { mkdirs() }
     }
 }
 
@@ -88,8 +166,10 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
             override suspend fun share(file: ExportFile) {
                 require(file.name.endsWith(".stencilpack")) { "Only StencilPack archives can be shared here" }
                 val written = withContext(Dispatchers.IO) {
-                    File(context.cacheDir, "stencil-shares").apply { mkdirs() }
-                        .resolve("stencil-layers-${UUID.randomUUID()}.stencilpack")
+                    val folder = File(context.cacheDir, "stencil-shares").apply { mkdirs() }
+                    // The share target reads the file after we hand it over, so only old ones can go.
+                    deleteStale(folder)
+                    folder.resolve("stencil-layers-${UUID.randomUUID()}.stencilpack")
                         .also { it.writeBytes(file.bytes) }
                 }
                 val uri = FileProvider.getUriForFile(

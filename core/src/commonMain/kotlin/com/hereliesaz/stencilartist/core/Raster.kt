@@ -8,6 +8,13 @@ package com.hereliesaz.stencilartist.core
 object Raster {
 
     /**
+     * The largest filter side the pipeline accepts, for the median ([medianBlur] costs O(kernel) per
+     * pixel and its window holds kernel squared samples) and for the stencil parameters that feed it
+     * ([TonalParams], [ColorParams]). The UI offers at most 31 for smoothing and 25 for closing.
+     */
+    const val MAX_KERNEL = 255
+
+    /**
      * Median of the [kernel] x [kernel] neighbourhood of every pixel of an 8-bit plane
      * (`Imgproc.medianBlur`). Pixels beyond the edge repeat the edge pixel. [kernel] must be odd;
      * 1 returns a copy.
@@ -18,6 +25,7 @@ object Raster {
     fun medianBlur(src: ByteArray, width: Int, height: Int, kernel: Int): ByteArray {
         require(src.size == width * height) { "plane size does not match ${width}x$height" }
         require(kernel >= 1 && kernel % 2 == 1) { "a median kernel must be odd and positive, got $kernel" }
+        require(kernel <= MAX_KERNEL) { "a median kernel is at most $MAX_KERNEL, got $kernel" }
         if (kernel == 1 || src.isEmpty()) return src.copyOf()
         val r = kernel / 2
         val half = (kernel * kernel) / 2
@@ -64,8 +72,11 @@ object Raster {
         require(mask.size == width * height) { "mask size does not match ${width}x$height" }
         require(kernel >= 1) { "a closing kernel must be positive, got $kernel" }
         if (kernel == 1 || mask.isEmpty()) return mask.copyOf()
-        val dilated = box(mask, width, height, kernel, any = true)
-        return box(dilated, width, height, kernel, any = false)
+        // A window of twice the longer side already reaches every pixel from every pixel, so a larger
+        // kernel changes nothing; clamping keeps the window arithmetic far from overflow.
+        val k = minOf(kernel, 2 * maxOf(width, height))
+        val dilated = box(mask, width, height, k, any = true)
+        return box(dilated, width, height, k, any = false)
     }
 
     /**
@@ -76,22 +87,24 @@ object Raster {
     private fun box(src: BooleanArray, width: Int, height: Int, kernel: Int, any: Boolean): BooleanArray {
         val before = kernel / 2
         val after = kernel - 1 - before
-        fun pass(input: BooleanArray, length: Int, lines: Int, index: (line: Int, i: Int) -> Int): BooleanArray {
+        fun pass(input: BooleanArray, length: Int, lines: Int, lineStride: Int, step: Int): BooleanArray {
             val output = BooleanArray(input.size)
             val prefix = IntArray(length + 1)
             for (line in 0 until lines) {
-                for (i in 0 until length) prefix[i + 1] = prefix[i] + if (input[index(line, i)]) 1 else 0
+                // Pixel i of this line is at base + i * step: no per-pixel lambda, no boxing.
+                val base = line * lineStride
+                for (i in 0 until length) prefix[i + 1] = prefix[i] + if (input[base + i * step]) 1 else 0
                 for (i in 0 until length) {
                     val from = maxOf(0, i - before)
                     val to = minOf(length - 1, i + after)
                     val set = prefix[to + 1] - prefix[from]
-                    output[index(line, i)] = if (any) set > 0 else set == to - from + 1
+                    output[base + i * step] = if (any) set > 0 else set == to - from + 1
                 }
             }
             return output
         }
-        val horizontal = pass(src, width, height) { y, x -> y * width + x }
-        return pass(horizontal, height, width) { x, y -> y * width + x }
+        val horizontal = pass(src, width, height, width, 1)
+        return pass(horizontal, height, width, 1, width)
     }
 
     /**

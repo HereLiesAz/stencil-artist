@@ -1,6 +1,8 @@
 package com.hereliesaz.stencilartist.app
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -8,6 +10,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+
+/** The spacing scale. Every gap, inset and padding in the UI is one of these steps. */
+internal object Space {
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 12.dp
+    val l = 16.dp
+    val xl = 24.dp
+}
+
+/** Corner radii: small for chips, fields and swatches; medium for grouped panels; large for image panes and the camera. */
+private val StudioShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
+)
 
 /** Charcoal, paper and weathered teal sampled from the launcher artwork.
  * Stencil and paint previews retain their independent neutral backgrounds and exact paint colours.
@@ -56,7 +77,7 @@ fun StencilArtistTheme(content: @Composable () -> Unit) {
     // Azrienoch fills in wherever the brand typography names no family of its own; before it has loaded,
     // or if it never loads, the styles stay as they were and the app renders in the default typeface.
     val typography = remember(brand, azrienoch) { if (azrienoch == null) brand else brand.withFamily(azrienoch) }
-    MaterialTheme(colorScheme = StudioPalette, typography = typography, content = content)
+    MaterialTheme(colorScheme = StudioPalette, typography = typography, shapes = StudioShapes, content = content)
 }
 
 private fun Typography.withFamily(family: FontFamily): Typography {

@@ -3,6 +3,7 @@ package com.hereliesaz.stencilartist.core
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 internal fun String.unhex(): ByteArray = ByteArray(length / 2) { substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
@@ -64,5 +65,62 @@ class RasterTest {
             ".....",
         )
         assertContentEquals(open, Raster.fillHoles(open, 5, 5))
+    }
+
+    /** Dilation (any) or erosion (every in-image pixel) with the OpenCV anchor, the slow obvious way. */
+    private fun naiveBox(m: BooleanArray, w: Int, h: Int, k: Int, any: Boolean): BooleanArray {
+        val before = k / 2
+        val after = k - 1 - before
+        return BooleanArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            var anySet = false
+            var allSet = true
+            for (yy in maxOf(0, y - before)..minOf(h - 1, y + after)) for (xx in maxOf(0, x - before)..minOf(w - 1, x + after)) {
+                if (m[yy * w + xx]) anySet = true else allSet = false
+            }
+            if (any) anySet else allSet
+        }
+    }
+
+    @Test
+    fun closeEqualsNaiveDilateThenErodeOnRandomMasks() {
+        val rnd = com.hereliesaz.stencilartist.core.vector.Lcg(5)
+        for (case in 0 until 30) {
+            val cw = 3 + rnd.below(20)
+            val ch = 3 + rnd.below(20)
+            val m = BooleanArray(cw * ch) { rnd.below(100) < 40 }
+            for (k in intArrayOf(2, 3, 4, 5, 8, 11)) {
+                val expected = naiveBox(naiveBox(m, cw, ch, k, true), cw, ch, k, false)
+                assertContentEquals(expected, Raster.close(m, cw, ch, k), "case $case k=$k ${cw}x$ch")
+            }
+        }
+    }
+
+    @Test
+    fun hugeClosingKernelDoesNotOverflowAndMatchesTheClampedOne() {
+        val m = Golden.MASK.unhexMask()
+        val expected = Raster.close(m, w, h, 2 * maxOf(w, h))
+        assertContentEquals(expected, Raster.close(m, w, h, 50_001))
+        assertContentEquals(expected, Raster.close(m, w, h, Int.MAX_VALUE))
+    }
+
+    @Test
+    fun medianKernelIsBounded() {
+        val plane = Golden.PLANE.unhex()
+        assertEquals(plane.size, Raster.medianBlur(plane, w, h, Raster.MAX_KERNEL).size)
+        assertFailsWith<IllegalArgumentException> { Raster.medianBlur(plane, w, h, 50_001) }
+    }
+
+    @Test
+    fun separationParamsBoundTheKernels() {
+        assertFailsWith<IllegalArgumentException> { TonalParams(smoothing = 50_001) }
+        assertFailsWith<IllegalArgumentException> { TonalParams(closing = 50_001) }
+        assertFailsWith<IllegalArgumentException> { ColorParams(smoothing = 50_001) }
+        assertFailsWith<IllegalArgumentException> { ColorParams(closing = 50_001) }
+        // What the sliders can reach (smoothing side 1..31, closing 1..25) is accepted.
+        TonalParams(smoothing = 31, closing = 25)
+        ColorParams(smoothing = 31, closing = 25)
+        TonalParams(smoothing = Raster.MAX_KERNEL, closing = Raster.MAX_KERNEL)
     }
 }

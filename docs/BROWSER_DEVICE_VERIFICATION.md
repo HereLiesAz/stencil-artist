@@ -11,7 +11,7 @@ python3 -m playwright install --with-deps chromium
 python3 tools/tests/browser-smoke.py --distribution composeApp/build/dist --artifacts build/browser-smoke
 ```
 
-Use `--url https://hereliesaz.com/stencil-artist/` instead of `--distribution` to check a published build. Use `--chromium /path/to/chromium` for a locally installed browser. The baseline uses a transparent synthetic image so no model download is needed. A missing semantic control, failed file chooser, incomplete loading acknowledgement, incorrect export, or uncaught page exception fails the test. Screenshots and downloaded PNGs are written to the artifact directory. A narrow browser viewport with touch enabled is not a physical Android device.
+Use `--url https://hereliesaz.com/stencil-artist/` instead of `--distribution` to check a published build. Use `--chromium /path/to/chromium` for a locally installed browser. The baseline uses a transparent synthetic image so no model download is needed. A missing semantic control, failed file chooser, a modal dialog during processing, incorrect export, or uncaught page exception fails the test. Screenshots and downloaded PNGs are written to the artifact directory. A narrow browser viewport with touch enabled is not a physical Android device.
 
 ## Photograph-to-stencil browser acceptance
 
@@ -28,7 +28,7 @@ The opaque photograph must produce an isolated multicolour stencil, and the real
 
 ## Native Android acceptance
 
-The Android artist workflow CI job builds a debug APK (including the emulator's x86_64 ABI), boots API 35 at phone dimensions, imports an opaque photograph using the native image chooser, acknowledges loading and navigates the actual Compose controls. It exercises the fixed Downloads/Settings shortcut (jumps between the beginning and end of the existing panel) and system Save As dialogs, pulls the PNG, ZIP, StencilPack, PDF and cutter files from Downloads, and checks them with independent readers. Screenshots, accessibility XML, exported files and logcat are retained even on failure. Cutter saves must retain the exact `.plt` and `.gcode` extensions: Android requests the platform MIME associated with those suffixes (or an opaque document), rather than allowing DocumentsUI to append a second extension. On save failure the test records the Downloads directory listing without accepting a renamed file.
+The Android artist workflow CI job builds a debug APK (including the emulator's x86_64 ABI), boots API 35 at phone dimensions, imports an opaque photograph using the native image chooser, waits for the export to become enabled and navigates the actual Compose controls. It exercises the fixed To export/To settings shortcut (jumps between the beginning and end of the existing panel) and system Save As dialogs, pulls the PNG, ZIP, StencilPack, PDF and cutter files from Downloads, and checks them with independent readers. Screenshots, accessibility XML, exported files and logcat are retained even on failure. Cutter saves must retain the exact `.plt` and `.gcode` extensions: Android requests the platform MIME associated with those suffixes (or an opaque document), rather than allowing DocumentsUI to append a second extension. On save failure the test records the Downloads directory listing without accepting a renamed file.
 
 On a disposable emulator with adb connected, run:
 
@@ -55,7 +55,7 @@ Record commit, browser/OS/device, viewport, input image, result, and screenshot 
 | Flat lighting | Load depth, change light direction, reverse depth, test matte mix; transparency and framing remain fixed. |
 | Relief | Edit depth with brush and global controls; apply and discard; compare textured and solid surfaces. Place directional, point and spot lights, reverse light direction, inspect soft and hard occlusion and opt-in backdrop. Orbit never changes the frontal stencil. |
 | Adjust and edges | Adjust source and stencil image, including curves; compare classic and brushstroke cuts. Inspect narrow stock and islands on individual sheets. |
-| Loading | Restart a process and check a new tip; verify the current tip remains through completion. During work, background controls are blocked; after success or failure, Continue or tapping anywhere dismisses. |
+| Loading | Progress shows in place over the picture and as a percentage in the status line. Nothing blocks the studio; exports stay disabled with a reason until the stencil is ready. |
 | Navigation and accessibility | Wide and narrow browser, keyboard, physical Android touch. Check all ten stages, comparison alignment, pinch/drag bounds and keyboard focus. |
 | Exports | Save transparent composite and sheet PNG, ZIP, StencilPack, true-scale PDF and SVG/DXF/HPGL/G-code. Verify dimensions, paint order, transparency and matching cut boundaries with independent readers. |
 | Offline and failure | Fresh and cached launch, missing depth model, failed image import, empty subject, denied file access; original-image workflow remains usable. |
@@ -64,4 +64,4 @@ Performance and real cutting/painting require separate measured evidence. Do not
 
 ### Browser loading-modal regression
 
-CI run 45400821464 showed the Subject screen after Continue in the screenshot, while the accessibility snapshot still contained only the dismissed Compose dialog. This matches JetBrains [CMP-10623](https://youtrack.jetbrains.com/issue/CMP-10623). The Wasm loading notice now uses a native HTML top-layer dialog; Android retains the Compose modal. Native `showModal()` makes background content inert, Escape is suppressed, and the state owner remains responsible for rejecting premature dismissal. The browser smoke test requires the real Continue button, an inaccessible background during acknowledgement, dialog detachment and resumed stage navigation. No coordinate-only workaround or skipped export assertions.
+CI run 45400821464 showed the Subject screen after Continue in the screenshot, while the accessibility snapshot still contained only the dismissed Compose dialog. This matches JetBrains [CMP-10623](https://youtrack.jetbrains.com/issue/CMP-10623). The Wasm loading notice now uses a native HTML top-layer dialog; Android retains the Compose modal. Native `showModal()` makes background content inert, Escape is suppressed, and the state owner remains responsible for rejecting premature dismissal. Superseded (UI audit E7): the loading modal and its tips were removed; progress now shows in place and the browser tests assert that no dialog appears. No coordinate-only workaround or skipped export assertions.

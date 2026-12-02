@@ -7,6 +7,7 @@ and real export downloads. Physical-device and physical-material checks remain s
 import argparse
 import io
 import json
+import re
 from pathlib import Path
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +24,162 @@ def control(page, name):
     # Do not choose a text fallback based on an instantaneous count: modal removal
     # and stage navigation rebuild the accessibility tree asynchronously.
     return page.get_by_role("button", name=name, exact=True).first
+
+
+def _number(text, what):
+    try:
+        value = float(text)
+    except ValueError:
+        raise AssertionError(f"{what}: {text!r} is not numeric") from None
+    assert value == value and abs(value) != float("inf"), f"{what}: {text!r} is not finite"
+    return value
+
+
+def validate_gcode(content):
+    """Structure of the G-code export: ends with M2, units set, tool on/off balanced, every ring a closed path of
+    G1 moves after a G0 positioning move, numeric coordinates, and a positive feed word on cut moves."""
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    assert lines and lines[-1] == "M2", f"G-code must end with M2, ends with {lines[-1:]!r}"
+    assert lines.count("M2") == 1, "G-code has M2 before its end"
+    assert any(line.startswith("G21") for line in lines), "units (G21) not set"
+    on = sum(1 for line in lines if line.split(" ")[0] in ("M3", "M4"))
+    off = sum(1 for line in lines if line.split(" ")[0] == "M5")
+    assert on >= 1 and on == off, f"unbalanced tool on/off: {on} on, {off} off"
+    word = re.compile(r"([A-Z])(-?\d+(?:\.\d+)?)$")
+    start = last = None  # the open ring's first point, and the last XY drawn
+    cut_moves = feeds = 0
+    positioned = False
+
+    def close_ring():
+        nonlocal start, last
+        if last is not None:
+            assert last == start, f"ring starting {start} is not closed (ends {last})"
+        start = last = None
+
+    for line in lines:
+        code = line.split(";")[0].split()
+        if not code:
+            continue
+        if code[0] in ("G0", "G1"):
+            words = {}
+            for token in code[1:]:
+                match = word.match(token)
+                assert match, f"malformed word {token!r} in {line!r}"
+                words[match.group(1)] = _number(match.group(2), line)
+            if "F" in words:
+                assert words["F"] > 0, f"non-positive feed in {line!r}"
+            xy = (words["X"], words["Y"]) if "X" in words and "Y" in words else None
+            if code[0] == "G0":
+                close_ring()
+                if xy:
+                    start, positioned = xy, True
+            else:
+                assert positioned, f"G1 before any G0 positioning move: {line!r}"
+                cut_moves += 1
+                feeds += "F" in words
+                if xy:
+                    last = xy
+        elif code[0] in ("M5", "M2"):
+            close_ring()
+    assert cut_moves >= 3, f"only {cut_moves} cut moves"
+    assert feeds >= 1, "no G1 move carries a feed (F) word"
+
+
+def validate_hpgl(content):
+    """Structure of the HPGL export: IN; first, SP pen selection before drawing, PU positioning then PD runs of
+    integer coordinate pairs, and PU;SP0; at the end."""
+    commands = [c.strip() for c in content.replace("\n", "").split(";") if c.strip()]
+    assert commands[0] == "IN", f"HPGL must begin IN; got {commands[0]!r}"
+    assert commands[-2:] == ["PU0,0", "SP0"], f"HPGL must end PU...;SP0; got {commands[-2:]!r}"
+    pen_selected = False
+    state = None  # None until a PU, then "up" or "down"
+    runs = 0
+    for command in commands[1:]:
+        name, args = command[:2], command[2:]
+        assert name in ("SP", "PU", "PD"), f"unexpected HPGL instruction {command!r}"
+        if name == "SP":
+            assert args.isdigit(), f"SP needs a pen number: {command!r}"
+            pen_selected = True
+            continue
+        numbers = args.split(",") if args else []
+        assert len(numbers) % 2 == 0, f"odd coordinate count in {command[:40]!r}"
+        for n in numbers:
+            assert re.fullmatch(r"-?\d+", n), f"non-integer HPGL coordinate {n!r} in {command[:40]!r}"
+        if name == "PU":
+            state = "up"
+        else:
+            assert numbers, "PD with no coordinates"
+            assert state is not None, f"PD without a preceding PU: {command[:40]!r}"
+            assert pen_selected, "drawing before SP"
+            state = "down"
+            runs += 1
+    assert pen_selected, "no SP pen selection"
+    assert runs >= 1, "no PD drawing runs"
+
+
+def validate_dxf(content):
+    """Structure of the DXF export: clean group-code/value pairs, balanced sections, an ENTITIES section holding at
+    least one closed POLYLINE with >= 3 VERTEX records and a SEQEND, and EOF as the last pair."""
+    raw = content.split("\n")
+    if raw and raw[-1] == "":
+        raw.pop()
+    assert len(raw) % 2 == 0, "DXF has an odd number of lines"
+    pairs = []
+    for i in range(0, len(raw), 2):
+        code = raw[i].strip()
+        assert re.fullmatch(r"-?\d+", code), f"bad DXF group code {raw[i]!r} at line {i + 1}"
+        pairs.append((int(code), raw[i + 1].strip()))
+        if 10 <= int(code) <= 59:
+            _number(raw[i + 1], f"DXF value at line {i + 2}")
+    assert pairs[-1] == (0, "EOF"), f"DXF must end with EOF, ends with {pairs[-1]}"
+    assert pairs.count((0, "EOF")) == 1, "DXF has EOF before its end"
+    bounds = [v for c, v in pairs if c == 0 and v in ("SECTION", "ENDSEC")]
+    assert bounds and all(v == ("SECTION", "ENDSEC")[n % 2] for n, v in enumerate(bounds)) and len(bounds) % 2 == 0, \
+        "unbalanced DXF SECTION/ENDSEC"
+    starts = [i for i in range(len(pairs) - 1) if pairs[i] == (0, "SECTION") and pairs[i + 1] == (2, "ENTITIES")]
+    assert starts, "no ENTITIES section"
+    end = next(i for i in range(starts[0], len(pairs)) if pairs[i] == (0, "ENDSEC"))
+    closed = 0
+    current = None
+    for code, value in pairs[starts[0] + 2:end]:
+        if (code, value) == (0, "POLYLINE"):
+            assert current is None, "POLYLINE inside a POLYLINE without SEQEND"
+            current = {"closed": False, "vertices": 0}
+        elif (code, value) == (0, "VERTEX"):
+            assert current is not None, "VERTEX outside a POLYLINE"
+            current["vertices"] += 1
+        elif (code, value) == (0, "SEQEND"):
+            assert current is not None, "SEQEND without POLYLINE"
+            if current["closed"] and current["vertices"] >= 3:
+                closed += 1
+            current = None
+        elif code == 70 and current is not None and current["vertices"] == 0:
+            current["closed"] = bool(int(value) & 1)
+    assert current is None, "POLYLINE without SEQEND"
+    assert closed >= 1, "no closed POLYLINE with >= 3 VERTEX and SEQEND in ENTITIES"
+
+
+CUTTER_VALIDATORS = {"DXF": validate_dxf, "HPGL": validate_hpgl, "G-code": validate_gcode}
+
+
+def export_png(page, wait_ms=300000):
+    """Click the enabled export and return its download. Without a modal, the panel can still be
+    rebuilding when the stencil lands (the node is replaced, or the click arrives just before the
+    gate opens), so retry until the live node takes the click."""
+    from playwright.sync_api import Error as PlaywrightError
+    for attempt in range(4):
+        target = control(page, "Export composite PNG")
+        try:
+            target.wait_for(state="visible", timeout=30000)
+            expect(target).to_be_enabled(timeout=wait_ms)
+            with page.expect_download(timeout=20000) as pending:
+                target.click(force=True, timeout=5000)
+            return pending.value
+        except (PlaywrightError, AssertionError) as problem:
+            if attempt == 3:
+                raise
+            print(f"RETRY export: {str(problem).splitlines()[0]}", flush=True)
+            page.wait_for_timeout(500)
 
 
 def smoke(browser, url, width, height, directory, profile=False):
@@ -64,62 +221,21 @@ def smoke(browser, url, width, height, directory, profile=False):
             control(page, "Open image").click(force=True)
         chooser.value.set_files({"name": "smoke.png", "mimeType": "image/png",
                                  "buffer": buffer.getvalue()})
-        # Completion acknowledgement is mandatory; do not skip it by sleeping.
-        # The native browser dialog is a real modal DOM element, not a canvas overlay.
-        modal = page.locator("dialog#stencil-loading-notice[open]")
-        expect(modal.get_by_role("button", name="Continue", exact=True)).to_be_enabled(timeout=300000)
-        page.screenshot(path=directory / f"{label}-acknowledgement.png")
-        # Role locators query DOM semantics, not Chromium's platform accessibility tree.
-        # A native modal leaves underlying Compose nodes in the DOM but makes them inert.
-        assert modal.evaluate("(dialog) => dialog.matches(':modal')"), "Dialog is not modal"
-        next_stage = control(page, "Next: Palette")
-        next_stage.wait_for(state="attached")
-        assert next_stage.evaluate("""element => {
-            element.focus();
-            return document.activeElement !== element;
-        }"""), "Workspace control accepted focus through the modal"
-        for key in ("Tab", "Shift+Tab"):
-            page.keyboard.press(key)
-            assert modal.evaluate("""dialog =>
-                document.activeElement === document.body ||
-                dialog.contains(document.activeElement)
-            """), "Keyboard focus escaped the modal"
-        assert next_stage.evaluate("""element => {
-            const r = element.getBoundingClientRect();
-            const x = Math.max(0, Math.min(innerWidth - 1, r.x + r.width / 2));
-            const y = Math.max(0, Math.min(innerHeight - 1, r.y + r.height / 2));
-            const hit = document.elementFromPoint(x, y);
-            return document.querySelector('dialog:modal').contains(hit);
-        }"""), "Pointer hit testing escaped the modal"
-        # Inspect Chromium's actual accessibility tree, not Playwright's DOM role query.
-        cdp = context.new_cdp_session(page)
-        try:
-            nodes = cdp.send("Accessibility.getFullAXTree")["nodes"]
-            assert not any(not node.get("ignored", False)
-                           and node.get("role", {}).get("value") == "button"
-                           and node.get("name", {}).get("value") == "Next: Palette"
-                           for node in nodes), "Workspace exposed to assistive technology"
-        finally:
-            cdp.detach()
-        page.keyboard.press("Escape")
-        assert modal.evaluate("(dialog) => dialog.matches(':modal')"), "Escape dismissed acknowledgement"
-        modal.get_by_role("button", name="Continue", exact=True).click()
-        modal.wait_for(state="detached")
-        control(page, "Continue").wait_for(state="hidden")
-        # Require actual Subject navigation after the modal has gone away.
+        # Processing shows its progress in place; nothing blocks the studio. No dialog may appear,
+        # and Subject's controls stay usable while the stencil is made.
         control(page, "Next: Palette").wait_for(state="visible")
+        assert page.locator("dialog").count() == 0, "A modal dialog appeared during processing"
         page.screenshot(path=directory / f"{label}-subject.png")
 
-        for stage in ("Palette", "Light", "Adjust", "Edges", "Inspect", "Images"):
+        for stage in ("Palette", "Light", "Adjust", "Edges", "Check cuts", "Export"):
             target = control(page, f"Next: {stage}")
             expect(target).to_be_enabled(timeout=120000)
             target.click(force=True)
             page.screenshot(path=directory / f"{label}-{stage.lower()}.png")
             print(f"ENTERED {stage}", flush=True)
-        with page.expect_download(timeout=30000) as download:
-            control(page, "Download composite PNG").click(force=True)
+        # The export waits behind the stencil; its accessible state says when it is ready.
         output = directory / f"{label}-composite.png"
-        download.value.save_as(output)
+        export_png(page).save_as(output)
         with Image.open(output) as decoded:
             assert decoded.size == (256, 256), f"Wrong export dimensions: {decoded.size}"
             rgba = decoded.convert("RGBA")
@@ -131,8 +247,8 @@ def smoke(browser, url, width, height, directory, profile=False):
         page.screenshot(path=directory / f"{label}-images.png")
 
         def reveal(label):
-            """Use the fixed footer to reach settings or downloads through real clicks."""
-            setting = label in ("Whole", "SVG", "DXF", "HPGL", "G-code")
+            """Use the fixed footer to reach settings or export buttons through real clicks."""
+            setting = label in ("One piece", "SVG", "DXF", "HPGL", "G-code")
             # Compose Wasm exposes Choice as a button in the actual Chromium AX tree.
             target = control(page, label)
             # The footer changes semantics when the scroll reaches the bottom.
@@ -141,7 +257,7 @@ def smoke(browser, url, width, height, directory, profile=False):
             if bounds is not None and 55 < bounds["y"] + bounds["height"] / 2 < height - 55:
                 expect(target).to_be_enabled(timeout=90000)
                 return target
-            shortcut = control(page, "Show export settings" if setting else "Show download controls")
+            shortcut = control(page, "To settings" if setting else "To export")
             if shortcut.count() and shortcut.is_visible():
                 from playwright.sync_api import Error
                 try:
@@ -182,14 +298,14 @@ def smoke(browser, url, width, height, directory, profile=False):
             assert path.stat().st_size > 0
             print(f"EXPORTED {name} {path.stat().st_size} bytes", flush=True)
             return path
-        pack = save("Download all sheets + composite ZIP", "pngs.zip")
+        pack = save("Export all as ZIP", "pngs.zip")
         with zipfile.ZipFile(pack) as archive:
             names = [n for n in archive.namelist() if n.endswith(".png")]
             assert len(names) > 2, names
             for n in names:
                 with Image.open(io.BytesIO(archive.read(n))) as png:
                     assert png.size == (256, 256)
-        layered = save("Export layered StencilPack for Graffux / GraffitiXR", "layers.stencilpack")
+        layered = save("Export StencilPack", "layers.stencilpack")
         with zipfile.ZipFile(layered) as archive:
             assert archive.testzip() is None
             manifest = json.loads(archive.read("manifest.json"))
@@ -212,7 +328,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         expect(advance).to_be_enabled(timeout=60000)
         advance.click(force=True)
         page.screenshot(path=directory / f"{width}x{height}-print.png")
-        pdf = save("Download all sheets print PDF", "print.pdf")
+        pdf = save("Export print PDF", "print.pdf")
         from pypdf import PdfReader
         reader = PdfReader(pdf, strict=True)
         assert len(reader.pages) > 1
@@ -228,22 +344,24 @@ def smoke(browser, url, width, height, directory, profile=False):
         expect(advance).to_be_enabled(timeout=60000)
         advance.click(force=True)
         page.screenshot(path=directory / f"{width}x{height}-cutter.png")
-        reveal("Whole").click(force=True)
+        reveal("One piece").click(force=True)
         for format, extension in (("SVG", "svg"), ("DXF", "dxf"), ("HPGL", "plt"), ("G-code", "gcode")):
             reveal(format).click(force=True)
-            out = save(f"Download all sheets {format}", f"stencil.{extension}")
+            out = save(f"Export all sheets {format}", f"stencil.{extension}")
             if format == "SVG":
                 root = ET.parse(out).getroot()
                 assert root.tag.endswith("svg")
                 assert any(node.tag.endswith("path") for node in root.iter())
             else:
                 content = out.read_text(encoding="utf-8")
-                markers = {"DXF": ("SECTION", "EOF"), "HPGL": ("IN;", "PU"), "G-code": ("G0", "G1")}
-                assert all(marker in content for marker in markers[format]), f"Invalid {format} output"
+                try:
+                    CUTTER_VALIDATORS[format](content)
+                except AssertionError as problem:
+                    raise AssertionError(f"Invalid {format} output: {problem}") from None
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:
             assert any("status=ok " in record and "total_ms=" in record for record in records)
-        print("PASS: photograph through subject, palette, light, adjust, edges, inspect, image, print and cutter exports", flush=True)
+        print("PASS: photograph through subject, palette, light, adjust, edges, check cuts, export, print and cutter exports", flush=True)
     finally:
         try:
             page.screenshot(path=directory / f"{label}-last.png")

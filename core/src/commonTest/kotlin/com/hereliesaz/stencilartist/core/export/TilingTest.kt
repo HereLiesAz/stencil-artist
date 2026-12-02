@@ -101,6 +101,10 @@ class TilingTest {
         assertFailsWith<IllegalArgumentException> { TileSpec.custom(50.0, 100.0, edgeMm = 20.0, overlapMm = 10.0) }
         assertFailsWith<IllegalArgumentException> { TileSpec.custom(100.0, 100.0, edgeMm = -1.0) }
         assertFailsWith<IllegalArgumentException> { TileSpec.roll(0.0) }
+        // An unlimited height makes a roll, and only a roll: any other spec with one is refused.
+        assertFailsWith<IllegalArgumentException> { TileSpec.custom(100.0, Double.POSITIVE_INFINITY) }
+        assertFailsWith<IllegalArgumentException> { TileSpec(100.0, Double.POSITIVE_INFINITY, name = "A4") }
+        assertFailsWith<IllegalArgumentException> { TileSpec.custom(Double.POSITIVE_INFINITY, 100.0) }
         assertFailsWith<IllegalArgumentException> { Tiling.plan(0.0, 10.0, TileSpec.A4) }
         assertFailsWith<IllegalArgumentException> { Tiling.plan(10.0, 10.0, TileSpec.A4).tile(5, 5) }
     }
