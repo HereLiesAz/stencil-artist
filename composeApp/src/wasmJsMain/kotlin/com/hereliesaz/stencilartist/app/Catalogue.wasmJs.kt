@@ -30,7 +30,13 @@ actual fun rememberCatalogueLoader(): CatalogueLoader = remember { WebCatalogueL
  */
 private object WebCatalogueLoader : CatalogueLoader {
     override suspend fun readBytes(fileName: String): ByteArray {
-        val array: JsAny = fetchBytes("models/$fileName").await()
+        val array: JsAny = try {
+            fetchBytes("models/$fileName").await()
+        } catch (error: Throwable) {
+            // fetchBytes rejects with 'HTTP 404 for <url>' when the file is not part of this build.
+            if (error.message?.contains("HTTP 404") == true) throw CatalogueUnavailableException()
+            throw error
+        }
         return ByteArray(lengthOf(array)) { byteAt(array, it).toByte() }
     }
 }

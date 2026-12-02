@@ -428,20 +428,20 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] A10 Remove dead code `fitCount`, `shadowLength`
 
 ### B. Security, privacy, release
-- [ ] B1 Gate `models/paints.tsv` out of public APK/web unless licence-cleared flag
-- [ ] B2 Rewrite PRIVACY_POLICY (camera, model download, update check, backup, ML Kit)
-- [ ] B3 Backup rules; `allowBackup` data-extraction exclusions
-- [ ] B4 Pin convey by full SHA; dependency verification metadata
-- [ ] B5 Gradle wrapper `distributionSha256Sum`; wrapper validation in every job
-- [ ] B6 Pin `ci-report` to SHA; drop unneeded `id-token: write`; version comments
-- [ ] B7 Web depth model SHA-256 check
-- [ ] B8 CSP meta on web build
-- [ ] B9 Service worker: automated versioning, awaited/caught cache.put
-- [ ] B10 Drop source map from public dist; SRI/lock for ort/zxing
-- [ ] B11 NOTICE/LICENSE, bundle OFL + ORT licences, OSS licence screen
-- [ ] B12 CI assertion: no private fonts / paints in public artifacts
-- [ ] B13 `if-no-files-found: error` on gate artifact uploads; ci-report summaries carry real result
-- [ ] B14 versionCode comment/maths
+- [x] B1 Gate `models/paints.tsv` out of public APK/web unless licence-cleared flag
+- [x] B2 Rewrite PRIVACY_POLICY (camera, model download, update check, backup, ML Kit)
+- [x] B3 Backup rules; `allowBackup` data-extraction exclusions
+- [x] B4 Pin convey by full SHA; dependency verification metadata
+- [x] B5 Gradle wrapper `distributionSha256Sum`; wrapper validation in every job
+- [x] B6 Pin `ci-report` to SHA; drop unneeded `id-token: write`; version comments
+- [x] B7 Web depth model SHA-256 check
+- [x] B8 CSP meta on web build
+- [x] B9 Service worker: automated versioning, awaited/caught cache.put
+- [x] B10 Drop source map from public dist; SRI/lock for ort/zxing
+- [x] B11 NOTICE/LICENSE, bundle OFL + ORT licences, OSS licence screen
+- [x] B12 CI assertion: no private fonts / paints in public artifacts
+- [x] B13 `if-no-files-found: error` on gate artifact uploads; ci-report summaries carry real result
+- [x] B14 versionCode comment/maths
 
 ### C. App layer robustness
 - [ ] C1 Export save survives activity recreation; `configChanges`

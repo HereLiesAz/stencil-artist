@@ -17,7 +17,7 @@ import kotlin.js.Promise
  * One thread: more needs cross-origin isolation headers, which a static host such as GitHub Pages
  * cannot send.
  */
-private fun openSession(url: String): Promise<JsAny> = js(
+private fun openSession(url: String, expectedSha256: String): Promise<JsAny> = js(
     """(async () => {
         if (!globalThis.ort) {
             await new Promise((resolve, reject) => {
@@ -30,7 +30,33 @@ private fun openSession(url: String): Promise<JsAny> = js(
             globalThis.ort.env.wasm.wasmPaths = new URL('ort/', document.baseURI).href;
             globalThis.ort.env.wasm.numThreads = 1;
         }
-        return await globalThis.ort.InferenceSession.create(url, { executionProviders: ['wasm'] });
+        // A model from a remote host is fetched into memory and checked against its SHA-256 BEFORE
+        // ONNX Runtime sees a byte (the Android build does the same, Inference.android.kt). A bundled
+        // same-origin model (expectedSha256 empty) is part of the app and is passed by URL.
+        if (!expectedSha256) {
+            return await globalThis.ort.InferenceSession.create(url, { executionProviders: ['wasm'] });
+        }
+        const maxBytes = 40000000;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Depth model download returned HTTP ' + response.status);
+        const declared = Number(response.headers.get('content-length') || '0');
+        if (declared > maxBytes) throw new Error('Depth model exceeds the maximum supported download size');
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length > maxBytes) throw new Error('Depth model download is too large');
+        if (!globalThis.crypto || !globalThis.crypto.subtle) {
+            throw new Error('Cannot verify the depth model: this page is not a secure context');
+        }
+        const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
+        let hex = '';
+        for (const b of digest) hex += (b < 16 ? '0' : '') + b.toString(16);
+        if (hex !== expectedSha256) {
+            // Do not leave the bad bytes in the service worker's cache, or every retry would reuse them.
+            try {
+                for (const name of await caches.keys()) await (await caches.open(name)).delete(url);
+            } catch (_) { }
+            throw new Error('Depth model failed its SHA-256 integrity check');
+        }
+        return await globalThis.ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
     })()"""
 )
 
@@ -68,9 +94,13 @@ private object WebModelLoader : ModelLoader {
     private const val DEPTH_URL =
         "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/f7421df0cc30f121782ab050d42f0a423291dcde/onnx/model_quantized.onnx"
 
+    /** Same digest the Android build pins (Inference.android.kt DEPTH_SHA256): one revision, one file. */
+    private const val DEPTH_SHA256 = "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d"
+
     override suspend fun load(fileName: String): Inference {
-        val url = if (fileName == DepthLighting.MODEL_FILE) DEPTH_URL else "models/$fileName"
-        return WebInference(openSession(url).await())
+        val depth = fileName == DepthLighting.MODEL_FILE
+        val url = if (depth) DEPTH_URL else "models/$fileName"
+        return WebInference(openSession(url, if (depth) DEPTH_SHA256 else "").await())
     }
 }
 

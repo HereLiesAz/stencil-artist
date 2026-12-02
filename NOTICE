@@ -1,0 +1,29 @@
+Stencil Artist - third-party notices
+
+Stencil Artist itself is source available, all rights reserved (see LICENSE). The components below are
+not covered by that licence; each remains under its own. Full licence texts: models/u2netp.LICENSE.txt,
+docs/Azrienoch-OFL.txt, and, in the web build, licenses/ and zxing/LICENSE.
+Versions are those pinned in gradle/libs.versions.toml and kotlin-js-store/wasm/yarn.lock.
+
+Bundled in the app
+- Azrienoch font (variable): SIL Open Font License 1.1; a modified version of Roboto Flex
+  (SIL OFL 1.1). docs/Azrienoch-OFL.txt.
+- U2-Net "u2netp" model (models/u2netp.onnx): Apache License 2.0 (xuebinqin/U-2-Net); ONNX export from
+  danielgatis/rembg, MIT. models/u2netp.LICENSE.txt.
+- ONNX Runtime (Android AAR) and ONNX Runtime Web: MIT (Microsoft). Web build: licenses/OnnxRuntime-MIT.txt (docs/OnnxRuntime-MIT.txt).
+- zxing-wasm (web barcode fallback): MIT; built from zxing-cpp (Apache 2.0). Web build: zxing/LICENSE.
+- Google ML Kit barcode scanning (bundled model, Android): provided under Google's ML Kit terms,
+  not an open-source licence. Verify current terms at https://developers.google.com/ml-kit/terms.
+- Kotlin, kotlinx.coroutines, Compose Multiplatform, Compose Material 3, AndroidX Activity, CameraX:
+  Apache License 2.0.
+- Convey design system (HereLiesAz/convey, JitPack): Apache License 2.0 (its LICENSE file).
+- AzNavRail aznavrail-updates (HereLiesAz/AzNavRail): Apache License 2.0 (declared in its POM).
+
+Downloaded on demand (not distributed with the app)
+- Depth Anything V2 Small, quantised ONNX conversion (onnx-community, Hugging Face): Apache License 2.0;
+  see models/depth-anything-v2-small.md.
+
+Not distributed in public builds
+- models/paints.tsv (paint catalogue): no licence to redistribute was found; excluded unless built with
+  -PpaintsLicenceCleared=true. See models/paints.NOTICE.txt.
+- Private brand fonts (prodes_stencil, cavier): never in public builds.

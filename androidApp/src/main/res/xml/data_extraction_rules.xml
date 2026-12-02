@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer (android:dataExtractionRules): applies to cloud backup and to
+     device-to-device transfer. Keep in step with backup_rules.xml. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="model-cache" />
+        <exclude domain="file" path="neural-models" />
+        <exclude domain="file" path="stencil-workspace-v1" />
+        <exclude domain="external" path="." />
+        <exclude domain="database" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="model-cache" />
+        <exclude domain="file" path="neural-models" />
+        <exclude domain="file" path="stencil-workspace-v1" />
+        <exclude domain="external" path="." />
+        <exclude domain="database" path="." />
+    </device-transfer>
+</data-extraction-rules>

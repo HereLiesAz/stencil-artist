@@ -238,7 +238,7 @@ class StencilState(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                catalogueError = "The paint catalogue couldn't be loaded."
+                catalogueError = (error as? CatalogueUnavailableException)?.message ?: "The paint catalogue couldn't be loaded."
             } finally {
                 catalogueLoading = false
             }

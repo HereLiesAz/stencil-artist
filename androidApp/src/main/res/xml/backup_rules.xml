@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older (android:fullBackupContent). Keep in step with data_extraction_rules.xml.
+     Backed up: only the small SharedPreferences file (settings, taught barcodes). Excluded: the
+     downloaded depth model (reproducible, tens of megabytes) and the workspace (the artist's photos
+     and stencils, which stay on the device; it already lives in noBackupFilesDir). -->
+<full-backup-content>
+    <exclude domain="file" path="model-cache" />
+    <exclude domain="file" path="neural-models" />
+    <exclude domain="file" path="stencil-workspace-v1" />
+    <exclude domain="external" path="." />
+    <exclude domain="database" path="." />
+</full-backup-content>
