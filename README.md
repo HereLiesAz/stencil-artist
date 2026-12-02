@@ -6,7 +6,7 @@ A Compose Multiplatform app: Android, and an installable web app. The stencil to
 [GraffitiXR](https://github.com/HereLiesAz/GraffitiXR) and was carried over without OpenCV, so the
 same Kotlin makes the same stencil on every target.
 
-Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
+Status and roadmap: [`tasks/todo.md`](tasks/todo.md) (open checkpoints are listed there; the latest `main` CI run passed on 2026-12-02).
 
 ## What it does today
 
@@ -23,11 +23,11 @@ Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
 
 - Opens an image, removes its background on the device (U²-Net), and separates the subject into
   sheets, **by tone** (a grey ramp) or **by colour** (the picture's own paint colours).
-- Any number of sheets, each with its own colour: greys by default in Tone mode, the colours found
+- Any number of sheets (up to 256 by tone, `TonalSeparator.MAX_SHEETS`, one per 8-bit brightness level; up to 1024 by colour), each with its own colour: greys by default in Tone mode, the colours found
   in the image in Colour mode.
 - Depth-assisted background removal combines U²-Net saliency and relative depth around uncertain
   subject edges, preserving confident segmentation and falling back if depth is unavailable.
-- Inspect each actual cut sheet at the selected physical width: unsupported-island and fine-opening markers, cut boundaries, and narrow-stock screening against the chosen minimum bridge width. Diagnostics are never exported or applied as cuts.
+- Inspect each actual cut sheet at the selected physical width: unsupported-island and fine-opening markers, cut boundaries, and narrow-stock screening against the chosen minimum bridge width. The Inspect view's coloured diagnostic raster and markers are on-screen only: they are never written to any export (PNG, ZIP, StencilPack, print PDF, SVG, DXF, HPGL, G-code) and never applied as cuts. The print PDF is separate: it prints its own text cutting tips (see Print PDF below), found by the same island and fine-opening detector.
 - Explicit RGB/can palettes can be selected before opening an image or choosing a rendering mode. Locked palettes retain their exact colours through rendering; changing count retains existing slots up to the new count and supplies editable suggestions for new slots. Automatic palettes remain optional.
 - Edit inferred depth in Light: paint raise/lower/set/smooth/flatten strokes with zoom/pan, strength and hardness; global edge-preserving smoothing, flattening, clamp and gamma remap; depth, false-colour and shaded previews, undo/reset/discard and explicit Apply. Both flat relighting and the 3D mesh use the corrected field. Subject alpha, original inference and chosen palette remain separate.
 - Two independent, non-destructive adjustment stacks: source/skin and final stencil image. Each provides levels/auto-levels, a draggable monotone value curve, exposure, brightness, contrast, gamma, shadows/highlights, saturation, warmth/tint, grayscale/invert, despeckle, edge-preserving smoothing, blur, sharpening, local contrast and hue-preserving value posterization. All lighting paths use the final adjusted pixels; alpha is preserved.
@@ -74,7 +74,7 @@ Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
 - The guided studio begins with Image, then Subject (automatic isolation and manual remove/restore brush), then Palette (layer count, colour or tonal mapping, optional specific RGB/cans), Light and Adjust, followed by Edges, Inspect, Images, Print and Cutter. Choosing paints upfront constrains separation; deciding later lets the artist assign paint to the existing sheets in Inspect without changing cuts.
 - Loading shows one different tip per process start or restart with determinate progress. The workspace is modal until the current process succeeds or fails; Continue or any tap then dismisses the same tip.
-- A persistent source/result comparison (or single-image view) supports synchronized pinch-zoom and panning on both panes, plus explicit zoom and reset buttons. The result may show the processed image, finished stencil, or any sheet alone. Visual and touch behavior still require device verification.
+- A persistent source/result comparison (or single-image view) supports pinch-zoom and panning; both panes read one shared view transform (`ViewTransform` state in `App.kt`), so they move together by construction (the on-screen feel has not been measured), plus explicit zoom and reset buttons. The result may show the processed image, finished stencil, or any sheet alone. Visual and touch behavior still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
   transparent PNG; or every sheet plus the composite in one ZIP. Also exports a versioned
   [StencilPack](docs/STENCILPACK_V1.md) with individually named, aligned PNG sheets for
@@ -84,7 +84,7 @@ Status and roadmap: [`tasks/todo.md`](tasks/todo.md).
   then per sheet an assembly map and the tiled pages. Nothing is trimmed: pages are laid left to right, top to
   bottom, each on top of the earlier ones, with the paper edge on thin guide marks the page underneath prints. A fixed
   3 mm border is unprintable, so at every join there is a 3 mm strip of blank paper (the top page's margin);
-  the artwork either side is at its true place and cut lines simply continue across the strip. Printouts label trapped islands and
+  the artwork either side is at its true place and cut lines simply continue across the strip. The printout's text tips (ISLAND, fine cut) label trapped islands and
   delicate openings in either cutaway areas or surviving stock, whichever is nearer and safely fits without crossing a cut. Gradient-lift painting notes stay on surviving stock. Tile codes avoid cut lines; a note that cannot safely fit goes to a
   non-cutting reference page beside the affected detail. Pages with nothing to cut are skipped and
   shown as blank on the map.
@@ -112,6 +112,20 @@ following the processed image's luminance contours. Areas narrower than the chos
 keep their original solid, potentially blotchy, paint openings rather than forcing strokes. Small, thin features and the black base stay untouched; stencil
 islands created by new gaps are filled back in. Explicit semantic reconstruction of
 exposed islands is still outstanding. See [the implementation and limitations](docs/STROKE_ISLANDS.md).
+
+**Neural stroke engines (Android only, models not bundled).** With Brush marks selected, the app also
+offers `StrokeEngine.TRANSFORMER` (Paint Transformer, needs `paint-transformer.onnx`) and
+`StrokeEngine.COMPOSITIONAL` (Compositional painter, needs `compositional-region.onnx` and
+`compositional-painter.onnx`) beside the default Procedural one. No weights ship with the app or
+this repository: you convert the checkpoints yourself and import each file with its **Import
+<file>** button. The importer copies the file into app-private storage, rejects anything over
+150 MB (`Inference.android.kt`), and requires the exact SHA-256 hash and ONNX input/output port names
+expected for that part (`NeuralModelPart`), so a different or wrongly converted file is refused. The
+web build has no import: the buttons are not offered there and an import attempt reports that it
+requires Android. The predicted marks are applied by `NeuralStrokeMask` only as optional negative space
+inside existing cut openings, limited to broad interiors, removing at most 20% of a sheet's opening area by default,
+never touching the base sheet, used only when the stencil has 16 sheets or fewer, and every newly kept area must connect to border-supported stock, so
+a model cannot add loose islands.
 
 ## Cutter files
 
@@ -141,8 +155,10 @@ Printing on paper is the separate **Print PDF** section (see below), not a cutte
 
 The formats are checked by parsing them back and with outside readers (ezdxf, pypdf, a browser).
 **None has been loaded into the cutter applications named above or run on a machine.** Cut a test
-piece first. Islands (a region enclosed by a cut) are traced faithfully and will fall out; nothing
-adds bridges yet.
+piece first. Islands (a region enclosed by a cut) are traced faithfully in the exported cutter
+files, which add no bridges of their own. Bridges exist only upstream, in the stencil itself: island
+planning (see above) can add concealed negative-stroke bridges, repaint islands from later layers, or
+add small later-layer marks before export; whatever remains is flagged, not fixed, and will fall out.
 
 ## Print PDF
 
@@ -253,12 +269,10 @@ again for two seconds while it stays in view. A barcode can also be typed.
   Android, macOS and ChromeOS). Elsewhere (iPhone Safari, Firefox, Chrome on Windows and Linux) it falls back to
   [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT, the reader build only; its licence is `zxing/LICENSE` in
   the web build). The fallback is not part of the app bundle: `scanner.js` loads it on the first scan, from `zxing/`
-  next to the page, and the service worker keeps it for offline use. It is a 946 kB WebAssembly file (411 kB gzipped)
-  and 37 kB of JavaScript (13 kB gzipped); a browser with a `BarcodeDetector` never downloads it. Frames are
+  next to the page, and the service worker keeps it for offline use. Measured 2026-12-02 on the built `composeApp/build/dist` output (`gzip -9`): `zxing/zxing_reader.wasm` is 946,598 bytes (411,418 gzipped) and `zxing/zxing_reader.js` is 37,020 bytes (12,893 gzipped); these will drift with the zxing-wasm version; a browser with a `BarcodeDetector` never downloads it. Frames are
   decoded about 8 times a second, scaled to at most 960 px on the long side.
 - **Android decoding.** CameraX and ML Kit's on-device barcode scanner, the bundled model (no Play services download,
-  works offline). It adds about 13.6 MB to the release APK (arm64 and armeabi-v7a, not minified), most of it ML Kit's
-  native library.
+  works offline). Size impact, measured 2026-12-02 by listing the contents of the unsigned release APK built 2026-11-23 (85.4 MB total, arm64 and armeabi-v7a, not minified): ML Kit's `libbarhopper_v3.so` is 4.9 MB (arm64) and 3.2 MB (armeabi-v7a) and its three bundled `.tflite` models total 0.9 MB, about 9.1 MB of files in all, not counting its share of the dex. A with/without-ML-Kit A/B build was not run, so the earlier "13.6 MB" figure is withdrawn.
 - **Integrated:** The My cans picker scans and accepts manually typed barcodes, adds known cans
   without toggling off already-selected ones, and offers catalogue search to identify unknown codes.
   A recognized can without a colour value cannot form a stencil layer.

@@ -48,7 +48,7 @@ Status: **full depth/extrusion, lighting, material and stencil-preparation plan 
 
 The artist has approved the entire depth/stencil plan and instructed continuous implementation, not a fresh approval at each phase. Preserve Image → Subject → Palette → Light → Adjust → Edges → Inspect → export. Depth remains optional inside Light; the original-image workflow must not require inference. See [approved architecture and material plan](../docs/DEPTH_RELIGHT_DISCUSSION.md). The original plan's implementation checkpoints remain above.
 
-- [ ] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions.
+- [x] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions. Checked 2026-12-02: the latest `CI` run on `main` (run 46870894952, commit d0727d8) passed all four jobs (Core tests JVM and Wasm, Android build and lint, artist-workflow, Android artist workflow emulator); an earlier run that day (af8e00b) had failed and was followed by passing runs. Re-check before relying on this.
 - [ ] Run automated no-depth browser import, acknowledgement, stage navigation and PNG download at wide and narrow viewports (`tools/tests/browser-smoke.py`, called by repository CI); inspect screenshots and record the passing run before closing this checkpoint.
 - [ ] Run a browser smoke test on the actual current app: image, mask correction, early/deferred arbitrary palettes, flat relight, depth draft/apply, textured and solid relief, placed lights, backdrop, cut inspection and exports. Check narrow/wide layouts and loading acknowledgement on success/failure.
 - [ ] Improve shadow quality where controlled fixtures expose acne, striping or bias; test finite and directional lights, opacity, self/cast visibility and source framing. Keep coarse mesh limits explicit.
@@ -403,12 +403,12 @@ Decisions (user): keep 3D scene but smooth the extrusion; depth relight is the d
 
 ## Convey adoption (whole UI)
 
-Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey:0.5.1`) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
+Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`, pinned to commit `c91ef3e` in `composeApp/build.gradle.kts`, not a release tag) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
 
 - [x] Spike: dependency resolves; wasm compile + dist and Android assemble pass
-- [ ] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings
-- [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy
-- [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can
+- [x] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings (`StencilConveySystem` in `ConveyBindings.kt`: seven meanings, `maxPrimaryWeight = 2`; `App.kt` wraps the whole UI in it)
+- [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy. Partly done: `ConveyAction` with Hero/Primary/Secondary weights, `ConveyYield` for processing, and `ConveyEscorted` in `ConveyBindings.kt`; not yet audited that every stage has exactly one Hero or that every blocked export is escorted
+- [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can. Paint panel partly done (`ConveyChip`, `ConveyListItem`, `ConveyReversal` in `PaintPanel.kt`); `Scanner.kt` uses no Convey components yet; switches not verified
 - [ ] Verify: core tests, web build, browser-smoke, artist-workflow-diagnostic, CI incl. emulator
 
 ## Audit remediation (six glee audits; everything gets fixed)
@@ -416,16 +416,16 @@ Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey:0
 Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tick when merged to the work branch with a test or a stated reason it has none.
 
 ### A. Core (`:core`)
-- [ ] A1 Tracer hole→owner assignment is O(holes×outers): index it (`vector/Tracer.kt:152-162`)
-- [ ] A2 Cap `smoothing`/`closing` in `TonalParams`/`ColorParams`; fix `Raster.kt:211` Int overflow
-- [ ] A3 Inline/avoid boxing in `box.pass` (`Raster.kt:267`)
-- [ ] A4 `MaskCorrections` reuse buffers across region strokes
-- [ ] A5 Guard `StrokeStyler`/`IslandPlanner` memory on oversize input
-- [ ] A6 `IslandPlanner` mark islands adjacent to a carved bridge as supported (`:374-384`)
-- [ ] A7 `refineMask` aliasing; `Tiling` infinite height consistency
-- [ ] A8 `export/Clip.kt` check() robustness, -0.0 equality, O(n·k) contains
-- [ ] A9 Replace tautological assert (`StencilPrintTipsTest.kt:74`)
-- [ ] A10 Remove dead code `fitCount`, `shadowLength`
+- [x] A1 Tracer hole→owner assignment is O(holes×outers): index it (`vector/Tracer.kt:152-162`)
+- [x] A2 Cap `smoothing`/`closing` in `TonalParams`/`ColorParams`; fix `Raster.kt:211` Int overflow
+- [x] A3 Inline/avoid boxing in `box.pass` (`Raster.kt:267`)
+- [x] A4 `MaskCorrections` reuse buffers across region strokes
+- [x] A5 Guard `StrokeStyler`/`IslandPlanner` memory on oversize input
+- [x] A6 `IslandPlanner` mark islands adjacent to a carved bridge as supported (`:374-384`)
+- [x] A7 `refineMask` aliasing; `Tiling` infinite height consistency
+- [x] A8 `export/Clip.kt` check() robustness, -0.0 equality, O(n·k) contains
+- [x] A9 Replace tautological assert (`StencilPrintTipsTest.kt:74`)
+- [x] A10 Remove dead code `fitCount`, `shadowLength`
 
 ### B. Security, privacy, release
 - [ ] B1 Gate `models/paints.tsv` out of public APK/web unless licence-cleared flag
@@ -456,12 +456,12 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [ ] C10 Android R8 release build verified
 
 ### D. Claims, docs, tests
-- [ ] D1 README: bridges claim, neural stroke engines + import requirement, diagnostics wording
-- [ ] D2 todo.md Convey items/version
-- [ ] D3 Size/perf figures: mark as dated manual measurements or measure in CI
-- [ ] D4 Structural asserts for G-code/HPGL/DXF in browser diagnostic
-- [ ] D5 composeApp tests (bundle limit, ZIP/state logic)
-- [ ] D6 In-app neural-engine copy says the model must be imported
+- [x] D1 README: bridges claim, neural stroke engines + import requirement, diagnostics wording
+- [x] D2 todo.md Convey items/version
+- [x] D3 Size/perf figures: mark as dated manual measurements or measure in CI
+- [x] D4 Structural asserts for G-code/HPGL/DXF in browser diagnostic
+- [x] D5 composeApp tests (bundle limit, ZIP/state logic)
+- [x] D6 In-app neural-engine copy says the model must be imported
 
 ### E. UI slop
 - [ ] E1 Delete stage-intro paragraphs; phone controls reachable
