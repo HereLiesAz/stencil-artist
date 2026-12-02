@@ -704,6 +704,10 @@ class StencilState(
             return PaletteColor.resize(suggested, sheetCount)
         }
 
+    /** The base coat: the first sheet in paint order, as opaque RGB. The solid relief starts as this colour. */
+    val baseColour: Int
+        get() = (editablePalette.firstOrNull() ?: 0xFFFFFF) and 0xFFFFFF
+
     /** Lock the displayed colours or return to automatic image/tonal colours without changing count. */
     fun useCustomPalette(on: Boolean) {
         if (snapped || on == (customPalette != null)) return
