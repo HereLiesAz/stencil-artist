@@ -71,11 +71,16 @@ class StencilPrintTipsTest {
             .filter { it.kind == PrintTipKind.ISLAND }
         assertEquals(2, islands.size)
         assertNotEquals(islands[0], islands[1])
-        assertEquals(20, (5 + 35) / 2) // Both bounds have this midpoint; it is cut, not material.
+        // Both rings are centred on (20, 20), which is cut, not material.
         assertTrue(mask[20 * width + 20])
         for (tip in islands) {
             assertFalse(mask[tip.y * width + tip.x])
         }
+        // Each tip sits on its own ring: one on the outer ring (square 5..35), one on the inner (13..27).
+        fun onRing(x: Int, y: Int, lo: Int, hi: Int) =
+            x in lo..hi && y in lo..hi && (x == lo || x == hi || y == lo || y == hi)
+        assertEquals(1, islands.count { onRing(it.x, it.y, 5, 35) }, "one tip on the outer ring: $islands")
+        assertEquals(1, islands.count { onRing(it.x, it.y, 13, 27) }, "one tip on the inner ring: $islands")
     }
 
     @Test

@@ -248,16 +248,6 @@ object PrintPdf {
     /** [page] as the tiling spec the print uses. */
     fun spec(page: Paper): TileSpec = TileSpec(page.widthMm, page.heightMm, MARGIN_MM, OVERLAP_MM, page.name)
 
-    /**
-     * The fewest pages of [paper] mm that span [board] mm with neighbouring sheets overlapping by at least
-     * [PAPER_OVERLAP_MM], the first paper edge on the board's edge and the last on the far edge. One page if the paper is
-     * as long as the board.
-     */
-    internal fun fitCount(board: Double, paper: Double): Int {
-        if (board <= paper + 1e-9) return 1
-        return 1 + ceil((board - paper) / (paper - PAPER_OVERLAP_MM) - 1e-9).toInt()
-    }
-
     /** A spreadsheet-style column name: 0 is "A", 25 is "Z", 26 is "AA". */
     fun columnName(col: Int): String {
         var n = col
