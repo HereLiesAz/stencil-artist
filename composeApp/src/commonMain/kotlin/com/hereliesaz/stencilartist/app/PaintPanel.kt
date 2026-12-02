@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
@@ -577,6 +578,8 @@ private fun SelectedTop(can: Can, onRemove: () -> Unit) {
     val reversal = remember { ConveyReversalState(listOf(can)) }
     val commit by androidx.compose.runtime.rememberUpdatedState(onRemove)
     LaunchedEffect(reversal.items) { if (reversal.items.isEmpty()) commit() }
+    // Leaving the picker or the stage mid-window must not lose the removal the person asked for.
+    DisposableEffect(Unit) { onDispose { if (reversal.pending != null) { reversal.commit(); commit() } } }
     ConveyReversal(
         item = can, state = reversal, residueHeight = 48.dp,
         modifier = Modifier.size(48.dp),

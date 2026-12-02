@@ -60,12 +60,21 @@ fun StencilArtistTheme(content: @Composable () -> Unit) {
 }
 
 private fun Typography.withFamily(family: FontFamily): Typography {
-    fun TextStyle.filled() = if (fontFamily == null) copy(fontFamily = family) else this
+    // Material's own styles already name a (default) family, so a non-null family is not evidence of a
+    // custom one: replace the family when it is missing or is exactly the stock style's, and keep a brand override.
+    val stock = Typography()
+    fun TextStyle.filled(base: TextStyle) =
+        if (fontFamily == null || fontFamily == base.fontFamily) copy(fontFamily = family) else this
     return copy(
-        displayLarge = displayLarge.filled(), displayMedium = displayMedium.filled(), displaySmall = displaySmall.filled(),
-        headlineLarge = headlineLarge.filled(), headlineMedium = headlineMedium.filled(), headlineSmall = headlineSmall.filled(),
-        titleLarge = titleLarge.filled(), titleMedium = titleMedium.filled(), titleSmall = titleSmall.filled(),
-        bodyLarge = bodyLarge.filled(), bodyMedium = bodyMedium.filled(), bodySmall = bodySmall.filled(),
-        labelLarge = labelLarge.filled(), labelMedium = labelMedium.filled(), labelSmall = labelSmall.filled(),
+        displayLarge = displayLarge.filled(stock.displayLarge), displayMedium = displayMedium.filled(stock.displayMedium),
+        displaySmall = displaySmall.filled(stock.displaySmall),
+        headlineLarge = headlineLarge.filled(stock.headlineLarge), headlineMedium = headlineMedium.filled(stock.headlineMedium),
+        headlineSmall = headlineSmall.filled(stock.headlineSmall),
+        titleLarge = titleLarge.filled(stock.titleLarge), titleMedium = titleMedium.filled(stock.titleMedium),
+        titleSmall = titleSmall.filled(stock.titleSmall),
+        bodyLarge = bodyLarge.filled(stock.bodyLarge), bodyMedium = bodyMedium.filled(stock.bodyMedium),
+        bodySmall = bodySmall.filled(stock.bodySmall),
+        labelLarge = labelLarge.filled(stock.labelLarge), labelMedium = labelMedium.filled(stock.labelMedium),
+        labelSmall = labelSmall.filled(stock.labelSmall),
     )
 }
