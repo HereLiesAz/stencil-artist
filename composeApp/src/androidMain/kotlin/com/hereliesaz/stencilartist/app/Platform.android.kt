@@ -74,7 +74,7 @@ private fun decode(context: Context, uri: Uri): RgbaImage? {
             }
         }
     } else {
-        // API 26-27. Orientation is not applied here: a sideways photo opens sideways.
+        // API 26-27. BitmapFactory ignores EXIF, so the orientation is read and applied below (API 28+ does it in ImageDecoder).
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         var sample = 1
@@ -83,16 +83,41 @@ private fun decode(context: Context, uri: Uri): RgbaImage? {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: return null
         val longest = max(decoded.width, decoded.height)
-        if (longest <= MAX_WORKING_EDGE) decoded else {
+        val scaled = if (longest <= MAX_WORKING_EDGE) decoded else {
             val scale = MAX_WORKING_EDGE.toFloat() / longest
             Bitmap.createScaledBitmap(decoded, max(1, (decoded.width * scale).toInt()), max(1, (decoded.height * scale).toInt()), true)
         }
+        upright(scaled, exifOrientation(context, uri))
     }
     val argb = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
     val pixels = IntArray(argb.width * argb.height)
     // getPixels returns straight (un-premultiplied) ARGB, which is what the pipeline takes.
     argb.getPixels(pixels, 0, argb.width, 0, 0, argb.width, argb.height)
     return RgbaImage(argb.width, argb.height, pixels)
+}
+
+/** The photo's EXIF orientation tag, or normal if it has none or cannot be read. */
+private fun exifOrientation(context: Context, uri: Uri): Int = runCatching {
+    context.contentResolver.openInputStream(uri)?.use {
+        android.media.ExifInterface(it).getAttributeInt(
+            android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+    }
+}.getOrNull() ?: android.media.ExifInterface.ORIENTATION_NORMAL
+
+/** [bitmap] turned and/or mirrored so it is upright for EXIF [orientation], as ImageDecoder does on API 28+. */
+private fun upright(bitmap: Bitmap, orientation: Int): Bitmap {
+    val matrix = android.graphics.Matrix()
+    when (orientation) {
+        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+        android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+        android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+        else -> return bitmap
+    }
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
 }
 
 actual fun argbToImageBitmap(pixels: IntArray, width: Int, height: Int): ImageBitmap =

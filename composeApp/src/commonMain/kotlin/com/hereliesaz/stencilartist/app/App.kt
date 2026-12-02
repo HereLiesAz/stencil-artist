@@ -150,10 +150,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 
 /** The mats and papers a cutter file can be split across. */
 private val CUTTER_FITS = listOf(TileSpec.MAT_12X12, TileSpec.MAT_12X24, TileSpec.US_LETTER, TileSpec.A4, TileSpec.A3)
@@ -194,46 +195,62 @@ internal val LOADING_TIPS = listOf(
     "CUT" to "Turn the stencil material around tight corners instead of forcing the blade to twist.",
 )
 
+/** Forwards failures nobody handled to whichever screen state exists by then. */
+private class UncaughtReporter {
+    var sink: (String) -> Unit = {}
+    fun report(text: String) = sink("Something went wrong: $text")
+}
+
 /** The whole app: one screen, shared by Android and the web. */
 @Composable
 fun App() {
     StencilArtistTheme { StencilConveySystem {
-        val scope = rememberCoroutineScope()
+        // Anything a launched job throws that its own handler missed lands here instead of ending the session:
+        // the supervisor keeps the scope usable and the failure is shown.
+        val uncaught = remember { UncaughtReporter() }
+        val composition = rememberCoroutineScope()
+        // rememberCoroutineScope rejects a Job in its context, so the supervisor is layered on afterwards.
+        val scope = remember(composition) {
+            CoroutineScope(composition.coroutineContext + SupervisorJob(composition.coroutineContext[Job]) +
+                CoroutineExceptionHandler { _, error ->
+                    if (error !is CancellationException) uncaught.report(describeFailure(error))
+                })
+        }
         val models = rememberModelLoader()
         val catalogueLoader = rememberCatalogueLoader()
         val store = rememberKeyValueStore()
         val state = remember { StencilState(scope, SubjectIsolator(models), DepthEstimator(models), catalogueLoader, store, models) }
+        uncaught.sink = state::fail
         val ui = remember { StudioUi() }
         val workspace = rememberWorkspaceStore()
+        val saver = remember(workspace) { WorkspaceSaver(workspace) }
+        val flushRequests = remember { Channel<Unit>(Channel.CONFLATED) }
+        OnAppBackground { flushRequests.trySend(Unit) }
         var ready by remember { mutableStateOf(false) }
         LaunchedEffect(state, workspace) {
             try {
-                val encoded = workspace.read()
-                if (encoded != null) {
-                    val checkpoint = withContext(Dispatchers.Default) { WorkspaceCodec.decode(encoded) }
-                    ui.restore(checkpoint.ui)
-                    state.restoreCheckpoint(checkpoint.stencil)
+                val loaded = loadWorkspace(workspace)
+                if (loaded != null) {
+                    loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
+                    ui.restore(loaded.snapshot.ui)
+                    state.restoreCheckpoint(loaded.snapshot.stencil)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) {
-                state.workspaceWarning = "Couldn't restore saved work: ${error.message.orEmpty()}"
+            catch (error: Throwable) {
+                state.workspaceWarning = "Couldn't restore saved work (a copy was kept): ${describeFailure(error)}"
             } finally { ready = true }
-            // Snapshot immutable authoring values on the UI thread; storage writes are serialized.
-            snapshotFlow { state.checkpoint()?.let { WorkspaceSnapshot(it, ui.checkpoint()) } }
-                .onEach { state.workspaceSaved = false }.conflate().collect { checkpoint ->
-                    if (checkpoint != null) try {
-                        state.workspaceSaved = false
-                        withContext(NonCancellable) {
-                            val encoded = withContext(Dispatchers.Default) { WorkspaceCodec.encode(checkpoint) }
-                            workspace.write(encoded)
-                        }
-                        state.workspaceWarning = null
-                        state.workspaceSaved = state.checkpoint()?.let { WorkspaceSnapshot(it, ui.checkpoint()) } == checkpoint
-                    } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (error: Exception) {
-                        state.workspaceWarning = "Work not saved: ${error.message.orEmpty()}"
-                    }
-                }
+            // Snapshot immutable authoring values on the UI thread; storage writes are debounced and serialized.
+            autosave(
+                changes = snapshotFlow { state.checkpoint()?.let { WorkspaceSnapshot(it, ui.checkpoint()) } },
+                flush = flushRequests,
+                saver = saver,
+                onDirty = { state.workspaceSaved = false },
+                onSaved = { saved ->
+                    state.workspaceWarning = null
+                    state.workspaceSaved = state.checkpoint()?.let { WorkspaceSnapshot(it, ui.checkpoint()) } == saved
+                },
+                onFailed = { error -> state.workspaceWarning = "Work not saved: ${describeFailure(error)}" },
+            )
         }
         val pick = rememberImagePicker(onPicked = { image ->
             ui.newImage(image)
@@ -530,11 +547,14 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
                     val strokes = ui.maskDraft; val overlay = ui.maskOverlay
                     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, source, automatic, strokes, overlay) {
                         value = null
-                        val rendered = withContext(Dispatchers.Default) {
-                            val corrected = MaskCorrections.apply(source, automatic, strokes).image
-                            if (overlay) MaskCorrections.overlay(source, corrected) else corrected
-                        }
-                        value = argbToImageBitmap(rendered.pixels, rendered.width, rendered.height)
+                        // A failed preview render must leave the source visible, never end the session.
+                        value = runCatching {
+                            val rendered = withContext(Dispatchers.Default) {
+                                val corrected = MaskCorrections.apply(source, automatic, strokes).image
+                                if (overlay) MaskCorrections.overlay(source, corrected) else corrected
+                            }
+                            argbToImageBitmap(rendered.pixels, rendered.width, rendered.height)
+                        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
                     }
                     ImageBrushCanvas(source, bitmap, ui.maskRadius,
                         if (ui.maskRestore) Color(0xAA34C983) else Color(0xAAFF1830),
@@ -552,12 +572,14 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
                     val draft = ui.depthDraft
                     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, subject, inferred, draft, active) {
                         delay(100)
-                        val image = withContext(Dispatchers.Default) {
-                            if (active == WorkspaceView.SHADED) DepthLighting.relight(subject, draft.apply(inferred, subject),
-                                LightingParams(enabled = true, flatMatteMix = 1f, elevation = 35f, ambient = .2f, intensity = 1f))
-                            else draft.preview(inferred, subject, active == WorkspaceView.FALSE_COLOUR)
-                        }
-                        value = argbToImageBitmap(image.pixels, image.width, image.height)
+                        value = runCatching {
+                            val image = withContext(Dispatchers.Default) {
+                                if (active == WorkspaceView.SHADED) DepthLighting.relight(subject, draft.apply(inferred, subject),
+                                    LightingParams(enabled = true, flatMatteMix = 1f, elevation = 35f, ambient = .2f, intensity = 1f))
+                                else draft.preview(inferred, subject, active == WorkspaceView.FALSE_COLOUR)
+                            }
+                            argbToImageBitmap(image.pixels, image.width, image.height)
+                        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
                     }
                     ImageBrushCanvas(subject, bitmap, ui.depthRadius, Color(0xAA14D6CF), "Depth painting area",
                         Modifier.weight(1f).fillMaxWidth()) {
@@ -576,13 +598,13 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
                         value = null
                         delay(80)
                         // A failed diagnostic render must leave the placeholder, never end the session.
-                        val rendered = runCatching {
-                            withContext(Dispatchers.Default) {
+                        value = runCatching {
+                            val rendered = withContext(Dispatchers.Default) {
                                 val image = scene.renderOrbit(light, yaw, pitch, shadowOnly)
                                 if (shadowOnly) image else effects.apply(image)
                             }
+                            argbToImageBitmap(rendered.pixels, rendered.width, rendered.height)
                         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
-                        value = rendered?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
                     }
                     bitmap?.let { DiagnosticImage(it, active.label, Modifier.weight(1f).fillMaxWidth()) }
                         ?: WorkspacePlaceholder("Rendering ${active.label}", Modifier.weight(1f))

@@ -83,8 +83,12 @@ actual fun ScannerView(active: Boolean, onGtin: (String) -> Unit, onError: (Scan
 
     DisposableEffect(lifecycleOwner, previewView) {
         sink.reset()
+        // `disposed` and the scanner's lifetime are guarded by one lock: the analyzer thread must never call
+        // scanner.process after onDispose has closed the scanner.
+        val lock = Any()
         var disposed = false
         var provider: ProcessCameraProvider? = null
+        var stopped = false
         val executor = Executors.newSingleThreadExecutor()
         val scanner = BarcodeScanning.getClient(
             BarcodeScannerOptions.Builder()
@@ -100,14 +104,29 @@ actual fun ScannerView(active: Boolean, onGtin: (String) -> Unit, onError: (Scan
                     .build(),
             )
             .build()
+        // After an error the camera is let go (the view goes blank, as documented on ScannerView) rather than
+        // left running behind a message.
+        fun release() {
+            synchronized(lock) { if (stopped) return; stopped = true }
+            analysis.clearAnalyzer()
+            provider?.unbind(preview, analysis)
+        }
+        fun fail(error: ScannerError) {
+            latestError.value(error)
+            release()
+        }
         var failedFrames = 0
         analysis.setAnalyzer(executor) { frame ->
             val media = frame.image
-            if (media == null || disposed) {
+            val task = synchronized(lock) {
+                if (media == null || disposed || stopped) null
+                else scanner.process(InputImage.fromMediaImage(media, frame.imageInfo.rotationDegrees))
+            }
+            if (task == null) {
                 frame.close()
                 return@setAnalyzer
             }
-            scanner.process(InputImage.fromMediaImage(media, frame.imageInfo.rotationDegrees))
+            task
                 .addOnSuccessListener { codes ->
                     failedFrames = 0
                     if (!disposed) for (code in codes) {
@@ -117,7 +136,8 @@ actual fun ScannerView(active: Boolean, onGtin: (String) -> Unit, onError: (Scan
                 }
                 .addOnFailureListener { e ->
                     if (!disposed && ++failedFrames == MAX_FAILED_FRAMES) {
-                        latestError.value(ScannerError.DecoderUnavailable(e.message ?: "ML Kit failed"))
+                        // The reader is bundled and offline: a connection is not the problem, so say nothing about one.
+                        fail(ScannerError.DecoderUnavailable(e.message ?: "ML Kit failed", "Try again, or type the number instead."))
                     }
                 }
                 .addOnCompleteListener { frame.close() }
@@ -132,23 +152,25 @@ actual fun ScannerView(active: Boolean, onGtin: (String) -> Unit, onError: (Scan
                     cameras.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
                     cameras.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
                     else -> {
-                        latestError.value(ScannerError.NoCamera)
+                        fail(ScannerError.NoCamera)
                         return@addListener
                     }
                 }
                 cameras.unbindAll()
                 cameras.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
             } catch (e: Exception) {
-                latestError.value(ScannerError.NoCamera)
+                fail(ScannerError.NoCamera)
             }
         }, ContextCompat.getMainExecutor(context))
 
         // The camera is let go here: when the scan stops, or the view leaves the screen.
         onDispose {
-            disposed = true
             analysis.clearAnalyzer()
             provider?.unbind(preview, analysis)
-            scanner.close()
+            synchronized(lock) {
+                disposed = true
+                scanner.close()
+            }
             executor.shutdown()
         }
     }

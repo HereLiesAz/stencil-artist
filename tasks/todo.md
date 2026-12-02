@@ -444,16 +444,16 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] B14 versionCode comment/maths
 
 ### C. App layer robustness
-- [ ] C1 Export save survives activity recreation; `configChanges`
-- [ ] C2 `produceState` guards in MASKING/DEPTH previews
-- [ ] C3 Catch `Throwable` (rethrow cancellation) in remake/restore/save
-- [ ] C4 Model import failure never reported as success
-- [ ] C5 Workspace save: image in own file, debounce, no per-tick rewrite
-- [ ] C6 `WorkspaceCodec` tolerant read (enum fallback, clamp), `.bak`, round-trip + v1 fixture tests
-- [ ] C7 Scanner: Android message, stop camera on error, dispose race
-- [ ] C8 Temp-file/tensor/cache leaks (depth download, `runNamed`, `stencil-shares`)
-- [ ] C9 EXIF rotation API 26-27 divergence; ORT version doc drift
-- [ ] C10 Android R8 release build verified
+- [x] C1 Export save survives activity recreation; `configChanges`
+- [x] C2 `produceState` guards in MASKING/DEPTH previews
+- [x] C3 Catch `Throwable` (rethrow cancellation) in remake/restore/save
+- [x] C4 Model import failure never reported as success
+- [x] C5 Workspace save: image in own file, debounce, no per-tick rewrite
+- [x] C6 `WorkspaceCodec` tolerant read (enum fallback, clamp), `.bak`, round-trip + v1 fixture tests
+- [x] C7 Scanner: Android message, stop camera on error, dispose race
+- [x] C8 Temp-file/tensor/cache leaks (depth download, `runNamed`, `stencil-shares`)
+- [x] C9 EXIF rotation API 26-27 divergence; ORT version doc drift
+- [x] C10 Android R8 release build verified
 
 ### D. Claims, docs, tests
 - [x] D1 README: bridges claim, neural stroke engines + import requirement, diagnostics wording

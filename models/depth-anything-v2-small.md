@@ -22,8 +22,8 @@ image *before* tonal separation. Failed model retrieval never removes the abilit
 ## Verified CPU comparison against MiDaS Small
 
 [GitHub Actions run 45084318211](https://github.com/HereLiesAz/stencil-artist/actions/runs/45084318211)
-executed both public ONNX files successfully on one Linux runner with ONNX Runtime 1.32.0,
-two CPU inference threads, deterministic tensor inputs and one warm-up followed by three
+executed both public ONNX files successfully on one Linux runner with the desktop Python
+`onnxruntime` package (floating `>=1.20,<2`; the run resolved 1.32.0), two CPU inference threads, deterministic tensor inputs and one warm-up followed by three
 measured passes. This compares **latency and model compatibility**, not depth accuracy.
 
 | Model | Model bytes | Input | Warm median CPU inference |
@@ -36,6 +36,10 @@ and its SHA-256 check. The MiDaS model is MIT-licensed; its
 [checkpoint](https://huggingface.co/Heliosoph/midas-small-onnx) is pinned at
 `f3a5a5e4c852c7bfac10517767e5b0636cb42b92`, with SHA-256
 `b0a5b3f12625137e626805167907fe0410665bec671685d59daaa2daab19f977`.
+
+That is a different build from what ships: the Android app bundles ONNX Runtime 1.31.1
+(`gradle/libs.versions.toml`) and the web build uses `onnxruntime-web` at the same pinned version, so the
+run is evidence the model files are valid ONNX and roughly how fast they are, not a test of the shipped runtime.
 
 This result does **not** establish mask quality on photographs or performance on Android
 and mobile browsers. The faster 256px MiDaS model trades away depth-map resolution; the

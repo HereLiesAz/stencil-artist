@@ -2,10 +2,25 @@ package com.hereliesaz.stencilartist.app
 
 import androidx.compose.runtime.Composable
 
-/** A single atomic, local-only checkpoint; failures are reported rather than silently dropped. */
+/** Names of the entries a [WorkspaceStore] holds. Source images are `source-<key>` (see [WorkspaceCodec.sourceKey]). */
+internal object WorkspaceNames {
+    /** The editing checkpoint. Kept at the original storage location so existing saves are still found. */
+    const val MAIN = "main"
+    /** The last checkpoint that could not be read, kept so it is never silently overwritten. */
+    const val UNREADABLE = "main-unreadable"
+    const val SOURCE_PREFIX = "source-"
+    fun source(key: String) = SOURCE_PREFIX + key
+}
+
+/**
+ * Local-only named entries, each written atomically; failures are reported rather than silently dropped.
+ * The small, frequently-changing checkpoint and the large, rarely-changing source image are separate entries.
+ */
 internal interface WorkspaceStore {
-    suspend fun read(): String?
-    suspend fun write(value: String)
+    suspend fun read(name: String = WorkspaceNames.MAIN): String?
+    suspend fun write(name: String, value: String)
+    suspend fun delete(name: String)
+    suspend fun names(): List<String>
 }
 
 @Composable

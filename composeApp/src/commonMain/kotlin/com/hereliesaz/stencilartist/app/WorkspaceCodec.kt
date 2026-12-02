@@ -87,31 +87,84 @@ internal data class LateColour(
     val mask: String,
 )
 
-/** Versioned, length-prefixed tokens. The image stores straight ARGB, without a lossy conversion. */
+/** Thrown for structurally unreadable input (truncated, garbled): the file as a whole cannot be trusted. */
+internal class CorruptWorkspace(message: String) : IllegalStateException(message)
+
+/**
+ * Versioned, length-prefixed tokens.
+ *
+ * v3 (current) keeps the source image out of the checkpoint: [encode] writes a [sourceKey] and the image
+ * itself is a separate blob ([encodeSource]) rewritten only when the source changes. v1/v2 embedded the
+ * image first; they are still readable. Reading is tolerant of *values* (unknown enum names, out-of-range or
+ * non-finite numbers fall back to a default or are clamped) and strict only about *structure*
+ * ([CorruptWorkspace]); the caller keeps an unreadable file as a backup rather than overwriting it.
+ */
 internal object WorkspaceCodec {
-    private const val VERSION = "stencil-workspace/2"
-    fun encode(value: WorkspaceSnapshot): String = Writer().apply {
+    private const val VERSION = "stencil-workspace/3"
+    private const val VERSION_2 = "stencil-workspace/2"
+    private const val VERSION_1 = "stencil-workspace/1"
+
+    /** Stable content key for [image]: dimensions plus a 64-bit FNV-1a of every pixel. */
+    fun sourceKey(image: RgbaImage): String {
+        var h = -3750763034362895579L // FNV offset basis
+        fun mix(v: Int) { for (b in 0..3) { h = (h xor ((v ushr (b * 8)) and 255).toLong()) * 1099511628211L } }
+        mix(image.width); mix(image.height)
+        for (p in image.pixels) mix(p)
+        return "${image.width}x${image.height}-" + h.toULong().toString(16)
+    }
+
+    /** The standalone source-image blob stored under [sourceKey]. */
+    fun encodeSource(image: RgbaImage): String = Writer().apply { writeRgbaImage(image) }.finish()
+
+    fun encode(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
         string(VERSION)
-        writeStencilSnapshot(value.stencil)
+        string(sourceKey)
+        writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
     }.finish()
 
-    /** Reject an incomplete, unsupported or invalid checkpoint before mutating the active project. */
-    fun decode(encoded: String): WorkspaceSnapshot = Reader(encoded).run {
+    /** v2 writer (image inline), kept so the legacy read path stays testable. */
+    internal fun encodeLegacy(value: WorkspaceSnapshot): String = Writer().apply {
+        string(VERSION_2)
+        writeStencilSnapshot(value.stencil, includeSource = true)
+        writeStudioUiSnapshot(value.ui)
+    }.finish()
+
+    /** The source blob key a v3 [encoded] checkpoint refers to; null for legacy (inline image) or unreadable input. */
+    fun sourceKeyOf(encoded: String): String? = try {
+        Reader(encoded).run { if (string() == VERSION) string() else null }
+    } catch (_: Exception) { null }
+
+    /**
+     * Decode a checkpoint. [sourceBlob] is the blob for [sourceKeyOf]; ignored for legacy checkpoints.
+     * Throws [CorruptWorkspace] if the structure is unreadable; otherwise odd values are repaired.
+     */
+    fun decode(encoded: String, sourceBlob: String? = null): WorkspaceSnapshot = Reader(encoded).run {
         val version = string()
-        require(version == VERSION || version == "stencil-workspace/1") { "Unsupported workspace version" }
-        legacy = version != VERSION
-        val stencil = readStencilSnapshot()
+        if (version != VERSION && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
+        legacy = version == VERSION_1
+        val source: RgbaImage
+        if (version == VERSION) {
+            string() // key
+            source = Reader(sourceBlob ?: throw CorruptWorkspace("Saved source image is missing")).readRgbaImage()
+        } else source = readRgbaImage()
+        val stencil = readStencilSnapshot(source)
         val ui = readStudioUiSnapshot()
-        require(done()) { "Trailing checkpoint data" }
-        require(ui.step in 0..9 && ui.maskRadius.isFinite() && ui.maskRadius >= .5f &&
-            ui.depthRadius.isFinite() && ui.depthRadius >= .5f)
-        require(stencil.shownSheet == null || stencil.shownSheet >= 0)
-        require(stencil.pickCount in 1..ColorParams.MAX_SHEETS)
-        require(stencil.strokeWidthPixels in StrokeStyler.MIN_BRUSH_WIDTH_PIXELS..StrokeStyler.MAX_BRUSH_WIDTH_PIXELS)
-        require(ui.printWidthMm in 50f..1000f && ui.safeBridgeWidthMm in .5f..5f)
-        require(ui.depthStrength in 0f..1f && ui.depthHardness in 0f..1f && ui.depthTarget in 0f..1f)
-        WorkspaceSnapshot(stencil, ui)
+        if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
+        WorkspaceSnapshot(
+            stencil.copy(
+                shownSheet = stencil.shownSheet?.takeIf { it >= 0 },
+                pickCount = stencil.pickCount.coerceIn(1, ColorParams.MAX_SHEETS),
+                strokeWidthPixels = stencil.strokeWidthPixels.coerceIn(
+                    StrokeStyler.MIN_BRUSH_WIDTH_PIXELS, StrokeStyler.MAX_BRUSH_WIDTH_PIXELS),
+                keptUnused = stencil.keptUnused.filter { it >= 0 },
+            ),
+            ui.copy(
+                step = ui.step.coerceIn(0, 9),
+                maskRadius = ui.maskRadius.coerceAtLeast(.5f),
+                depthRadius = ui.depthRadius.coerceAtLeast(.5f),
+            ),
+        )
     }
 }
 
@@ -131,25 +184,42 @@ private class Writer {
 private class Reader(private val input: String) {
     private var cursor = 0
     var legacy = false
+    private fun corrupt(why: String): Nothing = throw CorruptWorkspace(why)
     fun string(): String {
         val colon = input.indexOf(':', cursor)
-        require(colon >= cursor && colon - cursor in 1..10)
-        val length = input.substring(cursor, colon).toInt()
-        require(length >= 0 && length <= input.length - colon - 1)
+        if (colon < cursor || colon - cursor !in 1..10) corrupt("Bad token at $cursor")
+        val length = input.substring(cursor, colon).toIntOrNull() ?: corrupt("Bad length at $cursor")
+        if (length < 0 || length > input.length - colon - 1) corrupt("Truncated token at $cursor")
         cursor = colon + 1
         return input.substring(cursor, cursor + length).also { cursor += length }
     }
-    fun int(): Int = string().toInt()
-    fun float(): Float = string().toFloat().also { require(it.isFinite()) }
-    fun double(): Double = string().toDouble().also { require(it.isFinite()) }
-    fun bool(): Boolean = when (int()) { 0 -> false; 1 -> true; else -> error("Invalid boolean") }
+    fun int(): Int = string().toIntOrNull() ?: corrupt("Bad integer")
+    fun int(lo: Int, hi: Int): Int = int().coerceIn(lo, hi)
+    /** Non-finite values become [default]; finite ones are clamped to [lo]..[hi]. */
+    fun float(lo: Float = -Float.MAX_VALUE, hi: Float = Float.MAX_VALUE, default: Float = 0f): Float {
+        val v = string().toFloatOrNull() ?: corrupt("Bad number")
+        return if (v.isFinite()) v.coerceIn(lo, hi) else default
+    }
+    fun double(lo: Double = -Double.MAX_VALUE, hi: Double = Double.MAX_VALUE, default: Double = 0.0): Double {
+        val v = string().toDoubleOrNull() ?: corrupt("Bad number")
+        return if (v.isFinite()) v.coerceIn(lo, hi) else default
+    }
+    fun bool(): Boolean = when (int()) { 0 -> false; 1 -> true; else -> corrupt("Invalid boolean") }
+    fun <E : Enum<E>> enum(values: Array<E>, default: E): E {
+        val name = string()
+        return values.firstOrNull { it.name == name } ?: default
+    }
     fun <T> list(read: () -> T): List<T> {
         val count = int()
-        require(count in 0..minOf(2_000_000, (input.length - cursor) / 2))
+        if (count !in 0..minOf(2_000_000, (input.length - cursor) / 2)) corrupt("Bad list length")
         return List(count) { read() }
     }
     fun done(): Boolean = cursor == input.length
 }
+
+/** Build a value whose constructor enforces cross-field rules; if the (already fully read) values violate them, use [fallback]. */
+private inline fun <T> guard(fallback: () -> T, build: () -> T): T =
+    try { build() } catch (c: CorruptWorkspace) { throw c } catch (_: IllegalArgumentException) { fallback() }
 
 private fun Writer.writeRgbaImage(v: RgbaImage) {
     int(v.width); int(v.height)
@@ -162,11 +232,11 @@ private fun Writer.writeRgbaImage(v: RgbaImage) {
 
 private fun Reader.readRgbaImage(): RgbaImage {
     val width = int(); val height = int()
-    require(width in 1..MAX_WORKING_EDGE && height in 1..MAX_WORKING_EDGE)
+    if (width !in 1..MAX_WORKING_EDGE || height !in 1..MAX_WORKING_EDGE) throw CorruptWorkspace("Bad image size")
     val encoded = string()
-    require(encoded.length == ((width * height * 4 + 2) / 3) * 4)
-    val bytes = Base64.decode(encoded)
-    require(bytes.size == width * height * 4)
+    if (encoded.length != ((width * height * 4 + 2) / 3) * 4) throw CorruptWorkspace("Bad image data length")
+    val bytes = try { Base64.decode(encoded) } catch (_: IllegalArgumentException) { throw CorruptWorkspace("Bad image data") }
+    if (bytes.size != width * height * 4) throw CorruptWorkspace("Bad image data size")
     return RgbaImage(width, height, IntArray(width * height) { i ->
         var p = 0
         for (channel in 0..3) p = p or ((bytes[i * 4 + channel].toInt() and 255) shl (channel * 8))
@@ -191,14 +261,17 @@ private fun Writer.writeTonalParams(v: TonalParams) {
     string(v.base.name)
     bool(v.colors != null); v.colors?.let { item -> list(item) { element -> int(element) } }
 }
-private fun Reader.readTonalParams(): TonalParams = TonalParams(
-    sheets = int(),
-    smoothing = int(),
-    closing = int(),
-    bias = int(),
-    base = Base.valueOf(string()),
-    colors = if (bool()) list { int() } else null,
-)
+private fun Reader.readTonalParams(): TonalParams {
+    val sheets = int(1, TonalParams.MAX_SHEETS)
+    val smoothing = int(1, 255).let { if (it % 2 == 0) it + 1 else it }
+    val closing = int(1, 255)
+    val bias = int(-255, 255)
+    val base = enum(Base.entries.toTypedArray(), Base.AUTO)
+    val colors = if (bool()) list { int() } else null
+    return guard({ TonalParams() }) {
+        TonalParams(sheets, smoothing, closing, bias, base, colors?.takeIf { it.size == sheets })
+    }
+}
 
 private fun Writer.writeColorParams(v: ColorParams) {
     int(v.sheets)
@@ -207,13 +280,14 @@ private fun Writer.writeColorParams(v: ColorParams) {
     string(v.order.name)
     bool(v.colors != null); v.colors?.let { item -> list(item) { element -> int(element) } }
 }
-private fun Reader.readColorParams(): ColorParams = ColorParams(
-    sheets = int(),
-    smoothing = int(),
-    closing = int(),
-    order = ColorOrder.valueOf(string()),
-    colors = if (bool()) list { int() } else null,
-)
+private fun Reader.readColorParams(): ColorParams {
+    val sheets = int(1, ColorParams.MAX_SHEETS)
+    val smoothing = int(1, 255).let { if (it % 2 == 0) it + 1 else it }
+    val closing = int(1, 255)
+    val order = enum(ColorOrder.entries.toTypedArray(), ColorOrder.AUTO)
+    val colors = if (bool()) list { int() } else null
+    return guard({ ColorParams() }) { ColorParams(sheets, smoothing, closing, order, colors?.takeIf { it.size == sheets }) }
+}
 
 private fun Writer.writeSceneLight(v: SceneLight) {
     string(v.kind.name)
@@ -229,20 +303,21 @@ private fun Writer.writeSceneLight(v: SceneLight) {
     float(v.targetY)
     float(v.targetZ)
 }
-private fun Reader.readSceneLight(): SceneLight = SceneLight(
-    kind = SceneLightKind.valueOf(string()),
-    azimuth = float(),
-    elevation = float(),
-    distance = float(),
-    intensity = float(),
-    color = int(),
-    softness = int(),
-    castsShadows = bool(),
-    cone = float(),
-    targetX = float(),
-    targetY = float(),
-    targetZ = float(),
-)
+private fun Reader.readSceneLight(): SceneLight {
+    val kind = enum(SceneLightKind.entries.toTypedArray(), SceneLightKind.DIRECTIONAL)
+    val azimuth = float(-180f, 180f, 45f)
+    val elevation = float(-90f, 90f, 50f)
+    val distance = float(1.5f, 4f, 1.5f)
+    val intensity = float(0f, 4f, .7f)
+    val color = int().coerceIn(0, 0xFFFFFF)
+    val softness = int(0, 4)
+    val casts = bool()
+    val cone = float(5f, 85f, 35f)
+    val tx = float(-.5f, .5f, 0f)
+    val ty = float(-.5f, .5f, 0f)
+    val tz = float(-.5f, 1f, 0f)
+    return guard({ SceneLight() }) { SceneLight(kind, azimuth, elevation, distance, intensity, color, softness, casts, cone, tx, ty, tz) }
+}
 
 private fun Writer.writeLightingParams(v: LightingParams) {
     bool(v.enabled)
@@ -262,24 +337,28 @@ private fun Writer.writeLightingParams(v: LightingParams) {
     int(v.receiverColor)
     float(v.receiverGap)
 }
-private fun Reader.readLightingParams(): LightingParams = LightingParams(
-    enabled = bool(),
-    azimuth = float(),
-    elevation = float(),
-    intensity = float(),
-    ambient = float(),
-    depthStrength = float(),
-    extrusionThickness = float(),
-    reverseDepth = bool(),
-    castShadows = bool(),
-    lights = if (bool()) list { readSceneLight() } else null,
-    useSourceTexture = bool(),
-    surfaceColor = int(),
-    flatMatteMix = float(),
-    receiverEnabled = bool(),
-    receiverColor = int(),
-    receiverGap = float(),
-)
+private fun Reader.readLightingParams(): LightingParams {
+    val enabled = bool()
+    val azimuth = float(-180f, 180f, 45f)
+    val elevation = float(0f, 90f, 50f)
+    val intensity = float(0f, 2f, .7f)
+    val ambient = float(0f, 2f, .55f)
+    val depthStrength = float(0f, 10f, 3f)
+    val extrusion = float(.0001f, 1f, .05f)
+    val reverse = bool()
+    val casts = bool()
+    val lights = if (bool()) list { readSceneLight() }.take(SceneLight.MAX_LIGHTS) else null
+    val texture = bool()
+    val surface = int().coerceIn(0, 0xFFFFFF)
+    val matte = float(0f, 1f, 0f)
+    val receiver = bool()
+    val receiverColor = int().coerceIn(0, 0xFFFFFF)
+    val gap = float(.01f, .2f, .05f)
+    return guard({ LightingParams() }) {
+        LightingParams(enabled, azimuth, elevation, intensity, ambient, depthStrength, extrusion, reverse, casts,
+            lights, texture, surface, matte, receiver, receiverColor, gap)
+    }
+}
 
 private fun Writer.writeOriginalLightCompensation(v: OriginalLightCompensation) {
     float(v.amount)
@@ -289,14 +368,17 @@ private fun Writer.writeOriginalLightCompensation(v: OriginalLightCompensation) 
     float(v.depthStrength)
     bool(v.reverseDepth)
 }
-private fun Reader.readOriginalLightCompensation(): OriginalLightCompensation = OriginalLightCompensation(
-    amount = float(),
-    azimuth = float(),
-    elevation = float(),
-    ambient = float(),
-    depthStrength = float(),
-    reverseDepth = bool(),
-)
+private fun Reader.readOriginalLightCompensation(): OriginalLightCompensation {
+    val amount = float(0f, 1f, 0f)
+    val azimuth = float(-180f, 180f, 45f)
+    val elevation = float(0f, 90f, 45f)
+    val ambient = float(.15f, 1f, .25f)
+    val depthStrength = float(0f, 10f, 3f)
+    val reverse = bool()
+    return guard({ OriginalLightCompensation() }) {
+        OriginalLightCompensation(amount, azimuth, elevation, ambient, depthStrength, reverse)
+    }
+}
 
 private fun Writer.writeToneCurve(v: ToneCurve) {
     int(v.black)
@@ -305,13 +387,10 @@ private fun Writer.writeToneCurve(v: ToneCurve) {
     int(v.highlight)
     int(v.white)
 }
-private fun Reader.readToneCurve(): ToneCurve = ToneCurve(
-    black = int(),
-    shadow = int(),
-    midtone = int(),
-    highlight = int(),
-    white = int(),
-)
+private fun Reader.readToneCurve(): ToneCurve {
+    val v = IntArray(5) { int(0, 255) }
+    return guard({ ToneCurve() }) { ToneCurve(v[0], v[1], v[2], v[3], v[4]) }
+}
 
 private fun Writer.writeImageAdjustments(v: ImageAdjustments) {
     float(v.exposure)
@@ -336,38 +415,42 @@ private fun Writer.writeImageAdjustments(v: ImageAdjustments) {
     int(v.posterize)
     writeToneCurve(v.curve)
 }
-private fun Reader.readImageAdjustments(): ImageAdjustments = ImageAdjustments(
-    exposure = float(),
-    brightness = float(),
-    contrast = float(),
-    gamma = float(),
-    black = float(),
-    white = float(),
-    autoLevels = bool(),
-    shadows = float(),
-    highlights = float(),
-    saturation = float(),
-    warmth = float(),
-    tint = float(),
-    grayscale = bool(),
-    invert = bool(),
-    despeckle = bool(),
-    edgeSmooth = int(),
-    blur = int(),
-    sharpen = float(),
-    clarity = float(),
-    posterize = int(),
-    curve = readToneCurve(),
-)
+private fun Reader.readImageAdjustments(): ImageAdjustments {
+    val exposure = float(-2f, 2f, 0f)
+    val brightness = float(-1f, 1f, 0f)
+    val contrast = float(-1f, 1f, 0f)
+    val gamma = float(.25f, 4f, 1f)
+    val black = float(0f, .49f, 0f)
+    val white = float(.51f, 1f, 1f)
+    val autoLevels = bool()
+    val shadows = float(-1f, 1f, 0f)
+    val highlights = float(-1f, 1f, 0f)
+    val saturation = float(0f, 2f, 1f)
+    val warmth = float(-1f, 1f, 0f)
+    val tint = float(-1f, 1f, 0f)
+    val grayscale = bool()
+    val invert = bool()
+    val despeckle = bool()
+    val edgeSmooth = int(0, 64)
+    val blur = int(0, 8)
+    val sharpen = float(0f, 2f, 0f)
+    val clarity = float(-1f, 2f, 0f)
+    val posterize = int().let { if (it == 0 || it in 2..16) it else 0 }
+    val curve = readToneCurve()
+    return guard({ ImageAdjustments() }) {
+        ImageAdjustments(exposure, brightness, contrast, gamma, black, white, autoLevels, shadows, highlights,
+            saturation, warmth, tint, grayscale, invert, despeckle, edgeSmooth, blur, sharpen, clarity, posterize, curve)
+    }
+}
 
 private fun Writer.writeMaskPoint(v: MaskPoint) {
     float(v.x)
     float(v.y)
 }
-private fun Reader.readMaskPoint(): MaskPoint = MaskPoint(
-    x = float(),
-    y = float(),
-)
+private fun Reader.readMaskPoint(): MaskPoint? {
+    val x = float(default = Float.NaN); val y = float(default = Float.NaN)
+    return if (x.isFinite() && y.isFinite()) MaskPoint(x, y) else null
+}
 
 private fun Writer.writeMaskStroke(v: MaskStroke) {
     list(v.points) { element -> writeMaskPoint(element) }
@@ -375,12 +458,14 @@ private fun Writer.writeMaskStroke(v: MaskStroke) {
     bool(v.restore)
     bool(v.region)
 }
-private fun Reader.readMaskStroke(): MaskStroke = MaskStroke(
-    points = list { readMaskPoint() },
-    radius = float(),
-    restore = bool(),
-    region = if (legacy) false else bool(),
-)
+/** A stroke that cannot be rebuilt (no usable points, bad radius) is dropped, not fatal. */
+private fun Reader.readMaskStroke(): MaskStroke? {
+    val points = list { readMaskPoint() }.filterNotNull()
+    val radius = float(.5f, Float.MAX_VALUE, 1f)
+    val restore = bool()
+    val region = if (legacy) false else bool()
+    return guard({ null }) { MaskStroke(points, radius, restore, region) }
+}
 
 private fun Writer.writeDepthStroke(v: DepthStroke) {
     list(v.points) { element -> writeMaskPoint(element) }
@@ -390,14 +475,15 @@ private fun Writer.writeDepthStroke(v: DepthStroke) {
     float(v.hardness)
     float(v.target)
 }
-private fun Reader.readDepthStroke(): DepthStroke = DepthStroke(
-    points = list { readMaskPoint() },
-    radius = float(),
-    mode = DepthBrush.valueOf(string()),
-    strength = float(),
-    hardness = float(),
-    target = float(),
-)
+private fun Reader.readDepthStroke(): DepthStroke? {
+    val points = list { readMaskPoint() }.filterNotNull()
+    val radius = float(.5f, Float.MAX_VALUE, 1f)
+    val mode = enum(DepthBrush.entries.toTypedArray(), DepthBrush.RAISE)
+    val strength = float(0f, 1f, .25f)
+    val hardness = float(0f, 1f, .75f)
+    val target = float(0f, 1f, .5f)
+    return guard({ null }) { DepthStroke(points, radius, mode, strength, hardness, target) }
+}
 
 private fun Writer.writeDepthEdits(v: DepthEdits) {
     list(v.strokes) { element -> writeDepthStroke(element) }
@@ -409,27 +495,29 @@ private fun Writer.writeDepthEdits(v: DepthEdits) {
     float(v.high)
     float(v.gamma)
 }
-private fun Reader.readDepthEdits(): DepthEdits = DepthEdits(
-    strokes = list { readDepthStroke() },
-    smoothingPasses = int(),
-    edgeThreshold = float(),
-    flatten = float(),
-    flattenTarget = float(),
-    low = float(),
-    high = float(),
-    gamma = float(),
-)
+private fun Reader.readDepthEdits(): DepthEdits {
+    val strokes = list { readDepthStroke() }.filterNotNull()
+    val smoothing = int(0, 4)
+    val edge = float(.01f, 1f, .15f)
+    val flatten = float(0f, 1f, 0f)
+    val flattenTarget = float(0f, 1f, .5f)
+    val low = float(0f, 1f, 0f)
+    val high = float(0f, 1f, 1f)
+    val gamma = float(.25f, 4f, 1f)
+    return guard({ DepthEdits(strokes = strokes) }) {
+        DepthEdits(strokes, smoothing, edge, flatten, flattenTarget, low, high, gamma)
+    }
+}
 
 private fun Writer.writePaper(v: Paper) {
     string(v.name)
     double(v.widthMm)
     double(v.heightMm)
 }
-private fun Reader.readPaper(): Paper = Paper(
-    name = string(),
-    widthMm = double(),
-    heightMm = double(),
-)
+private fun Reader.readPaper(): Paper? {
+    val name = string(); val w = double(default = -1.0); val h = double(default = -1.0)
+    return guard({ null }) { Paper(name, w, h) }
+}
 
 private fun Writer.writeStudioUiSnapshot(v: StudioUiSnapshot) {
     int(v.step)
@@ -474,50 +562,50 @@ private fun Writer.writeStudioUiSnapshot(v: StudioUiSnapshot) {
     double(v.borderIn)
 }
 private fun Reader.readStudioUiSnapshot(): StudioUiSnapshot = StudioUiSnapshot(
-    step = int(),
-    view = WorkspaceView.valueOf(string()),
-    maskDraft = list { readMaskStroke() },
+    step = int(0, 9),
+    view = enum(WorkspaceView.entries.toTypedArray(), WorkspaceView.PREVIEW),
+    maskDraft = list { readMaskStroke() }.filterNotNull(),
     depthDraft = readDepthEdits(),
     maskRestore = bool(),
     maskOverlay = bool(),
-    maskRadius = float(),
+    maskRadius = float(.5f, Float.MAX_VALUE, 1f),
     maskRegion = if (legacy) true else bool(),
-    depthMode = DepthBrush.valueOf(string()),
-    depthRadius = float(),
-    depthStrength = float(),
-    depthHardness = float(),
-    depthTarget = float(),
-    yaw = float(),
-    pitch = float(),
-    printWidthMm = float(),
-    safeBridgeWidthMm = float(),
-    cutterFormat = CutterFormat.valueOf(string()),
-    cutterFitChoice = int(),
-    cutterCustomWidthMm = double(),
-    cutterCustomHeightMm = double(),
-    cutterRollWidthMm = double(),
-    cutterEdgeMm = double(),
-    cutterOverlapMm = double(),
+    depthMode = enum(DepthBrush.entries.toTypedArray(), DepthBrush.RAISE),
+    depthRadius = float(.5f, Float.MAX_VALUE, 1f),
+    depthStrength = float(0f, 1f, .25f),
+    depthHardness = float(0f, 1f, .75f),
+    depthTarget = float(0f, 1f, .5f),
+    yaw = float(-360f, 360f, 35f),
+    pitch = float(-360f, 360f, 20f),
+    printWidthMm = float(50f, 1000f, 203.2f),
+    safeBridgeWidthMm = float(.5f, 5f, 1.5f),
+    cutterFormat = enum(CutterFormat.entries.toTypedArray(), CutterFormat.SVG),
+    cutterFitChoice = int(-1, 1000),
+    cutterCustomWidthMm = double(1.0, 100_000.0, 304.8),
+    cutterCustomHeightMm = double(1.0, 100_000.0, 304.8),
+    cutterRollWidthMm = double(1.0, 100_000.0, 304.8),
+    cutterEdgeMm = double(0.0, 1000.0, 6.35),
+    cutterOverlapMm = double(0.0, 1000.0, 10.0),
     cutterCutLines = bool(),
     gcodeLaser = bool(),
-    gcodeFeed = double(),
-    gcodeTravel = double(),
-    gcodePower = double(),
-    gcodePasses = int(),
-    gcodeSafeZ = double(),
-    gcodeCutZ = double(),
+    gcodeFeed = double(1.0, 1_000_000.0, 1200.0),
+    gcodeTravel = double(1.0, 1_000_000.0, 6000.0),
+    gcodePower = double(0.0, 1_000_000.0, 1000.0),
+    gcodePasses = int(1, 1000),
+    gcodeSafeZ = double(-10_000.0, 10_000.0, 5.0),
+    gcodeCutZ = double(-10_000.0, 10_000.0, -1.0),
     paper = if (bool()) readPaper() else null,
-    customWidthMm = double(),
-    customHeightMm = double(),
+    customWidthMm = double(1.0, 100_000.0, 210.0),
+    customHeightMm = double(1.0, 100_000.0, 297.0),
     landscape = bool(),
-    mountMode = int(),
-    boardWidthIn = double(),
-    boardHeightIn = double(),
-    borderIn = double(),
+    mountMode = int(0, 10),
+    boardWidthIn = double(0.1, 10_000.0, 24.0),
+    boardHeightIn = double(0.1, 10_000.0, 36.0),
+    borderIn = double(0.0, 10_000.0, 0.0),
 )
 
-private fun Writer.writeStencilSnapshot(v: StencilSnapshot) {
-    writeRgbaImage(v.source)
+private fun Writer.writeStencilSnapshot(v: StencilSnapshot, includeSource: Boolean) {
+    if (includeSource) writeRgbaImage(v.source)
     string(v.mode.name)
     writeTonalParams(v.toneParams)
     writeColorParams(v.colorParams)
@@ -543,9 +631,9 @@ private fun Writer.writeStencilSnapshot(v: StencilSnapshot) {
     bool(v.depthRequested)
     list(v.lateColours) { element -> writeLateColour(element) }
 }
-private fun Reader.readStencilSnapshot(): StencilSnapshot = StencilSnapshot(
-    source = readRgbaImage(),
-    mode = SeparationMode.valueOf(string()),
+private fun Reader.readStencilSnapshot(source: RgbaImage): StencilSnapshot = StencilSnapshot(
+    source = source,
+    mode = enum(SeparationMode.entries.toTypedArray(), SeparationMode.TONE),
     toneParams = readTonalParams(),
     colorParams = readColorParams(),
     removeBackground = bool(),
@@ -555,12 +643,12 @@ private fun Reader.readStencilSnapshot(): StencilSnapshot = StencilSnapshot(
     originalLightCompensation = readOriginalLightCompensation(),
     sourceAdjustments = readImageAdjustments(),
     preparedAdjustments = readImageAdjustments(),
-    maskStrokes = list { readMaskStroke() },
+    maskStrokes = list { readMaskStroke() }.filterNotNull(),
     depthEdits = readDepthEdits(),
     strokeBased = bool(),
-    strokeEngine = StrokeEngine.valueOf(string()),
+    strokeEngine = enum(StrokeEngine.entries.toTypedArray(), StrokeEngine.PROCEDURAL),
     strokeWidthPixels = int(),
-    paintMode = PaintMode.valueOf(string()),
+    paintMode = enum(PaintMode.entries.toTypedArray(), PaintMode.FREE),
     pickCount = int(),
     savedCans = string(),
     savedAllowed = string(),

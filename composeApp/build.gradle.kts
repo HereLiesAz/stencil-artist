@@ -30,7 +30,7 @@ kotlin {
         // Without this the library plugin leaves composeResources out of the APK, and the first
         // imageResource/painterResource call throws "Missing resource" on a device.
         androidResources { enable = true }
-        // JVM host tests for the pure logic in commonTest (export limits, ZIP, state); no emulator.
+        // JVM host tests of common code (androidHostTest + commonTest): export limits, ZIP, state, workspace codec.
         withHostTest { }
     }
 
@@ -40,6 +40,8 @@ kotlin {
             commonWebpackConfig {
                 outputFileName = "stencil-artist.js"
             }
+            // Common tests run on the JVM host test; the browser/Karma runner is not needed (or available) in CI.
+            testTask { enabled = false }
         }
         binaries.executable()
     }
@@ -61,6 +63,9 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.core)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
