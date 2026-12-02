@@ -693,21 +693,21 @@ private fun Preview(state: StencilState, pick: () -> Unit, lightAt: ((Offset) ->
             ) {
                 Spacer(Modifier.weight(1f))
                 if (state.source != null) {
-                    ConveySegmentedControl(
-                        options = listOf(true, false), selected = split, onSelect = { split = it },
-                        modifier = Modifier.width(208.dp).height(52.dp),
-                    ) { compare, chosen ->
-                        val name = if (compare) "Compare" else "Single"
-                        Box(
-                            Modifier.fillMaxWidth().touchTarget().semantics(mergeDescendants = true) {
+                    for (compare in listOf(true, false)) {
+                        val chosen = split == compare
+                        ConveyChip(
+                            label = { Text(if (compare) "Compare" else "Single", style = MaterialTheme.typography.labelLarge) },
+                            selected = chosen,
+                            onClick = { split = compare },
+                            selectedColor = MaterialTheme.colorScheme.primary,
+                            selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                            unselectedColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.touchTarget().semantics(mergeDescendants = true) {
                                 role = Role.RadioButton; selected = chosen
                                 onClick(label = null) { split = compare; true }
                             },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(name, style = MaterialTheme.typography.labelLarge,
-                                color = if (chosen) ConveyColor.OnPrimary else ConveyColor.OnSurfaceVariant)
-                        }
+                        )
                     }
                 }
             }
@@ -899,6 +899,10 @@ private fun ShowChoice(state: StencilState, ui: StudioUi) {
                 label = { Text(label, style = MaterialTheme.typography.labelLarge) },
                 selected = chosen,
                 onClick = choose,
+                selectedColor = MaterialTheme.colorScheme.primary,
+                selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                unselectedColor = MaterialTheme.colorScheme.surfaceVariant,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.touchTarget().semantics(mergeDescendants = true) {
                     role = Role.RadioButton; selected = chosen
                     onClick(label = null) { choose(); true }

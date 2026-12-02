@@ -840,6 +840,10 @@ private fun PaintChip(text: String, selected: Boolean, modifier: Modifier = Modi
         label = { Text(text, style = MaterialTheme.typography.labelLarge) },
         selected = selected,
         onClick = onClick,
+        selectedColor = MaterialTheme.colorScheme.primary,
+        selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+        unselectedColor = MaterialTheme.colorScheme.surfaceVariant,
+        unselectedContentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.touchTarget().semantics { role = Role.RadioButton },
     )
 }

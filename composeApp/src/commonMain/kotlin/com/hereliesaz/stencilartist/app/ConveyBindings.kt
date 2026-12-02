@@ -236,6 +236,11 @@ internal fun ToggleRow(label: String, checked: Boolean, modifier: Modifier = Mod
             label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).pointerInput(checked) { detectTapGestures { change(!checked) } },
         )
-        ConveySwitch(checked = checked, onCheckedChange = { change(it) })
+        val scheme = MaterialTheme.colorScheme
+        ConveySwitch(
+            checked = checked, onCheckedChange = { change(it) },
+            checkedTrackColor = scheme.primary, checkedThumbColor = scheme.onPrimary,
+            uncheckedTrackColor = scheme.surfaceVariant, uncheckedThumbColor = scheme.onSurfaceVariant,
+        )
     }
 }
