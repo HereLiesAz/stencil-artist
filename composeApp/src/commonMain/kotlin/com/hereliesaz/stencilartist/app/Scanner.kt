@@ -60,8 +60,12 @@ sealed interface ScannerError {
     }
 
     /** The code that reads barcodes could not be loaded or started; [cause] is what the platform said. */
-    data class DecoderUnavailable(val cause: String) : ScannerError {
-        override val message = "The barcode reader couldn't start" + (if (cause.isBlank()) "." else " ($cause).") + " Check your connection and try again."
+    data class DecoderUnavailable(
+        val cause: String,
+        /** What to try next. The browser fetches its decoder, so its default is about the connection; Android's reader is bundled. */
+        val retryHint: String = "Check your connection and try again.",
+    ) : ScannerError {
+        override val message = "The barcode reader couldn't start" + (if (cause.isBlank()) "." else " ($cause).") + " " + retryHint
     }
 
     /** This browser or device cannot scan at all, for [reason] (a camera needs a secure page, for one). */
@@ -76,8 +80,8 @@ sealed interface ScannerError {
  * [onGtin] gets each valid retail barcode (EAN-13, EAN-8, UPC-A or UPC-E) the camera sees, as
  * [BarcodeScan.accept] reports it: check digit verified, UPC-A as its EAN-13 form. The same number seen
  * again within about two seconds is not reported again. [onError] is told when the camera or the reader
- * cannot be used; the view is then blank until [active] goes false and true again. The camera is released
- * as soon as [active] is false or the view leaves the composition.
+ * cannot be used; the camera is then released and the view is blank until [active] goes false and true
+ * again. The camera is also released as soon as [active] is false or the view leaves the composition.
  *
  * On the web the picture is a DOM video element laid over the page's canvas (Compose draws to a single
  * canvas, which cannot show a video), so nothing drawn by Compose appears above it; the reticle is part

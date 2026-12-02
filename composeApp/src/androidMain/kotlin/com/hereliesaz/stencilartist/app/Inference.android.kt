@@ -49,7 +49,8 @@ actual fun rememberNeuralModelImporter(
         pending = null
         if (uri == null || part == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val error = withContext(Dispatchers.IO) {
+            // Keep the Throwable, not its message: a message-less exception must still count as a failure.
+            val failure: Throwable? = withContext(Dispatchers.IO) {
                 runCatching {
                     val folder = File(context.filesDir, "neural-models").apply { mkdirs() }
                     val temporary = File.createTempFile("neural-import-", ".onnx", folder)
@@ -98,9 +99,10 @@ actual fun rememberNeuralModelImporter(
                     } finally {
                         temporary.delete()
                     }
-                }.exceptionOrNull()?.message
+                }.exceptionOrNull()
             }
-            if (error == null) imported.value(part) else failed.value(error)
+            if (failure is CancellationException) throw failure
+            if (failure == null) imported.value(part) else failed.value(describeFailure(failure))
         }
     }
     return { part -> pending = part; launcher.launch("*/*") }
@@ -159,13 +161,24 @@ private class AssetModelLoader(private val context: Context) : ModelLoader {
         // the socket. An obsolete download cannot hold the estimator's mutex for the full timeout.
         return suspendCancellableCoroutine { continuation ->
             val worker = Thread.currentThread()
-            val temp = File.createTempFile("depth-download-", ".tmp", folder)
-            val connection = URL(DEPTH_URL).openConnection() as HttpURLConnection
+            var temp: File? = null
+            var connection: HttpURLConnection? = null
+            // Cancellation interrupts the worker only while this download still owns it; the lock makes
+            // "finished, flag cleared" and "interrupt" mutually exclusive, so a late cancel cannot leave the
+            // interrupt flag set on a pooled IO thread.
+            val lock = Any()
+            var finished = false
             continuation.invokeOnCancellation {
-                connection.disconnect()
-                worker.interrupt()
+                connection?.disconnect()
+                synchronized(lock) { if (!finished) worker.interrupt() }
             }
             try {
+                temp = File.createTempFile("depth-download-", ".tmp", folder)
+                connection = (URL(DEPTH_URL).openConnection() as HttpURLConnection).also { opened ->
+                    if (!continuation.isActive) opened.disconnect()
+                }
+                val connection = connection!!
+                val temp = temp!!
                 connection.connectTimeout = 30000
                 connection.readTimeout = 120000
                 connection.instanceFollowRedirects = true
@@ -201,10 +214,10 @@ private class AssetModelLoader(private val context: Context) : ModelLoader {
             } catch (error: Throwable) {
                 if (continuation.isActive) continuation.resumeWithException(error)
             } finally {
-                connection.disconnect()
-                temp.delete()
+                connection?.disconnect()
+                temp?.delete()
                 // A cancellation may interrupt the pooled IO worker. Do not poison its next task.
-                Thread.interrupted()
+                synchronized(lock) { finished = true; Thread.interrupted() }
             }
         }
     }
@@ -255,13 +268,15 @@ private class OrtInference(private val environment: OrtEnvironment, private val 
     override suspend fun runNamed(inputs: Map<String, ModelTensor>): Map<String, FloatArray> =
         withContext(Dispatchers.Default) {
             require(inputs.keys == session.inputNames) { "Unexpected ONNX input ports." }
-            val tensors = inputs.mapValues { (_, input) ->
-                OnnxTensor.createTensor(
-                    environment, FloatBuffer.wrap(input.values),
-                    LongArray(input.shape.size) { input.shape[it].toLong() },
-                )
-            }
+            // Created inside the try: if a later createTensor throws, the earlier ones are still closed.
+            val tensors = LinkedHashMap<String, OnnxTensor>()
             try {
+                for ((name, input) in inputs) {
+                    tensors[name] = OnnxTensor.createTensor(
+                        environment, FloatBuffer.wrap(input.values),
+                        LongArray(input.shape.size) { input.shape[it].toLong() },
+                    )
+                }
                 session.run(tensors).use { results ->
                     session.outputNames.associateWith { name ->
                         val value = results.get(name).orElseThrow {
