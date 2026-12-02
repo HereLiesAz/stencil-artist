@@ -133,7 +133,8 @@ object DepthLighting {
     /**
      * Conservatively refine ambiguous U²-Net edges using foreground/background depth seeds.
      * Depth has no fixed near direction: seed medians establish the orientation per image.
-     * Confident mask pixels never change; uninformative depth leaves the mask untouched.
+     * Confident mask pixels never change; uninformative depth leaves the mask untouched. Always a new
+     * array, never [confidence] itself, so the caller may modify either freely.
      */
     fun refineMask(confidence: FloatArray, depth: FloatArray): FloatArray {
         require(confidence.size == depth.size)
@@ -144,19 +145,19 @@ object DepthLighting {
         val stride = (depth.size / 8192).coerceAtLeast(1)
         for (i in depth.indices step stride) {
             val d = depth[i]
-            if (!d.isFinite()) return confidence
+            if (!d.isFinite()) return confidence.copyOf()
             when {
                 confidence[i] >= 0.9f -> foreground += d
                 confidence[i] <= 0.1f -> background += d
             }
         }
-        if (foreground.size < 4 || background.size < 4) return confidence
+        if (foreground.size < 4 || background.size < 4) return confidence.copyOf()
         foreground.sort()
         background.sort()
         val near = foreground[foreground.size / 2]
         val far = background[background.size / 2]
         val difference = near - far
-        if (kotlin.math.abs(difference) < 0.15f) return confidence
+        if (kotlin.math.abs(difference) < 0.15f) return confidence.copyOf()
         val midpoint = (near + far) / 2
         val direction = if (difference > 0) 1f else -1f
         val reach = kotlin.math.abs(difference).coerceAtLeast(0.2f)

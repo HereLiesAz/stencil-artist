@@ -397,4 +397,61 @@ class IslandAndGradientTest {
             IntArray(w * h) { if (it % w <= 24) 1 else 0 })
         assertTrue(SoftGradientZones.locate(source, stencil).isEmpty())
     }
+
+    private fun oversize(): Triple<Separation, Int, Int> {
+        // Just past the 1600 px working edge squared.
+        val w = 2000
+        val h = 1300
+        check(w.toLong() * h > IslandPlanner.MAX_PIXELS)
+        val base = BooleanArray(w * h) { true }
+        val inner = BooleanArray(w * h) { (it % w) in 100..1900 && (it / w) in 100..1200 }
+        return Triple(Separation.fromMasks(w, h, listOf(black, white), listOf(base, inner)), w, h)
+    }
+
+    @Test
+    fun oversizeInputIsDeclinedByThePlannerWithoutAllocatingPerSheetWork() {
+        val (separation, _, _) = oversize()
+        val plan = IslandPlanner.repair(separation)
+        assertTrue(plan.skipped)
+        assertTrue(plan.separation === separation)
+        assertEquals(0, plan.concealedBridges)
+    }
+
+    @Test
+    fun oversizeInputIsReturnedUnchangedByTheStyler() {
+        val (separation, w, h) = oversize()
+        val photo = RgbaImage(w, h, IntArray(w * h) { white.color })
+        assertTrue(StrokeStyler.stylize(photo, separation) === separation)
+    }
+
+    @Test
+    fun anImageAtTheLimitIsStillPlanned() {
+        val w = 1600
+        val h = 1600
+        val base = BooleanArray(w * h) { true }
+        val plan = IslandPlanner.repair(Separation.fromMasks(w, h, listOf(black, white), listOf(base, BooleanArray(w * h))))
+        assertFalse(plan.skipped)
+    }
+
+    @Test
+    fun anIslandTouchingACarvedBridgeIsConnectedAndNeedsNoBridgeOfItsOwn() {
+        // Grey ring is stock around an open interior. A (3,4) is a stock island; B (2,5) is another that
+        // touches only A's diagonal, but sits under the route that is carved from A to the border at (2,4).
+        // White covers the whole interior except A and B, so the route is concealed.
+        val w = 9
+        val h = 9
+        val interior = BooleanArray(w * h) { (it % w) in 1..7 && (it / w) in 1..7 }
+        val a = 4 * w + 3
+        val b = 5 * w + 2
+        val base = BooleanArray(w * h) { interior[it] && it != a && it != b }
+        val top = base.copyOf()
+        val source = Separation.fromMasks(w, h, listOf(black, white), listOf(base, top))
+        val result = IslandPlanner.repair(source, null, minimumBridgePixels = 1)
+        assertEquals(1, result.concealedBridges, "B joins the carved route, so it needs no second bridge")
+        assertTrue(IslandPlanner.repair(source, null, 1).separation.mask(0).count { !it } < w * h)
+        val cut = result.separation.mask(0)
+        assertFalse(cut[a])
+        assertFalse(cut[b])
+        assertContentEquals(source.render(), result.separation.render(), "appearance is unchanged")
+    }
 }

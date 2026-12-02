@@ -18,9 +18,10 @@ enum class Base {
  *
  * @property sheets how many sheets to cut, 1..256 (one is the bare silhouette).
  * @property smoothing side of the median filter that simplifies brightness before it is split; odd.
- *   Larger merges small features into their surroundings. 1 turns it off.
+ *   Larger merges small features into their surroundings. 1 turns it off. At most
+ *   [Raster.MAX_KERNEL]; a larger value is rejected (the UI offers far less).
  * @property closing side of the square that closes each sheet's edge, in pixels. Larger fills wider
- *   notches and gaps. 1 turns it off.
+ *   notches and gaps. 1 turns it off. At most [Raster.MAX_KERNEL].
  * @property bias added to every threshold, in brightness levels (-255..255). Positive moves pixels
  *   towards the darker tones, negative towards the lighter.
  * @property base which end is the base sheet.
@@ -37,8 +38,10 @@ data class TonalParams(
 ) {
     init {
         require(sheets in 1..MAX_SHEETS) { "a tonal stencil has 1..$MAX_SHEETS sheets, not $sheets" }
-        require(smoothing >= 1 && smoothing % 2 == 1) { "smoothing must be odd and positive, got $smoothing" }
-        require(closing >= 1) { "closing must be positive, got $closing" }
+        require(smoothing >= 1 && smoothing % 2 == 1 && smoothing <= Raster.MAX_KERNEL) {
+            "smoothing must be odd, 1..${Raster.MAX_KERNEL}, got $smoothing"
+        }
+        require(closing in 1..Raster.MAX_KERNEL) { "closing must be 1..${Raster.MAX_KERNEL}, got $closing" }
         require(bias in -255..255) { "bias is in brightness levels, -255..255, got $bias" }
         require(colors == null || colors.size == sheets) { "expected $sheets colours, got ${colors?.size}" }
     }
