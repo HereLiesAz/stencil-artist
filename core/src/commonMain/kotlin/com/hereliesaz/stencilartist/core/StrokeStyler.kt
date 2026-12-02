@@ -28,6 +28,13 @@ object StrokeStyler {
     const val MAX_BRUSH_WIDTH_PIXELS = 24
     const val DEFAULT_BRUSH_WIDTH_PIXELS = 2
 
+    /**
+     * Largest image (width x height) that is restyled: the 1600 px working edge squared. Each sheet holds
+     * about ten full-size arrays at once, so a bigger frame is declined, not attempted: [stylize] returns
+     * the separation unchanged, the same as for any input it does not restyle.
+     */
+    const val MAX_PIXELS = 1600 * 1600
+
     fun stylize(
         source: RgbaImage,
         original: Separation,
@@ -40,7 +47,7 @@ object StrokeStyler {
         val w = original.width
         val h = original.height
         if (w < 16 || h < 16 || original.sheets.size <= 1 || original.sheets.size > 16 ||
-            maximumRemovedFraction == 0.0) return original
+            maximumRemovedFraction == 0.0 || w.toLong() * h > MAX_PIXELS) return original
         val n = w * h
         val cuts = original.sheets.indices.map { original.mask(it) }.toMutableList()
         val raw = IntArray(n) { p ->

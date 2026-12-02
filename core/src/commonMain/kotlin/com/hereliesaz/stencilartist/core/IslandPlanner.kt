@@ -40,6 +40,13 @@ data class IslandPlan(
  */
 object IslandPlanner {
     /**
+     * Largest image (width x height) that is planned: the 1600 px working edge squared. A sheet holds about
+     * ten full-size arrays at once, so a bigger frame is declined with [IslandPlan.skipped] set and the
+     * separation unchanged, the same answer as for a palette of more than 16 sheets.
+     */
+    const val MAX_PIXELS = 1600 * 1600
+
+    /**
      * Border-supported retained stencil stock. The same four-connected rule is used
      * both to find unsupported islands and to reject new ones in correction layers.
      */
@@ -125,6 +132,7 @@ object IslandPlanner {
         // The separate-cut representation is intended for a practical painting stack. Avoid
         // materialising thousands of full-frame masks for huge palette separations.
         if (original.sheets.size > 16) return IslandPlan(original, 0, 0, skipped = true)
+        if (w.toLong() * h > MAX_PIXELS) return IslandPlan(original, 0, 0, skipped = true)
         val cuts = original.sheets.indices.map { original.mask(it) }
         val renderedBefore = original.render()
         var repaired = 0
@@ -367,6 +375,16 @@ object IslandPlanner {
                     unresolved++
                     continue
                 }
+                // Everything the carved route newly joins to the border stock is supported now: the
+                // island, the footprint, and any other stock island that touches the footprint. The
+                // fill reuses pathQueue, which the route search no longer needs.
+                var fillTail = 0
+                fun support(q: Int) {
+                    if (!supported[q]) {
+                        supported[q] = true
+                        pathQueue[fillTail++] = q
+                    }
+                }
                 var p = destination
                 while (p >= 0) {
                     val x = p % w
@@ -374,13 +392,17 @@ object IslandPlanner {
                     for (dy in -radius..radius) for (dx in -radius..radius) {
                         val q = (y + dy) * w + x + dx
                         cut[q] = false
-                        supported[q] = true
+                        support(q)
                     }
                     p = parent[p]
                 }
                 // The original disconnected stock is connected through the negative stroke.
                 // No visible pixel was changed: the bridge footprint was fully later-painted.
-                for (i in 0 until tail) supported[queue[i]] = true
+                for (i in 0 until tail) support(queue[i])
+                var fillHead = 0
+                while (fillHead < fillTail) {
+                    neighbours(pathQueue[fillHead++]) { q -> if (!cut[q]) support(q) }
+                }
                 repaired++
             }
         }
