@@ -1,9 +1,13 @@
 package com.hereliesaz.stencilartist.app
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 
 /** Charcoal, paper and weathered teal sampled from the launcher artwork.
  * Stencil and paint previews retain their independent neutral backgrounds and exact paint colours.
@@ -47,5 +51,21 @@ private val StudioPalette = darkColorScheme(
 /** Shared Android and web chrome. The private font option never changes artwork or export text. */
 @Composable
 fun StencilArtistTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = StudioPalette, typography = brandTypography(), content = content)
+    val brand = brandTypography()
+    val azrienoch = rememberAzrienochFamily()
+    // Azrienoch fills in wherever the brand typography names no family of its own; before it has loaded,
+    // or if it never loads, the styles stay as they were and the app renders in the default typeface.
+    val typography = remember(brand, azrienoch) { if (azrienoch == null) brand else brand.withFamily(azrienoch) }
+    MaterialTheme(colorScheme = StudioPalette, typography = typography, content = content)
+}
+
+private fun Typography.withFamily(family: FontFamily): Typography {
+    fun TextStyle.filled() = if (fontFamily == null) copy(fontFamily = family) else this
+    return copy(
+        displayLarge = displayLarge.filled(), displayMedium = displayMedium.filled(), displaySmall = displaySmall.filled(),
+        headlineLarge = headlineLarge.filled(), headlineMedium = headlineMedium.filled(), headlineSmall = headlineSmall.filled(),
+        titleLarge = titleLarge.filled(), titleMedium = titleMedium.filled(), titleSmall = titleSmall.filled(),
+        bodyLarge = bodyLarge.filled(), bodyMedium = bodyMedium.filled(), bodySmall = bodySmall.filled(),
+        labelLarge = labelLarge.filled(), labelMedium = labelMedium.filled(), labelSmall = labelSmall.filled(),
+    )
 }
