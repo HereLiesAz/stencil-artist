@@ -12,8 +12,6 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -75,7 +73,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -88,6 +88,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hereliesaz.stencilartist.core.Base
+import com.hereliesaz.stencilartist.core.LightPointer
+import com.hereliesaz.stencilartist.core.ViewTransform
 import com.hereliesaz.stencilartist.core.LightingParams
 import com.hereliesaz.stencilartist.core.DepthLighting
 import com.hereliesaz.stencilartist.core.ImageAdjustments
@@ -235,7 +237,10 @@ fun App() {
                 ) {
                     val wide = maxWidth >= WIDE_LAYOUT
                     Column(Modifier.fillMaxSize()) {
-                        StageMenuButton(ui, stageMenuOpen) { stageMenuOpen = !stageMenuOpen }
+                        Box(Modifier.fillMaxWidth().swipeBetweenStages(
+                            onBack = { if (ui.step > 0) ui.openStep(state, ui.step - 1) },
+                            onNext = { if (state.source != null && ui.step < STUDIO_STEPS.lastIndex) ui.openStep(state, ui.step + 1) },
+                        )) { StageMenuButton(ui, stageMenuOpen) { stageMenuOpen = !stageMenuOpen } }
                         if (wide) {
                             Row(Modifier.weight(1f).fillMaxWidth()) {
                                 Workspace(state, ui, pick, Modifier.weight(1f).fillMaxHeight())
@@ -271,8 +276,8 @@ fun App() {
 private fun StageMenuButton(ui: StudioUi, open: Boolean, onToggle: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            .height(40.dp).clip(RoundedCornerShape(6.dp)).background(scheme.surfaceVariant)
+        Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+            .touchTarget().clip(RoundedCornerShape(6.dp)).background(scheme.surfaceVariant)
             .semantics { contentDescription = "Stage menu" }
             .clickable(role = Role.Button, onClick = onToggle)
             .padding(horizontal = 14.dp),
@@ -300,14 +305,14 @@ private fun StageMenuList(state: StencilState, ui: StudioUi, onClose: () -> Unit
     Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClick = onClose)
         .semantics { contentDescription = "Close stage menu" })
     Surface(
-        Modifier.padding(start = 8.dp, top = 48.dp).width(180.dp),
+        Modifier.padding(start = 8.dp, top = 64.dp, bottom = 8.dp).width(180.dp),
         shape = RoundedCornerShape(6.dp), color = scheme.surfaceVariant, tonalElevation = 6.dp, shadowElevation = 8.dp,
     ) {
-        Column(Modifier.padding(vertical = 4.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((index, stage) in STUDIO_STEPS.withIndex()) {
                 val current = index == ui.step
                 Row(
-                    Modifier.fillMaxWidth().height(44.dp)
+                    Modifier.fillMaxWidth().touchTarget()
                         .semantics { contentDescription = stage.first; selected = current }
                         .clickable(role = Role.Button) { onClose(); ui.openStep(state, index) }
                         .padding(horizontal = 14.dp),
@@ -465,6 +470,8 @@ private class StudioUi {
 /** Context tabs are derived from stage and enabled tools; a temporary generation never erases the selected tab. */
 @Composable
 private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modifier: Modifier) {
+    var originInRoot by remember { mutableStateOf(Offset.Zero) }
+    var areaSize by remember { mutableStateOf(IntSize.Zero) }
     val source = state.source
     val active = ui.shownView(state)
     // Keep the persisted value coherent with what the stage actually shows.
@@ -475,7 +482,15 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
     }
     val flatLight = state.flatLighting
     val guideOn = ui.step == 3 && flatLight.enabled && lightGuideVisible(adjusting, state.updating)
-    Box(modifier) {
+    // Finger = light position on the guide: single-finger drags on the Light stage's picture place the light.
+    val lightAt: ((Offset) -> Unit)? = if (ui.step == 3 && flatLight.enabled && areaSize.width > 0) { rootPoint ->
+        val local = rootPoint - originInRoot
+        val current = state.flatLighting
+        val angles = LightPointer.fromPoint(local.x, local.y, areaSize.width.toFloat(), areaSize.height.toFloat(), current.azimuth)
+        ui.lightPoke++
+        state.updateFlatLighting(current.copy(azimuth = angles.azimuth, elevation = angles.elevation))
+    } else null
+    Box(modifier.onGloballyPositioned { originInRoot = it.positionInRoot(); areaSize = it.size }) {
     Column(Modifier.fillMaxSize()) {
         if (source != null) {
             val status = state.workspaceWarning ?: if (state.workspaceSaved) "Workspace saved" else "Saving workspace…"
@@ -484,7 +499,7 @@ private fun Workspace(state: StencilState, ui: StudioUi, pick: () -> Unit, modif
                 color = if (state.workspaceWarning == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
         }
         when (active) {
-            WorkspaceView.PREVIEW, WorkspaceView.PREPARED -> Preview(state, pick, Modifier.weight(1f).fillMaxWidth())
+            WorkspaceView.PREVIEW, WorkspaceView.PREPARED -> Preview(state, pick, lightAt, Modifier.weight(1f).fillMaxWidth())
             WorkspaceView.MASKING -> {
                 val automatic = state.automaticMask
                 if (source == null || automatic == null) WorkspacePlaceholder("Waiting for subject mask", Modifier.weight(1f))
@@ -584,18 +599,20 @@ private fun WorkspacePlaceholder(message: String, modifier: Modifier) {
 /** Zoomable non-painting diagnostic viewer using the same fitted pane as the comparison. */
 @Composable
 private fun DiagnosticImage(bitmap: androidx.compose.ui.graphics.ImageBitmap, label: String, modifier: Modifier) {
-    var zoom by remember(bitmap.width, bitmap.height) { mutableFloatStateOf(1f) }
-    var pan by remember(bitmap.width, bitmap.height) { mutableStateOf(Offset.Zero) }
-    PreviewPane(label, bitmap, zoom, pan, { centroid, factor, delta, bounds ->
-        val next = (zoom * factor).coerceIn(1f, 8f)
-        val ratio = next / zoom
+    var view by remember(bitmap.width, bitmap.height) { mutableStateOf(ViewTransform.Identity) }
+    fun content(bounds: IntSize): Pair<Float, Float> {
+        val f = minOf(bounds.width.toFloat() / bitmap.width, bounds.height.toFloat() / bitmap.height)
+        return bitmap.width * f to bitmap.height * f
+    }
+    PreviewPane(label, bitmap, view.scale, Offset(view.panX, view.panY), { centroid, factor, delta, bounds ->
+        val (cw, ch) = content(bounds)
         val focus = centroid - Offset(bounds.width / 2f, bounds.height / 2f)
-        val moved = pan * ratio + focus * (1f - ratio) + delta
-        val fitted = minOf(bounds.width.toFloat() / bitmap.width, bounds.height.toFloat() / bitmap.height) * next
-        val x = maxOf(0f, (bitmap.width * fitted - bounds.width) / 2f)
-        val y = maxOf(0f, (bitmap.height * fitted - bounds.height) / 2f)
-        pan = Offset(moved.x.coerceIn(-x, x), moved.y.coerceIn(-y, y)); zoom = next
-    }, {}, modifier)
+        view = view.transformedBy(focus.x, focus.y, factor, delta.x, delta.y, cw, ch, bounds.width.toFloat(), bounds.height.toFloat())
+    }, { at, bounds ->
+        val (cw, ch) = content(bounds)
+        val focus = at - Offset(bounds.width / 2f, bounds.height / 2f)
+        view = view.doubleTapped(focus.x, focus.y, cw, ch, bounds.width.toFloat(), bounds.height.toFloat())
+    }, null, {}, modifier)
 }
 
 
@@ -604,51 +621,49 @@ private fun DiagnosticImage(bitmap: androidx.compose.ui.graphics.ImageBitmap, la
  * so a detail is never found on one side and lost on the other.
  */
 @Composable
-private fun Preview(state: StencilState, pick: () -> Unit, modifier: Modifier) {
+private fun Preview(state: StencilState, pick: () -> Unit, lightAt: ((Offset) -> Unit)?, modifier: Modifier) {
     var split by remember { mutableStateOf(true) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
+    var view by remember { mutableStateOf(ViewTransform.Identity) }
     var paneBounds by remember { mutableStateOf(IntSize.Zero) }
+    val zoom = view.scale
+    val pan = Offset(view.panX, view.panY)
     val sourceBitmap = remember(state.source) {
         state.source?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
     }
-    LaunchedEffect(state.source) {
-        zoom = 1f
-        pan = Offset.Zero
-    }
-    // ContentScale.Fit may letterbox images. The content rather than the containing pane
+    // Opening a new image always starts at 1x.
+    LaunchedEffect(state.source) { view = ViewTransform.Identity }
+    // ContentScale.Fit may letterbox images. The fitted content rather than the containing pane
     // determines how far an image can move without disappearing under the clipping rectangle.
-    val clampPan: (Offset, Float, IntSize) -> Offset = { offset, scale, bounds ->
+    fun fitted(bounds: IntSize): Pair<Float, Float> {
         val source = state.source
-        if (source == null || bounds.width <= 0 || bounds.height <= 0 || scale <= 1f) Offset.Zero
-        else {
-            val fittedScale = minOf(bounds.width.toFloat() / source.width, bounds.height.toFloat() / source.height)
-            val maxX = maxOf(0f, (source.width * fittedScale * scale - bounds.width) / 2f)
-            val maxY = maxOf(0f, (source.height * fittedScale * scale - bounds.height) / 2f)
-            Offset(offset.x.coerceIn(-maxX, maxX), offset.y.coerceIn(-maxY, maxY))
-        }
+        if (source == null || bounds.width <= 0 || bounds.height <= 0) return 0f to 0f
+        val f = minOf(bounds.width.toFloat() / source.width, bounds.height.toFloat() / source.height)
+        return source.width * f to source.height * f
     }
     val applyTransform: (Offset, Float, Offset, IntSize) -> Unit = { centroid, factor, delta, bounds ->
-        val next = (zoom * factor).coerceIn(1f, 8f)
-        val ratio = next / zoom
-        // Keep the pixel under the gesture's centroid in place while zooming.
+        val (cw, ch) = fitted(bounds)
         val focus = centroid - Offset(bounds.width / 2f, bounds.height / 2f)
-        val nextPan = pan * ratio + focus * (1f - ratio) + delta
-        zoom = next
-        pan = clampPan(nextPan, next, bounds)
+        view = view.transformedBy(focus.x, focus.y, factor, delta.x, delta.y, cw, ch, bounds.width.toFloat(), bounds.height.toFloat())
+    }
+    val doubleTap: (Offset, IntSize) -> Unit = { at, bounds ->
+        val (cw, ch) = fitted(bounds)
+        val focus = at - Offset(bounds.width / 2f, bounds.height / 2f)
+        view = view.doubleTapped(focus.x, focus.y, cw, ch, bounds.width.toFloat(), bounds.height.toFloat())
     }
     val zoomTo: (Float) -> Unit = { target ->
-        val next = target.coerceIn(1f, 8f)
-        pan = clampPan(pan * (next / zoom), next, paneBounds)
-        zoom = next
+        val (cw, ch) = fitted(paneBounds)
+        view = view.zoomedAbout(0f, 0f, target / view.scale, cw, ch, paneBounds.width.toFloat(), paneBounds.height.toFloat())
     }
-    LaunchedEffect(split, paneBounds) { pan = clampPan(pan, zoom, paneBounds) }
+    LaunchedEffect(split, paneBounds) {
+        val (cw, ch) = fitted(paneBounds)
+        view = view.clamped(cw, ch, paneBounds.width.toFloat(), paneBounds.height.toFloat())
+    }
 
     Box(modifier.background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))
@@ -676,35 +691,35 @@ private fun Preview(state: StencilState, pick: () -> Unit, modifier: Modifier) {
                 if (split && sourceBitmap != null) {
                     Row(Modifier.weight(1f).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PreviewPane("SOURCE", sourceBitmap, zoom, pan, applyTransform,
+                        PreviewPane("SOURCE", sourceBitmap, zoom, pan, applyTransform, doubleTap, lightAt,
                             { paneBounds = it }, Modifier.weight(1f).fillMaxHeight())
-                        PreviewPane(resultLabel, result, zoom, pan, applyTransform,
+                        PreviewPane(resultLabel, result, zoom, pan, applyTransform, doubleTap, lightAt,
                             { paneBounds = it }, Modifier.weight(1f).fillMaxHeight())
                     }
                 } else {
-                    PreviewPane(resultLabel, result, zoom, pan, applyTransform,
+                    PreviewPane(resultLabel, result, zoom, pan, applyTransform, doubleTap, lightAt,
                         { paneBounds = it }, Modifier.weight(1f).fillMaxWidth())
                 }
             }
             if (result != null) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Pinch to zoom · drag to pan", style = MaterialTheme.typography.bodySmall,
+                    Text(if (lightAt != null) "Drag to move the light · pinch to zoom · double-tap to reset" else "Pinch to zoom · drag to pan · double-tap to reset", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = { zoomTo(zoom / 1.5f) },
                         enabled = zoom > 1f,
-                        modifier = Modifier.semantics { contentDescription = "Zoom out" }) { Text("−") }
+                        modifier = Modifier.touchTarget().semantics { contentDescription = "Zoom out" }) { Text("−") }
                     OutlinedButton(onClick = { zoomTo(1f) },
-                        modifier = Modifier.semantics { contentDescription = "Reset image zoom and position" }) {
+                        modifier = Modifier.touchTarget().semantics { contentDescription = "Reset image zoom and position" }) {
                         Text("${(zoom * 100).roundToInt()}%")
                     }
                     OutlinedButton(onClick = { zoomTo(zoom * 1.5f) },
                         enabled = zoom < 8f,
-                        modifier = Modifier.semantics { contentDescription = "Zoom in" }) { Text("+") }
+                        modifier = Modifier.touchTarget().semantics { contentDescription = "Zoom in" }) { Text("+") }
                 }
             }
         }
@@ -719,20 +734,62 @@ private fun PreviewPane(
     zoom: Float,
     pan: Offset,
     onTransform: (Offset, Float, Offset, IntSize) -> Unit,
+    onDoubleTap: (Offset, IntSize) -> Unit,
+    lightAt: ((Offset) -> Unit)?,
     onBounds: (IntSize) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var bounds by remember { mutableStateOf(IntSize.Zero) }
-    val gestures = rememberTransformableState { centroid, factor, movement, _ ->
-        onTransform(centroid, factor, movement, bounds)
-    }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val transform by rememberUpdatedState(onTransform)
+    val tapped by rememberUpdatedState(onDoubleTap)
+    val light by rememberUpdatedState(lightAt)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, modifier = Modifier.padding(horizontal = 8.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(
             Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                .checkerboard().onSizeChanged { bounds = it; onBounds(it) }.transformable(gestures),
+                .checkerboard().onSizeChanged { bounds = it; onBounds(it) }
+                .onGloballyPositioned { origin = it.positionInRoot() }
+                // Two fingers always pinch and pan. One finger places the light when the Light stage
+                // asks for it, otherwise pans a zoomed picture. A second finger owns the rest of the gesture.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var multi = false
+                        var moved = false
+                        var last = down.position
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.count { it.pressed }
+                            if (pressed >= 2) {
+                                multi = true
+                                if (event.changes.count { it.pressed && it.previousPressed } >= 2) {
+                                    transform(event.calculateCentroid(useCurrent = false), event.calculateZoom(), event.calculatePan(), size)
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } else if (!multi && pressed == 1) {
+                                val c = event.changes.first { it.pressed }
+                                last = c.position
+                                if (c.position != c.previousPosition) {
+                                    // Finger jitter below the touch slop is still a tap, so double-tap zoom keeps working.
+                                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                                    if (moved) {
+                                        val place = light
+                                        if (place != null) place(origin + c.position)
+                                        else transform(c.position, 1f, c.position - c.previousPosition, size)
+                                        c.consume()
+                                    }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+                .pointerInput(Unit) {
+                    // A single tap puts the light there; onTap waits out the double-tap window, so a double tap only zooms.
+                    detectTapGestures(onDoubleTap = { tapped(it, size) }, onTap = { light?.invoke(origin + it) })
+                },
             contentAlignment = Alignment.Center,
         ) {
             Image(
@@ -780,7 +837,7 @@ private fun ShowChoice(state: StencilState, ui: StudioUi) {
     if (options.size < 2) return
     val current = ui.shownView(state)
     Text("SHOW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (option in options) {
             val label = when (option) {
                 WorkspaceView.PREPARED -> "Result"
@@ -1502,22 +1559,27 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
         )
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                .swipeBetweenStages(
+                    onBack = { if (step > 0) openStep(state, step - 1) },
+                    onNext = { if (state.source != null && step < STUDIO_STEPS.lastIndex) openStep(state, step + 1) },
+                ),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedButton(
                 onClick = { openStep(state, step - 1) },
                 enabled = step > 0,
-                modifier = Modifier.semantics { contentDescription = "Back" },
+                modifier = Modifier.touchTarget().semantics { contentDescription = "Back" },
             ) { Text("←") }
+            Spacer(Modifier.weight(1f))
             // Downloads live after the settings in the scrollable panel. Keep a way to reach
             // them in the fixed navigation footer, especially on a short phone screen.
             if (step in 7..9) {
                 val atDownloads = stepScroll.maxValue > 0 && stepScroll.value >= stepScroll.maxValue
                 OutlinedButton(
                     onClick = { exportScope.launch { stepScroll.scrollTo(if (atDownloads) 0 else stepScroll.maxValue) } },
-                    modifier = Modifier.semantics {
+                    modifier = Modifier.touchTarget().semantics {
                         contentDescription = if (atDownloads) "Show export settings" else "Show download controls"
                     },
                 ) { Text(if (atDownloads) "Settings ↑" else "Downloads ↓") }
@@ -1527,7 +1589,7 @@ private fun Controls(state: StencilState, ui: StudioUi, pick: () -> Unit, modifi
                 Button(
                     onClick = { openStep(state, step + 1) },
                     enabled = state.source != null,
-                    modifier = Modifier.semantics { contentDescription = "Next: $next" },
+                    modifier = Modifier.touchTarget().semantics { contentDescription = "Next: $next" },
                 ) { Text("$next →") }
             }
         }
@@ -1773,7 +1835,7 @@ private fun NumberField(
 @Composable
 internal fun Modifier.fieldBox(title: String): Modifier {
     val scheme = MaterialTheme.colorScheme
-    return fillMaxWidth().padding(top = 4.dp).height(40.dp)
+    return fillMaxWidth().padding(top = 4.dp).touchTarget()
         .clip(RoundedCornerShape(6.dp)).background(scheme.surfaceVariant)
         .border(1.dp, scheme.outline, RoundedCornerShape(6.dp))
         .semantics { contentDescription = title }
@@ -2047,7 +2109,7 @@ private fun SheetStrip(sheets: List<Sheet>, shown: Int?, onShow: (Int?) -> Unit,
             val selected = shown == i
             Box(
                 Modifier
-                    .size(40.dp)
+                    .size(TOUCH_MIN_DP.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color(sheets[i].color))
                     .border(
@@ -2094,7 +2156,7 @@ internal fun Choice(text: String, selected: Boolean, modifier: Modifier = Modifi
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier
-            .height(40.dp)
+            .touchTarget()
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) scheme.primary else scheme.surfaceVariant)
             .clickable(role = Role.RadioButton, onClick = onClick)
@@ -2109,11 +2171,11 @@ internal fun Choice(text: String, selected: Boolean, modifier: Modifier = Modifi
 internal fun Stepper(value: Int, range: IntRange, label: String, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(onClick = { onChange(value - 1) }, enabled = value > range.first,
-            modifier = Modifier.semantics { contentDescription = "Fewer $label" }) { Text("−") }
+            modifier = Modifier.touchTarget().semantics { contentDescription = "Fewer $label" }) { Text("−") }
         Text("$value", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.width(56.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         OutlinedButton(onClick = { onChange(value + 1) }, enabled = value < range.last,
-            modifier = Modifier.semantics { contentDescription = "More $label" }) { Text("+") }
+            modifier = Modifier.touchTarget().semantics { contentDescription = "More $label" }) { Text("+") }
     }
 }
 
@@ -2122,7 +2184,7 @@ internal fun Stepper(value: Int, range: IntRange, label: String, onChange: (Int)
 @Composable
 private fun ImageAdjustmentEditor(settings: ImageAdjustments, onChange: (ImageAdjustments) -> Unit) {
     var group by remember { mutableIntStateOf(0) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((index, name) in listOf("Tone", "Colour", "Detail", "Curve").withIndex()) {
             Choice(name, selected = group == index) { group = index }
         }
@@ -2245,7 +2307,7 @@ private fun ToneCurveEditor(curve: ToneCurve, onChange: (ToneCurve) -> Unit) {
         Text("Black input", style = MaterialTheme.typography.labelSmall)
         Text("White input", style = MaterialTheme.typography.labelSmall)
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (i in names.indices) Choice(names[i], selected == i) { selected = i }
     }
     LabelledSlider("${names[selected]} output", draft.outputs()[selected].toString(),
@@ -2421,7 +2483,7 @@ private fun LabelledSlider(
                 activeTrackColor = scheme.primary,
                 inactiveTrackColor = scheme.outline,
             ),
-            modifier = Modifier.semantics { contentDescription = title },
+            modifier = Modifier.heightIn(min = TOUCH_MIN_DP.dp).semantics { contentDescription = title },
         )
     }
 }

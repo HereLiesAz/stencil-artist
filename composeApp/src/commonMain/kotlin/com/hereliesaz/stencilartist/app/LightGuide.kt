@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hereliesaz.stencilartist.core.GuidePoint
 import com.hereliesaz.stencilartist.core.LightGuideGeometry as G
+import com.hereliesaz.stencilartist.core.LightPointer
 import kotlin.math.min
 
 /** True while the user is adjusting or the relit render lags behind, so the caller can fade the guide out. */
@@ -39,7 +40,7 @@ internal fun LightGuide(
         modifier = modifier.semantics { contentDescription = G.describe(azimuthDeg, elevationDeg) },
     ) {
         val c = Offset(size.width / 2f, size.height / 2f)
-        val r = min(size.width, size.height) * 0.42f
+        val r = min(size.width, size.height) * LightPointer.GUIDE_RADIUS_FRACTION
         fun px(p: GuidePoint) = Offset(c.x + p.x * r, c.y + p.y * r)
         val w = 1.5.dp.toPx()
 
