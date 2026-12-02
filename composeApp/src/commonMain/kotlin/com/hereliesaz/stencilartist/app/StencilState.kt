@@ -1194,16 +1194,16 @@ class StencilState(
                         if (valid.size != restoredColours.size) notes += "Some saved paint assignments no longer match the regenerated cuts."
                     }
                     if (bridgePlan.sourceGuidedIslands > 0) {
-                        notes += "${bridgePlan.sourceGuidedIslands} stencil island(s) were reconstructed with source-matched corrective paint marks; inspect each layer before cutting."
+                        notes += islands(bridgePlan.sourceGuidedIslands) + " rebuilt with matching paint marks. Check each layer before cutting."
                     }
                     if (bridgePlan.unresolved > 0) {
-                        notes += "${bridgePlan.unresolved} stencil island(s) still need bridge or later-layer reconstruction; see the print notes."
+                        notes += islands(bridgePlan.unresolved) + " still need a bridge. Check shows where."
                     }
                     if (bridgePlan.skipped) {
-                        notes += "Automatic island repair and gradient-lift hints are not available above 16 layers; check print notes for cut hazards."
+                        notes += "Above 16 layers, islands are not repaired. Check shows cut risks."
                     }
                     if (wantedStrokes && output.sheets.size > 16) {
-                        notes += "Brushstroke styling is unavailable above 16 layers; the original masks were preserved."
+                        notes += "Brush styling stops above 16 layers. The plain cuts are kept."
                     }
                     paintLayers = layers
                     if (output.sheets.size < asked) {
@@ -1289,3 +1289,6 @@ internal fun describeFailure(error: Throwable): String {
         else -> "Unknown processing error."
     }
 }
+
+/** "1 loose island" or "3 loose islands", for notes about cuts. */
+private fun islands(count: Int): String = if (count == 1) "1 loose island" else "$count loose islands"
