@@ -21,9 +21,10 @@ enum class ColorOrder {
  * @property sheets how many sheets (colours) to cut, 1..[MAX_SHEETS]. An image with fewer distinct
  *   colours than this gets fewer sheets, never duplicates.
  * @property smoothing side of the median filter that simplifies the colour before it is clustered;
- *   odd. Larger merges small features into their surroundings. 1 turns it off.
+ *   odd. Larger merges small features into their surroundings. 1 turns it off. At most
+ *   [Raster.MAX_KERNEL]; a larger value is rejected (the UI offers far less).
  * @property closing side of the square that closes each sheet's edge, in pixels. Larger fills wider
- *   notches and gaps. 1 turns it off.
+ *   notches and gaps. 1 turns it off. At most [Raster.MAX_KERNEL].
  * @property order which sheet is the base and how the rest follow.
  * @property colors the exact colours of the sheets (the user's own paints), or null to find them in
  *   the image. If given there must be exactly [sheets] of them, with distinct RGB. Each pixel then
@@ -39,8 +40,10 @@ data class ColorParams(
 ) {
     init {
         require(sheets in 1..MAX_SHEETS) { "a colour stencil has 1..$MAX_SHEETS sheets, not $sheets" }
-        require(smoothing >= 1 && smoothing % 2 == 1) { "smoothing must be odd and positive, got $smoothing" }
-        require(closing >= 1) { "closing must be positive, got $closing" }
+        require(smoothing >= 1 && smoothing % 2 == 1 && smoothing <= Raster.MAX_KERNEL) {
+            "smoothing must be odd, 1..${Raster.MAX_KERNEL}, got $smoothing"
+        }
+        require(closing in 1..Raster.MAX_KERNEL) { "closing must be 1..${Raster.MAX_KERNEL}, got $closing" }
         require(colors == null || colors.size == sheets) { "expected $sheets colours, got ${colors?.size}" }
         require(colors == null || colors.map { it and 0xFFFFFF }.toSet().size == colors.size) {
             "the given colours must all differ"
