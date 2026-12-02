@@ -26,6 +26,9 @@ kotlin {
         namespace = "com.hereliesaz.stencilartist.app"
         compileSdk = libs.versions.androidCompileSdk.get().toInt()
         minSdk = libs.versions.androidMinSdk.get().toInt()
+        // Without this the library plugin leaves composeResources out of the APK, and the first
+        // imageResource/painterResource call throws "Missing resource" on a device.
+        androidResources { enable = true }
     }
 
     wasmJs {
