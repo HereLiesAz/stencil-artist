@@ -20,11 +20,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -176,7 +177,7 @@ internal fun ConveyAction(
         ConveyWeight.Primary -> scheme.onPrimaryContainer
         else -> scheme.primary
     }
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    val shape = CircleShape
     val declared = weight == ConveyWeight.Hero || weight == ConveyWeight.Primary
     val weighted = if (declared) Modifier.conveyWeight(weight) else Modifier
     val act: @Composable () -> Unit = {
@@ -204,8 +205,8 @@ internal fun ConveyAction(
                             .clip(shape)
                             .background(container)
                             .then(if (weight == ConveyWeight.Secondary) Modifier.border(BorderStroke(1.dp, scheme.outline), shape) else Modifier)
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            .padding(horizontal = Space.xl, vertical = Space.s),
+                        horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                         content = content,
                     )
@@ -229,7 +230,7 @@ internal fun ToggleRow(label: String, checked: Boolean, modifier: Modifier = Mod
             toggleableState = ToggleableState(checked)
             onClick(label = null) { change(!checked); true }
         },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

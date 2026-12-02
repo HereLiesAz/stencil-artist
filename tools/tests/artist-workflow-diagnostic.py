@@ -162,6 +162,26 @@ def validate_dxf(content):
 CUTTER_VALIDATORS = {"DXF": validate_dxf, "HPGL": validate_hpgl, "G-code": validate_gcode}
 
 
+def export_png(page, wait_ms=300000):
+    """Click the enabled export and return its download. Without a modal, the panel can still be
+    rebuilding when the stencil lands (the node is replaced, or the click arrives just before the
+    gate opens), so retry until the live node takes the click."""
+    from playwright.sync_api import Error as PlaywrightError
+    for attempt in range(4):
+        target = control(page, "Export composite PNG")
+        try:
+            target.wait_for(state="visible", timeout=30000)
+            expect(target).to_be_enabled(timeout=wait_ms)
+            with page.expect_download(timeout=20000) as pending:
+                target.click(force=True, timeout=5000)
+            return pending.value
+        except (PlaywrightError, AssertionError) as problem:
+            if attempt == 3:
+                raise
+            print(f"RETRY export: {str(problem).splitlines()[0]}", flush=True)
+            page.wait_for_timeout(500)
+
+
 def smoke(browser, url, width, height, directory, profile=False):
     context = browser.new_context(viewport={"width": width, "height": height},
                                   device_scale_factor=1, accept_downloads=True,
@@ -201,62 +221,21 @@ def smoke(browser, url, width, height, directory, profile=False):
             control(page, "Open image").click(force=True)
         chooser.value.set_files({"name": "smoke.png", "mimeType": "image/png",
                                  "buffer": buffer.getvalue()})
-        # Completion acknowledgement is mandatory; do not skip it by sleeping.
-        # The native browser dialog is a real modal DOM element, not a canvas overlay.
-        modal = page.locator("dialog#stencil-loading-notice[open]")
-        expect(modal.get_by_role("button", name="Continue", exact=True)).to_be_enabled(timeout=300000)
-        page.screenshot(path=directory / f"{label}-acknowledgement.png")
-        # Role locators query DOM semantics, not Chromium's platform accessibility tree.
-        # A native modal leaves underlying Compose nodes in the DOM but makes them inert.
-        assert modal.evaluate("(dialog) => dialog.matches(':modal')"), "Dialog is not modal"
-        next_stage = control(page, "Next: Palette")
-        next_stage.wait_for(state="attached")
-        assert next_stage.evaluate("""element => {
-            element.focus();
-            return document.activeElement !== element;
-        }"""), "Workspace control accepted focus through the modal"
-        for key in ("Tab", "Shift+Tab"):
-            page.keyboard.press(key)
-            assert modal.evaluate("""dialog =>
-                document.activeElement === document.body ||
-                dialog.contains(document.activeElement)
-            """), "Keyboard focus escaped the modal"
-        assert next_stage.evaluate("""element => {
-            const r = element.getBoundingClientRect();
-            const x = Math.max(0, Math.min(innerWidth - 1, r.x + r.width / 2));
-            const y = Math.max(0, Math.min(innerHeight - 1, r.y + r.height / 2));
-            const hit = document.elementFromPoint(x, y);
-            return document.querySelector('dialog:modal').contains(hit);
-        }"""), "Pointer hit testing escaped the modal"
-        # Inspect Chromium's actual accessibility tree, not Playwright's DOM role query.
-        cdp = context.new_cdp_session(page)
-        try:
-            nodes = cdp.send("Accessibility.getFullAXTree")["nodes"]
-            assert not any(not node.get("ignored", False)
-                           and node.get("role", {}).get("value") == "button"
-                           and node.get("name", {}).get("value") == "Next: Palette"
-                           for node in nodes), "Workspace exposed to assistive technology"
-        finally:
-            cdp.detach()
-        page.keyboard.press("Escape")
-        assert modal.evaluate("(dialog) => dialog.matches(':modal')"), "Escape dismissed acknowledgement"
-        modal.get_by_role("button", name="Continue", exact=True).click()
-        modal.wait_for(state="detached")
-        control(page, "Continue").wait_for(state="hidden")
-        # Require actual Subject navigation after the modal has gone away.
+        # Processing shows its progress in place; nothing blocks the studio. No dialog may appear,
+        # and Subject's controls stay usable while the stencil is made.
         control(page, "Next: Palette").wait_for(state="visible")
+        assert page.locator("dialog").count() == 0, "A modal dialog appeared during processing"
         page.screenshot(path=directory / f"{label}-subject.png")
 
-        for stage in ("Palette", "Light", "Adjust", "Edges", "Inspect", "Images"):
+        for stage in ("Palette", "Light", "Adjust", "Edges", "Check cuts", "Export"):
             target = control(page, f"Next: {stage}")
             expect(target).to_be_enabled(timeout=120000)
             target.click(force=True)
             page.screenshot(path=directory / f"{label}-{stage.lower()}.png")
             print(f"ENTERED {stage}", flush=True)
-        with page.expect_download(timeout=30000) as download:
-            control(page, "Download composite PNG").click(force=True)
+        # The export waits behind the stencil; its accessible state says when it is ready.
         output = directory / f"{label}-composite.png"
-        download.value.save_as(output)
+        export_png(page).save_as(output)
         with Image.open(output) as decoded:
             assert decoded.size == (256, 256), f"Wrong export dimensions: {decoded.size}"
             rgba = decoded.convert("RGBA")
@@ -268,8 +247,8 @@ def smoke(browser, url, width, height, directory, profile=False):
         page.screenshot(path=directory / f"{label}-images.png")
 
         def reveal(label):
-            """Use the fixed footer to reach settings or downloads through real clicks."""
-            setting = label in ("Whole", "SVG", "DXF", "HPGL", "G-code")
+            """Use the fixed footer to reach settings or export buttons through real clicks."""
+            setting = label in ("One piece", "SVG", "DXF", "HPGL", "G-code")
             # Compose Wasm exposes Choice as a button in the actual Chromium AX tree.
             target = control(page, label)
             # The footer changes semantics when the scroll reaches the bottom.
@@ -278,7 +257,7 @@ def smoke(browser, url, width, height, directory, profile=False):
             if bounds is not None and 55 < bounds["y"] + bounds["height"] / 2 < height - 55:
                 expect(target).to_be_enabled(timeout=90000)
                 return target
-            shortcut = control(page, "Show export settings" if setting else "Show download controls")
+            shortcut = control(page, "To settings" if setting else "To export")
             if shortcut.count() and shortcut.is_visible():
                 from playwright.sync_api import Error
                 try:
@@ -319,14 +298,14 @@ def smoke(browser, url, width, height, directory, profile=False):
             assert path.stat().st_size > 0
             print(f"EXPORTED {name} {path.stat().st_size} bytes", flush=True)
             return path
-        pack = save("Download all sheets + composite ZIP", "pngs.zip")
+        pack = save("Export all as ZIP", "pngs.zip")
         with zipfile.ZipFile(pack) as archive:
             names = [n for n in archive.namelist() if n.endswith(".png")]
             assert len(names) > 2, names
             for n in names:
                 with Image.open(io.BytesIO(archive.read(n))) as png:
                     assert png.size == (256, 256)
-        layered = save("Export layered StencilPack for Graffux / GraffitiXR", "layers.stencilpack")
+        layered = save("Export StencilPack", "layers.stencilpack")
         with zipfile.ZipFile(layered) as archive:
             assert archive.testzip() is None
             manifest = json.loads(archive.read("manifest.json"))
@@ -349,7 +328,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         expect(advance).to_be_enabled(timeout=60000)
         advance.click(force=True)
         page.screenshot(path=directory / f"{width}x{height}-print.png")
-        pdf = save("Download all sheets print PDF", "print.pdf")
+        pdf = save("Export print PDF", "print.pdf")
         from pypdf import PdfReader
         reader = PdfReader(pdf, strict=True)
         assert len(reader.pages) > 1
@@ -365,10 +344,10 @@ def smoke(browser, url, width, height, directory, profile=False):
         expect(advance).to_be_enabled(timeout=60000)
         advance.click(force=True)
         page.screenshot(path=directory / f"{width}x{height}-cutter.png")
-        reveal("Whole").click(force=True)
+        reveal("One piece").click(force=True)
         for format, extension in (("SVG", "svg"), ("DXF", "dxf"), ("HPGL", "plt"), ("G-code", "gcode")):
             reveal(format).click(force=True)
-            out = save(f"Download all sheets {format}", f"stencil.{extension}")
+            out = save(f"Export all sheets {format}", f"stencil.{extension}")
             if format == "SVG":
                 root = ET.parse(out).getroot()
                 assert root.tag.endswith("svg")
@@ -382,7 +361,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:
             assert any("status=ok " in record and "total_ms=" in record for record in records)
-        print("PASS: photograph through subject, palette, light, adjust, edges, inspect, image, print and cutter exports", flush=True)
+        print("PASS: photograph through subject, palette, light, adjust, edges, check cuts, export, print and cutter exports", flush=True)
     finally:
         try:
             page.screenshot(path=directory / f"{label}-last.png")

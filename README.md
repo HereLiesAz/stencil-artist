@@ -78,7 +78,7 @@ with `-PpaintsLicenceCleared=false`.
   references, not licensed source artwork or automatically imported colour measurements.
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
 - The guided studio begins with Image, then Subject (automatic isolation and manual remove/restore brush), then Palette (layer count, colour or tonal mapping, optional specific RGB/cans), Light and Adjust, followed by Edges, Inspect, Images, Print and Cutter. Choosing paints upfront constrains separation; deciding later lets the artist assign paint to the existing sheets in Inspect without changing cuts.
-- Loading shows one different tip per process start or restart with determinate progress. The workspace is modal until the current process succeeds or fails; Continue or any tap then dismisses the same tip.
+- Processing never blocks the studio: progress shows in place, over the picture and as a percentage in the status line, and exports stay disabled (with the reason shown) until the stencil is ready.
 - A persistent source/result comparison (or single-image view) supports pinch-zoom and panning; both panes read one shared view transform (`ViewTransform` state in `App.kt`), so they move together by construction (the on-screen feel has not been measured), plus explicit zoom and reset buttons. The result may show the processed image, finished stencil, or any sheet alone. Visual and touch behavior still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
   transparent PNG; or every sheet plus the composite in one ZIP. Also exports a versioned

@@ -71,13 +71,22 @@ class Device:
                 return
             if scroll:
                 # Only swipe inside the lower settings panel, never across the preview.
-                # The Downloads shortcut may have left the panel at the bottom.
+                # The "To export" shortcut may have left the panel at the bottom.
                 start, end = (.84, .61) if (attempts // 6) % 2 == 0 else (.61, .84)
                 adb("shell", "input", "swipe", str(self.width // 2), str(int(self.height * start)),
                     str(self.width // 2), str(int(self.height * end)), "350")
                 attempts += 1
             time.sleep(.5)
         raise AssertionError(f"Could not reach {labels}")
+
+    def wait(self, *labels, seconds=300):
+        """Wait until an enabled node with one of [labels] exists, without tapping it."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self.match(self.tree(), labels):
+                return
+            time.sleep(1)
+        raise AssertionError(f"{labels} never became available")
 
     def optional(self, *labels):
         point = self.match(self.tree(), labels)
@@ -158,23 +167,24 @@ def main():
     device = Device(out)
     try:
         device.choose_photo()
-        device.tap("Continue", seconds=300)
         device.shot("02-subject")
-        for stage in ("Palette", "Light", "Adjust", "Edges", "Inspect", "Images"):
-            device.tap("Next: " + stage, stage + " →")
+        for stage in ("Palette", "Light", "Adjust", "Edges", "Check cuts", "Export"):
+            device.tap("Next: " + stage)
             device.shot(stage.lower())
-        composite = device.save("Download composite PNG", filenames[0])
+        # Progress shows in place; the export becomes enabled when the stencil is made.
+        device.wait("Export composite PNG")
+        composite = device.save("Export composite PNG", filenames[0])
         with Image.open(composite) as image:
             rgba = image.convert("RGBA")
             assert rgba.size == (256, 256)
             assert rgba.getchannel("A").getextrema() == (0, 255), "Subject isolation failed"
             assert len({p[:3] for p in rgba.getdata() if p[3] == 255}) > 1
-        device.optional("Show download controls", "Downloads ↓")
-        archive = device.save("Download all sheets + composite ZIP", filenames[1])
+        device.optional("To export")
+        archive = device.save("Export all as ZIP", filenames[1])
         with zipfile.ZipFile(archive) as pack:
             assert pack.testzip() is None
             assert len([n for n in pack.namelist() if n.endswith(".png")]) > 2
-        layered = device.save("Export layered StencilPack for Graffux / GraffitiXR", filenames[2])
+        layered = device.save("Export StencilPack", filenames[2])
         with zipfile.ZipFile(layered) as pack:
             manifest = json.loads(pack.read("manifest.json"))
             assert manifest["format"] == "com.hereliesaz.stencilpack"
@@ -185,16 +195,16 @@ def main():
                     result = Image.alpha_composite(result, image.convert("RGBA"))
             with Image.open(composite) as image:
                 assert result.tobytes() == image.convert("RGBA").tobytes()
-        device.tap("Next: Print", "Print →")
-        device.optional("Show download controls", "Downloads ↓")
-        pdf = device.save("Download all sheets print PDF", filenames[3])
+        device.tap("Next: Print")
+        device.optional("To export")
+        pdf = device.save("Export print PDF", filenames[3])
         assert len(PdfReader(pdf, strict=True).pages) > 1
-        device.tap("Next: Cutter", "Cutter →")
+        device.tap("Next: Cutter")
         for format, filename in zip(("SVG", "DXF", "HPGL", "G-code"), filenames[4:]):
-            device.optional("Show export settings", "Settings ↑")
+            device.optional("To settings")
             device.tap(format, scroll=True)
-            device.optional("Show download controls", "Downloads ↓")
-            exported = device.save("Download all sheets " + format, filename)
+            device.optional("To export")
+            exported = device.save("Export all sheets " + format, filename)
             if format == "SVG":
                 assert ET.parse(exported).getroot().tag.endswith("svg")
             else:

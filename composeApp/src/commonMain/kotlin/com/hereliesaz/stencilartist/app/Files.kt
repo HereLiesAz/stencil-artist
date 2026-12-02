@@ -109,7 +109,7 @@ object RasterExports {
         fun add(file: ExportFile) {
             payload += file.bytes.size.toLong()
             require(payload <= MAX_ZIP_PAYLOAD_BYTES) {
-                "PNG bundle exceeds the 32 MiB in-memory limit. Download sheets individually."
+                "PNG bundle exceeds the 32 MiB in-memory limit. Export the sheets one at a time."
             }
             files += file
         }

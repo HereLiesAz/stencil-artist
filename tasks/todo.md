@@ -464,16 +464,16 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] D6 In-app neural-engine copy says the model must be imported
 
 ### E. UI slop
-- [ ] E1 Delete stage-intro paragraphs; phone controls reachable
-- [ ] E2 Single "Open image"; tagline
-- [ ] E3 DecisionCard → chips, no restating text
-- [ ] E4 Labels: sentence case, drop redundant Section wrappers
-- [ ] E5 Helper text pruned/rewritten; dev notes removed; two-finger hint once
-- [ ] E6 Terminology: colour, sheet/layer, Export, Check cuts, preview pair names
-- [ ] E7 Loading tip: remove modal
-- [ ] E8 Saved status, contentDescription fixes, visible-name match
-- [ ] E9 Disabled states explained; shapes/spacing from theme scale
-- [ ] E10 Print/Cutter copy; "Minimum bridge width"
+- [x] E1 Delete stage-intro paragraphs; phone controls reachable
+- [x] E2 Single "Open image"; tagline
+- [x] E3 DecisionCard → chips, no restating text
+- [x] E4 Labels: sentence case, drop redundant Section wrappers
+- [x] E5 Helper text pruned/rewritten; dev notes removed; two-finger hint once
+- [x] E6 Terminology: colour, sheet/layer, Export, Check cuts, preview pair names
+- [x] E7 Loading tip: remove modal
+- [x] E8 Saved status, contentDescription fixes, visible-name match
+- [x] E9 Disabled states explained; shapes/spacing from theme scale
+- [x] E10 Print/Cutter copy; "Minimum bridge width"
 
 ### F. Design overhaul
 - [ ] F1 Canvas-first studio, 5 tools, tray

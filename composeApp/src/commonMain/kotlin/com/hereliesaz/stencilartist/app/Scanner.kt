@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,10 +20,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -151,8 +150,8 @@ fun ScannerPanel(onGtin: (String) -> Unit, onClose: () -> Unit, modifier: Modifi
         gtinSink(gtin)
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("SCAN", style = MaterialTheme.typography.labelSmall, color = subdued)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+        Label("Scan")
         if (!open) {
             OutlinedButton(
                 onClick = { open = true; scanning = true; error = null },
@@ -160,8 +159,8 @@ fun ScannerPanel(onGtin: (String) -> Unit, onClose: () -> Unit, modifier: Modifi
             ) { Text("Scan a can") }
         } else {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                    .background(scheme.surface).border(1.dp, scheme.outline, RoundedCornerShape(12.dp)),
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
+                    .background(scheme.surface).border(1.dp, scheme.outline, MaterialTheme.shapes.large),
                 contentAlignment = Alignment.Center,
             ) {
                 if (scanning) {
@@ -185,7 +184,7 @@ fun ScannerPanel(onGtin: (String) -> Unit, onClose: () -> Unit, modifier: Modifi
                 style = MaterialTheme.typography.bodySmall,
                 color = if (error != null) scheme.onSurface else subdued,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { if (scanning) scanning = false else { error = null; scanning = true } },
                     modifier = Modifier.weight(1f).touchTarget(),
@@ -219,8 +218,8 @@ private fun ManualBarcodeField(onNumber: (String) -> Unit) {
     }
 
     Column {
-        Text("OR TYPE THE BARCODE", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Label("Barcode number")
+        Row(Modifier.padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             BasicTextField(
                 value = text,
                 onValueChange = { text = it; problem = null },
@@ -230,11 +229,11 @@ private fun ManualBarcodeField(onNumber: (String) -> Unit) {
                 textStyle = TextStyle(color = scheme.onSurface, fontSize = 14.sp),
                 cursorBrush = SolidColor(scheme.primary),
                 modifier = Modifier.weight(1f).height(48.dp)
-                    .clip(RoundedCornerShape(6.dp)).background(scheme.surfaceVariant)
-                    .border(1.dp, scheme.outline, RoundedCornerShape(6.dp))
+                    .clip(MaterialTheme.shapes.small).background(scheme.surfaceVariant)
+                    .border(1.dp, scheme.outline, MaterialTheme.shapes.small)
                     .semantics { contentDescription = "Barcode number" },
                 decorationBox = { inner ->
-                    Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.padding(horizontal = Space.m), contentAlignment = Alignment.CenterStart) {
                         if (text.isEmpty()) Text("Digits under the bars", color = scheme.onSurfaceVariant, fontSize = 14.sp)
                         inner()
                     }
@@ -242,6 +241,6 @@ private fun ManualBarcodeField(onNumber: (String) -> Unit) {
             )
             OutlinedButton(onClick = ::submit, modifier = Modifier.width(72.dp).touchTarget()) { Text("Add") }
         }
-        problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
+        problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.xs)) }
     }
 }

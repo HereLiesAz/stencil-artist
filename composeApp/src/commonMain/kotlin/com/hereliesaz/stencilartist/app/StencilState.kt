@@ -377,7 +377,7 @@ class StencilState(
      */
     fun addCanByBarcode(gtin: String) {
         unknownBarcode = null
-        barcodeNote = "Looking up $gtin..."
+        barcodeNote = "Looking up $gtin…"
         ensureCatalogue()
         scope.launch {
             catalogueJob?.join()
@@ -537,24 +537,19 @@ class StencilState(
     var preview: ImageBitmap? by mutableStateOf(null)
         private set
 
-    /** One tip per processing generation, including its acknowledgement phase. */
+    /** Processing state. Every generation runs without a modal: progress is shown in place, over the picture. */
     var loadingNotice: LoadingNotice by mutableStateOf(LoadingNotice())
         private set
 
-    /** Actual processing state, not whether its completed notice is still visible. */
+    /** Actual processing state. */
     val busy: Boolean get() = loadingNotice.processing
 
     /**
-     * Re-processing after a setting change: the previous picture stays on screen, no tip or blur is
-     * shown and interaction is not blocked. [busy] is still true, so exports stay disabled and the
-     * pending (or stale) stencil is never exportable. Show a thin bar driven by [processingProgress].
+     * Processing is running. The picture stays on screen and interaction is not blocked; [busy] is
+     * still true, so exports stay disabled and the pending (or stale) stencil is never exportable.
+     * The workspace shows [processingProgress] in place.
      */
     val updating: Boolean get() = loadingNotice.updating
-
-    /** Consume an acknowledgement only after the current job has ended. */
-    fun dismissLoadingNotice() {
-        loadingNotice = loadingNotice.dismiss()
-    }
 
     /**
      * Fraction of completed processing stages (depth, masking, relighting, separation,
@@ -889,7 +884,8 @@ class StencilState(
             separation = null
             paintLayers = emptyList()
         }
-        loadingNotice = loadingNotice.begin(LOADING_TIPS.size, blocking)
+        // Never blocking: the first load of an image shows its progress in place, like any update.
+        loadingNotice = loadingNotice.begin(1, blocking = false)
         processingProgress = 0f
         run = scope.launch {
             // Diagnostics are local and opt-in. No image content, paths or network telemetry.
@@ -1137,7 +1133,7 @@ class StencilState(
                     message = "Couldn't make a stencil: " + describeFailure(error)
                 }
             } finally {
-                // Both success and failure unlock acknowledgement; an obsolete job cannot.
+                // Both success and failure end the work; an obsolete job cannot.
                 if (generation == request) {
                     loadingNotice = loadingNotice.finish()
                     if (started != null && !cancelledRun) {

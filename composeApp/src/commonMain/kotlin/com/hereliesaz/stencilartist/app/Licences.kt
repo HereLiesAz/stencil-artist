@@ -39,14 +39,14 @@ private val THIRD_PARTY = listOf(
 @Composable
 internal fun BoxScope.LicencesEntry() {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).touchTarget()) {
+    OutlinedButton(onClick = { open = true }, modifier = Modifier.align(Alignment.TopEnd).padding(Space.s).touchTarget()) {
         Text("Licences")
     }
     if (open) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clickable { open = false }) {
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.verticalScroll(rememberScrollState()).padding(Space.l),
+                verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 Text("Licences", style = MaterialTheme.typography.titleLarge)
                 Text("Stencil Artist is source available, all rights reserved: the source may be read and " +
