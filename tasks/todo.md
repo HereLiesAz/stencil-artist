@@ -417,5 +417,5 @@ Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`,
 - [x] D2 Convey checkboxes/version and CI status reconciled with the code and the CI runs
 - [x] D3 Unmeasured README size/sync claims measured and dated, or removed
 - [x] D4 Cutter-format structural assertions in `tools/tests/artist-workflow-diagnostic.py`
-- [ ] D5 `composeApp` tests (bundle limit, ZIP assembly, pure state logic)
+- [x] D5 `composeApp` tests (bundle limit, ZIP assembly, pure state logic): `./gradlew :composeApp:testAndroidHostTest` (17 tests; commonTest also compiles for Wasm). Not covered: `RasterExports` PNG/StencilPack/ZIP limits (need the platform PNG encoder), and CI does not run this task yet
 - [x] D6 In-app neural engine copy says the model must be imported

@@ -29,6 +29,8 @@ kotlin {
         // Without this the library plugin leaves composeResources out of the APK, and the first
         // imageResource/painterResource call throws "Missing resource" on a device.
         androidResources { enable = true }
+        // JVM host tests for the pure logic in commonTest (export limits, ZIP, state); no emulator.
+        withHostTest { }
     }
 
     wasmJs {
@@ -54,6 +56,10 @@ kotlin {
             implementation(libs.compose.material3)
             implementation(libs.kotlinx.coroutines.core)
             implementation("com.github.HereLiesAz.convey:convey:c91ef3e")
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.core)
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)

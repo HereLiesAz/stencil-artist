@@ -1,0 +1,124 @@
+package com.hereliesaz.stencilartist.app
+
+import com.hereliesaz.stencilartist.core.ColorParams
+import com.hereliesaz.stencilartist.core.TonalParams
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * [StencilState] logic that needs no image, no model and no UI: with no source opened, parameter
+ * changes only update settings (the pipeline returns before doing any work).
+ */
+class StencilStateTest {
+    private val job = Job()
+
+    private object NoModels : ModelLoader {
+        override suspend fun load(fileName: String): Inference = error("no models in unit tests")
+    }
+
+    private object NoCatalogue : CatalogueLoader {
+        override suspend fun readBytes(fileName: String): ByteArray = error("no catalogue in unit tests")
+    }
+
+    private fun state() = StencilState(
+        CoroutineScope(job),
+        SubjectIsolator(NoModels),
+        DepthEstimator(NoModels),
+        NoCatalogue,
+    )
+
+    @AfterTest
+    fun stop() = job.cancel()
+
+    @Test
+    fun maxSheetsFollowsTheActiveMode() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        assertEquals(TonalParams.MAX_SHEETS, s.maxSheets)
+        assertEquals(256, s.maxSheets)
+        s.selectMode(SeparationMode.COLOUR)
+        assertEquals(ColorParams.MAX_SHEETS, s.maxSheets)
+        assertEquals(1024, s.maxSheets)
+    }
+
+    @Test
+    fun eachModeKeepsItsOwnSheetCount() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(7)
+        s.selectMode(SeparationMode.COLOUR)
+        s.setSheetCount(3)
+        assertEquals(3, s.sheetCount)
+        s.selectMode(SeparationMode.TONE)
+        assertEquals(7, s.sheetCount)
+    }
+
+    @Test
+    fun lockingThePaletteKeepsCountAndUnlockingReturnsToAutomatic() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(3)
+        assertNull(s.customPalette)
+        val suggested = s.editablePalette
+        assertEquals(3, suggested.size)
+        s.useCustomPalette(true)
+        assertEquals(suggested, s.customPalette)
+        s.useCustomPalette(false)
+        assertNull(s.customPalette)
+        assertEquals(3, s.sheetCount)
+    }
+
+    @Test
+    fun changingCountResizesALockedPaletteKeepingExistingSlots() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(2)
+        s.setSheetColor(0, 0xFF112233.toInt())
+        val locked = assertNotNull(s.customPalette)
+        s.setSheetCount(4)
+        val grown = assertNotNull(s.customPalette)
+        assertEquals(4, grown.size)
+        assertEquals(locked.take(2), grown.take(2))
+    }
+
+    @Test
+    fun duplicateSheetColourIsRefusedWithAMessage() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(2)
+        s.setSheetColor(0, 0xFF336699.toInt())
+        s.setSheetColor(1, 0xFF336699.toInt())
+        assertEquals("Another sheet already has that colour.", s.message)
+        assertTrue(assertNotNull(s.customPalette).map { it and 0xFFFFFF }.let { it[0] != it[1] })
+    }
+
+    @Test
+    fun sheetColourOutsideTheCountIsIgnored() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(2)
+        s.setSheetColor(5, 0xFF000001.toInt())
+        assertNull(s.customPalette)
+        assertEquals(2, s.sheetCount)
+    }
+
+    @Test
+    fun failReportsTheTextUntilReplaced() {
+        val s = state()
+        s.fail("nope")
+        assertEquals("nope", s.message)
+    }
+
+    @Test
+    fun lightGuideShowsOnlyWhileAdjustingOrUpdating() {
+        assertTrue(lightGuideVisible(adjusting = true, updating = false))
+        assertTrue(lightGuideVisible(adjusting = false, updating = true))
+        assertEquals(false, lightGuideVisible(adjusting = false, updating = false))
+    }
+}
