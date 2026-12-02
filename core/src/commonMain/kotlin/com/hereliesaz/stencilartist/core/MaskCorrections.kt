@@ -28,12 +28,15 @@ object MaskCorrections {
         val w = source.width; val h = source.height
         val pixels = automatic.pixels.copyOf()
         val excluded = BooleanArray(pixels.size)
+        // Region scratch, allocated once for every region stroke and cleaned after each by un-marking
+        // only the pixels it visited, so replaying many taps costs their area, not their count x image.
+        val scratch = RegionScratch(pixels.size)
         for (stroke in strokes) {
             val edit: (Int) -> Unit = { i ->
                 excluded[i] = !stroke.restore
                 pixels[i] = if (stroke.restore) source.pixels[i] else source.pixels[i] and 0xFFFFFF
             }
-            if (stroke.region) visitRegionPixels(source, stroke.points.single(), edit)
+            if (stroke.region) visitRegionPixels(source, stroke.points.single(), scratch, edit)
             else visitBrushPixels(w, h, stroke.points, stroke.radius) { i, _ -> edit(i) }
         }
         return MaskCorrection(RgbaImage(w, h, pixels), excluded)
@@ -84,7 +87,12 @@ internal fun visitBrushPixels(width: Int, height: Int, points: List<MaskPoint>, 
  * Seed similarity prevents drift across gradual colour changes, while adjacent-pixel similarity
  * stops at hard edges. Source alpha also participates; no automatic mask or prior edit changes
  * the selected region on replay. The queue visits at most one entry per accepted pixel. */
-private fun visitRegionPixels(source: RgbaImage, seed: MaskPoint, visit: (Int) -> Unit) {
+private class RegionScratch(size: Int) {
+    val queued = BooleanArray(size)
+    val queue = IntArray(size)
+}
+
+private fun visitRegionPixels(source: RgbaImage, seed: MaskPoint, scratch: RegionScratch, visit: (Int) -> Unit) {
     val w = source.width; val h = source.height
     if (seed.x < 0 || seed.y < 0 || seed.x >= w || seed.y >= h) return
     val start = seed.y.toInt() * w + seed.x.toInt()
@@ -98,8 +106,8 @@ private fun visitRegionPixels(source: RgbaImage, seed: MaskPoint, visit: (Int) -
         kotlin.math.abs((a and 255) - (b and 255)),
     )
     val seedColor = pixels[start]
-    val queued = BooleanArray(pixels.size)
-    val queue = IntArray(pixels.size)
+    val queued = scratch.queued
+    val queue = scratch.queue
     var head = 0; var tail = 1
     queue[0] = start; queued[start] = true
     fun enqueue(from: Int, next: Int) {
@@ -115,4 +123,5 @@ private fun visitRegionPixels(source: RgbaImage, seed: MaskPoint, visit: (Int) -
         if (i >= w) enqueue(i, i - w)
         if (i < pixels.size - w) enqueue(i, i + w)
     }
+    for (k in 0 until tail) queued[queue[k]] = false
 }

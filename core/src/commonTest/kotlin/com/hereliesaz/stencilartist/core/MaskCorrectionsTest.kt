@@ -143,4 +143,28 @@ class MaskCorrectionsTest {
         assertContentEquals(first.index, late.index)
         for (i in first.sheets.indices) assertContentEquals(first.mask(i), late.mask(i))
     }
+
+    @Test
+    fun manyRegionStrokesOnSharedScratchMatchOneStrokePerCall() {
+        // Two separate colour blocks; each tap alternately excludes and restores its block. Replaying
+        // them all in one apply must equal applying them one at a time, so the shared buffers leave
+        // no stale marks between strokes.
+        val a = 0xFF112233.toInt(); val b = 0xFFCCBBAA.toInt()
+        val w = 8; val h = 4
+        val source = RgbaImage(w, h, IntArray(w * h) { if (it % w < 4) a else b })
+        val taps = (0 until 40).map { i ->
+            MaskStroke(listOf(MaskPoint(if (i % 2 == 0) .5f else 7.5f, .5f)), 1f, restore = i % 3 == 0, region = true)
+        }
+        var expectedExcluded = BooleanArray(w * h)
+        var expectedPixels = source.pixels.copyOf()
+        for (tap in taps) {
+            val one = MaskCorrections.apply(source, RgbaImage(w, h, expectedPixels), listOf(tap))
+            val block = if (tap.points.single().x < 4f) 0 until 4 else 4 until 8
+            for (y in 0 until h) for (x in block) expectedExcluded[y * w + x] = !tap.restore
+            expectedPixels = one.image.pixels
+        }
+        val all = MaskCorrections.apply(source, source, taps)
+        assertContentEquals(expectedExcluded, all.excluded)
+        assertContentEquals(expectedPixels, all.image.pixels)
+    }
 }
