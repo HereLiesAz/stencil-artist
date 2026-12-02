@@ -7,6 +7,7 @@ and real export downloads. Physical-device and physical-material checks remain s
 import argparse
 import io
 import json
+import re
 from pathlib import Path
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +24,142 @@ def control(page, name):
     # Do not choose a text fallback based on an instantaneous count: modal removal
     # and stage navigation rebuild the accessibility tree asynchronously.
     return page.get_by_role("button", name=name, exact=True).first
+
+
+def _number(text, what):
+    try:
+        value = float(text)
+    except ValueError:
+        raise AssertionError(f"{what}: {text!r} is not numeric") from None
+    assert value == value and abs(value) != float("inf"), f"{what}: {text!r} is not finite"
+    return value
+
+
+def validate_gcode(content):
+    """Structure of the G-code export: ends with M2, units set, tool on/off balanced, every ring a closed path of
+    G1 moves after a G0 positioning move, numeric coordinates, and a positive feed word on cut moves."""
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    assert lines and lines[-1] == "M2", f"G-code must end with M2, ends with {lines[-1:]!r}"
+    assert lines.count("M2") == 1, "G-code has M2 before its end"
+    assert any(line.startswith("G21") for line in lines), "units (G21) not set"
+    on = sum(1 for line in lines if line.split(" ")[0] in ("M3", "M4"))
+    off = sum(1 for line in lines if line.split(" ")[0] == "M5")
+    assert on >= 1 and on == off, f"unbalanced tool on/off: {on} on, {off} off"
+    word = re.compile(r"([A-Z])(-?\d+(?:\.\d+)?)$")
+    start = last = None  # the open ring's first point, and the last XY drawn
+    cut_moves = feeds = 0
+    positioned = False
+
+    def close_ring():
+        nonlocal start, last
+        if last is not None:
+            assert last == start, f"ring starting {start} is not closed (ends {last})"
+        start = last = None
+
+    for line in lines:
+        code = line.split(";")[0].split()
+        if not code:
+            continue
+        if code[0] in ("G0", "G1"):
+            words = {}
+            for token in code[1:]:
+                match = word.match(token)
+                assert match, f"malformed word {token!r} in {line!r}"
+                words[match.group(1)] = _number(match.group(2), line)
+            if "F" in words:
+                assert words["F"] > 0, f"non-positive feed in {line!r}"
+            xy = (words["X"], words["Y"]) if "X" in words and "Y" in words else None
+            if code[0] == "G0":
+                close_ring()
+                if xy:
+                    start, positioned = xy, True
+            else:
+                assert positioned, f"G1 before any G0 positioning move: {line!r}"
+                cut_moves += 1
+                feeds += "F" in words
+                if xy:
+                    last = xy
+        elif code[0] in ("M5", "M2"):
+            close_ring()
+    assert cut_moves >= 3, f"only {cut_moves} cut moves"
+    assert feeds >= 1, "no G1 move carries a feed (F) word"
+
+
+def validate_hpgl(content):
+    """Structure of the HPGL export: IN; first, SP pen selection before drawing, PU positioning then PD runs of
+    integer coordinate pairs, and PU;SP0; at the end."""
+    commands = [c.strip() for c in content.replace("\n", "").split(";") if c.strip()]
+    assert commands[0] == "IN", f"HPGL must begin IN; got {commands[0]!r}"
+    assert commands[-2:] == ["PU0,0", "SP0"], f"HPGL must end PU...;SP0; got {commands[-2:]!r}"
+    pen_selected = False
+    state = None  # None until a PU, then "up" or "down"
+    runs = 0
+    for command in commands[1:]:
+        name, args = command[:2], command[2:]
+        assert name in ("SP", "PU", "PD"), f"unexpected HPGL instruction {command!r}"
+        if name == "SP":
+            assert args.isdigit(), f"SP needs a pen number: {command!r}"
+            pen_selected = True
+            continue
+        numbers = args.split(",") if args else []
+        assert len(numbers) % 2 == 0, f"odd coordinate count in {command[:40]!r}"
+        for n in numbers:
+            assert re.fullmatch(r"-?\d+", n), f"non-integer HPGL coordinate {n!r} in {command[:40]!r}"
+        if name == "PU":
+            state = "up"
+        else:
+            assert numbers, "PD with no coordinates"
+            assert state is not None, f"PD without a preceding PU: {command[:40]!r}"
+            assert pen_selected, "drawing before SP"
+            state = "down"
+            runs += 1
+    assert pen_selected, "no SP pen selection"
+    assert runs >= 1, "no PD drawing runs"
+
+
+def validate_dxf(content):
+    """Structure of the DXF export: clean group-code/value pairs, balanced sections, an ENTITIES section holding at
+    least one closed POLYLINE with >= 3 VERTEX records and a SEQEND, and EOF as the last pair."""
+    raw = content.split("\n")
+    if raw and raw[-1] == "":
+        raw.pop()
+    assert len(raw) % 2 == 0, "DXF has an odd number of lines"
+    pairs = []
+    for i in range(0, len(raw), 2):
+        code = raw[i].strip()
+        assert re.fullmatch(r"-?\d+", code), f"bad DXF group code {raw[i]!r} at line {i + 1}"
+        pairs.append((int(code), raw[i + 1].strip()))
+        if 10 <= int(code) <= 59:
+            _number(raw[i + 1], f"DXF value at line {i + 2}")
+    assert pairs[-1] == (0, "EOF"), f"DXF must end with EOF, ends with {pairs[-1]}"
+    assert pairs.count((0, "EOF")) == 1, "DXF has EOF before its end"
+    bounds = [v for c, v in pairs if c == 0 and v in ("SECTION", "ENDSEC")]
+    assert bounds and all(v == ("SECTION", "ENDSEC")[n % 2] for n, v in enumerate(bounds)) and len(bounds) % 2 == 0, \
+        "unbalanced DXF SECTION/ENDSEC"
+    starts = [i for i in range(len(pairs) - 1) if pairs[i] == (0, "SECTION") and pairs[i + 1] == (2, "ENTITIES")]
+    assert starts, "no ENTITIES section"
+    end = next(i for i in range(starts[0], len(pairs)) if pairs[i] == (0, "ENDSEC"))
+    closed = 0
+    current = None
+    for code, value in pairs[starts[0] + 2:end]:
+        if (code, value) == (0, "POLYLINE"):
+            assert current is None, "POLYLINE inside a POLYLINE without SEQEND"
+            current = {"closed": False, "vertices": 0}
+        elif (code, value) == (0, "VERTEX"):
+            assert current is not None, "VERTEX outside a POLYLINE"
+            current["vertices"] += 1
+        elif (code, value) == (0, "SEQEND"):
+            assert current is not None, "SEQEND without POLYLINE"
+            if current["closed"] and current["vertices"] >= 3:
+                closed += 1
+            current = None
+        elif code == 70 and current is not None and current["vertices"] == 0:
+            current["closed"] = bool(int(value) & 1)
+    assert current is None, "POLYLINE without SEQEND"
+    assert closed >= 1, "no closed POLYLINE with >= 3 VERTEX and SEQEND in ENTITIES"
+
+
+CUTTER_VALIDATORS = {"DXF": validate_dxf, "HPGL": validate_hpgl, "G-code": validate_gcode}
 
 
 def smoke(browser, url, width, height, directory, profile=False):
@@ -238,8 +375,10 @@ def smoke(browser, url, width, height, directory, profile=False):
                 assert any(node.tag.endswith("path") for node in root.iter())
             else:
                 content = out.read_text(encoding="utf-8")
-                markers = {"DXF": ("SECTION", "EOF"), "HPGL": ("IN;", "PU"), "G-code": ("G0", "G1")}
-                assert all(marker in content for marker in markers[format]), f"Invalid {format} output"
+                try:
+                    CUTTER_VALIDATORS[format](content)
+                except AssertionError as problem:
+                    raise AssertionError(f"Invalid {format} output: {problem}") from None
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:
             assert any("status=ok " in record and "total_ms=" in record for record in records)

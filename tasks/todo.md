@@ -416,6 +416,6 @@ Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`,
 - [x] D1 README accuracy: bridges, neural stroke engines and user-supplied models, diagnostics export wording, `TonalSeparator.MAX_SHEETS`
 - [x] D2 Convey checkboxes/version and CI status reconciled with the code and the CI runs
 - [x] D3 Unmeasured README size/sync claims measured and dated, or removed
-- [ ] D4 Cutter-format structural assertions in `tools/tests/artist-workflow-diagnostic.py`
+- [x] D4 Cutter-format structural assertions in `tools/tests/artist-workflow-diagnostic.py`
 - [ ] D5 `composeApp` tests (bundle limit, ZIP assembly, pure state logic)
 - [x] D6 In-app neural engine copy says the model must be imported
