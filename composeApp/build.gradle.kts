@@ -206,7 +206,7 @@ tasks.named<ProcessResources>("wasmJsProcessResources") {
     from(rootProject.layout.projectDirectory.file("docs/OnnxRuntime-MIT.txt")) { into("licenses") }
     from(copyZxingWasm) { into("zxing") }
     from(rootProject.layout.projectDirectory.file("docs/Azrienoch-OFL.txt")) { into("licenses") }
-    // models/ comes from the shared staging task: no paints.tsv unless -PpaintsLicenceCleared=true.
+    // models/ comes from the shared staging task: paints.tsv unless -PpaintsLicenceCleared=false.
     from(rootProject.layout.buildDirectory.dir("staged-models")) { into("models") }
     dependsOn(rootProject.tasks.named("stageModels"), serviceWorkerVersion)
     val versionFile = layout.buildDirectory.file("generated/sw-version.txt")

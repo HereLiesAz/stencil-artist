@@ -10,8 +10,8 @@ Status and roadmap: [`tasks/todo.md`](tasks/todo.md) (open checkpoints are liste
 
 **Licence:** source available, all rights reserved. The source may be read and commented on; it may not be
 used, copied, modified or redistributed without permission (see [`LICENSE`](LICENSE)). Third-party components
-keep their own licences ([`NOTICE`](NOTICE)). Public builds do not include the paint catalogue unless built
-with `-PpaintsLicenceCleared=true`.
+keep their own licences ([`NOTICE`](NOTICE)). The paint catalogue ships in every build unless built
+with `-PpaintsLicenceCleared=false`.
 
 ## What it does today
 
@@ -251,8 +251,8 @@ colours of an image to the nearest cans. Regenerate it with `python3 tools/catal
   the effect finishes of other makers) have none: they can be listed, searched and scanned, not matched to
   a colour. Colour values are how a screen shows the paint, not the paint; 79 (Liquitex, Dupli-Color) are our
   own sampling of the maker's swatch and are flagged so.
-- **Not for public release yet.** No licence to redistribute the data was found; `models/paints.NOTICE.txt`
-  says where each brand's data came from. Check the makers' terms before shipping it.
+- Licence cleared by the owner for distribution; `models/paints.NOTICE.txt` says where each brand's data came
+  from. `-PpaintsLicenceCleared=false` builds without it.
 - The scanner is wired into the My cans picker. Unknown barcodes can be linked to a known can in
   the same search/carousel, with that mapping persisted locally.
 

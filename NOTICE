@@ -23,7 +23,9 @@ Downloaded on demand (not distributed with the app)
 - Depth Anything V2 Small, quantised ONNX conversion (onnx-community, Hugging Face): Apache License 2.0;
   see models/depth-anything-v2-small.md.
 
+Paint catalogue
+- models/paints.tsv: licence to distribute cleared by the owner; shipped in every build unless built with
+  -PpaintsLicenceCleared=false. See models/paints.NOTICE.txt.
+
 Not distributed in public builds
-- models/paints.tsv (paint catalogue): no licence to redistribute was found; excluded unless built with
-  -PpaintsLicenceCleared=true. See models/paints.NOTICE.txt.
 - Private brand fonts (prodes_stencil, cavier): never in public builds.

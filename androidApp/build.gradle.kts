@@ -65,7 +65,7 @@ android {
 
     // The models live once, at the repository root, and are packaged from there. Stored
     // uncompressed: ONNX weights do not compress, and reading an asset is faster without inflating.
-    // The root `stageModels` task copies models/ without paints.tsv unless -PpaintsLicenceCleared=true
+    // The root `stageModels` task copies models/ with paints.tsv unless -PpaintsLicenceCleared=false
     // (models/paints.NOTICE.txt: not licensed for public release). It must finish before assets are merged.
     sourceSets["main"].assets.directories.add(rootProject.layout.buildDirectory.dir("staged-models").get().asFile.path)
     androidResources {

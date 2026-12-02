@@ -428,7 +428,7 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] A10 Remove dead code `fitCount`, `shadowLength`
 
 ### B. Security, privacy, release
-- [x] B1 Gate `models/paints.tsv` out of public APK/web unless licence-cleared flag
+- [x] B1 Paint catalogue: gated, then the owner cleared the licence — ships by default; `-PpaintsLicenceCleared=false` leaves it out
 - [x] B2 Rewrite PRIVACY_POLICY (camera, model download, update check, backup, ML Kit)
 - [x] B3 Backup rules; `allowBackup` data-extraction exclusions
 - [x] B4 Pin convey by full SHA; dependency verification metadata

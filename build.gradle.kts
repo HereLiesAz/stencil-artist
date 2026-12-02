@@ -16,21 +16,20 @@ plugins.withType<WasmNodeJsRootPlugin> {
     the<WasmNodeJsRootExtension>().versions.karma.version = "6.4.4"
 }
 
-// --- Public builds ship no paint catalogue ------------------------------------------------------------
-// models/paints.NOTICE.txt: "DO NOT SHIP THIS DATA PUBLICLY YET" (no licence to redistribute it was found).
-// Both the APK (androidApp) and the web distribution (composeApp) package models/ through this one staging
-// directory, so the rule lives in one place: paints.tsv and its notice are left out unless the build is told
-// -PpaintsLicenceCleared=true, which a person sets only once the licence question in the notice is settled.
-// The app then says "the paint catalogue isn't available in this build" (CatalogueUnavailableException).
+// --- Paint catalogue ----------------------------------------------------------------------------------
+// The owner has cleared the licence for models/paints.tsv, so every build ships it. -PpaintsLicenceCleared=false
+// leaves it (and its notice) out of the APK and the web build; the app then says "the paint catalogue isn't
+// available in this build" (CatalogueUnavailableException). Both the APK (androidApp) and the web distribution
+// (composeApp) package models/ through this one staging directory.
 // tools/ci/assert-public-artifacts.sh checks the finished APK, bundle and web build.
-val paintsLicenceCleared = providers.gradleProperty("paintsLicenceCleared").map { it == "true" }.orElse(false)
+val paintsLicenceCleared = providers.gradleProperty("paintsLicenceCleared").map { it == "true" }.orElse(true)
 tasks.register<Sync>("stageModels") {
     from(layout.projectDirectory.dir("models")) {
         if (!paintsLicenceCleared.get()) exclude("paints.tsv", "paints.NOTICE.txt")
     }
     into(layout.buildDirectory.dir("staged-models"))
     doFirst {
-        if (paintsLicenceCleared.get()) logger.warn("paintsLicenceCleared=true: models/paints.tsv IS INCLUDED in this build.")
+        if (!paintsLicenceCleared.get()) logger.warn("paintsLicenceCleared=false: models/paints.tsv is LEFT OUT of this build.")
     }
 }
 
