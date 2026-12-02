@@ -11,7 +11,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class MemoryStore : WorkspaceStore {
+private class MemoryWorkspaceStore : WorkspaceStore {
     val entries = LinkedHashMap<String, String>()
     var writes = mutableListOf<String>()
     override suspend fun read(name: String) = entries[name]
@@ -37,7 +37,7 @@ class WorkspacePersistenceTest {
     private fun image(seed: Int) = RgbaImage(2, 2, IntArray(4) { 0xFF000000.toInt() or (seed * 16 + it) })
 
     @Test fun theImageIsWrittenOnceAndTheSmallCheckpointEveryTime() = runBlocking<Unit> {
-        val store = MemoryStore()
+        val store = MemoryWorkspaceStore()
         val saver = WorkspaceSaver(store)
         val source = image(1)
         saver.save(snapshot(source, yaw = 10f))
@@ -54,7 +54,7 @@ class WorkspacePersistenceTest {
     }
 
     @Test fun aNewSourceReplacesTheOldBlob() = runBlocking<Unit> {
-        val store = MemoryStore()
+        val store = MemoryWorkspaceStore()
         val saver = WorkspaceSaver(store)
         saver.save(snapshot(image(1)))
         saver.save(snapshot(image(2)))
@@ -63,7 +63,7 @@ class WorkspacePersistenceTest {
     }
 
     @Test fun aRestoredSourceIsNotRewrittenAfterAdopt() = runBlocking<Unit> {
-        val store = MemoryStore()
+        val store = MemoryWorkspaceStore()
         WorkspaceSaver(store).save(snapshot(image(3)))
         val loaded = assertNotNull(loadWorkspace(store))
         store.writes.clear()
@@ -74,7 +74,7 @@ class WorkspacePersistenceTest {
     }
 
     @Test fun anUnreadableCheckpointIsKeptBeforeAnythingOverwritesIt() = runBlocking<Unit> {
-        val store = MemoryStore()
+        val store = MemoryWorkspaceStore()
         store.entries[WorkspaceNames.MAIN] = "garbage that is not a checkpoint"
         assertFailsWith<CorruptWorkspace> { loadWorkspace(store) }
         assertEquals("garbage that is not a checkpoint", store.entries[WorkspaceNames.UNREADABLE])
@@ -85,7 +85,7 @@ class WorkspacePersistenceTest {
     }
 
     @Test fun aMissingImageBlobIsCorruptAndKept() = runBlocking<Unit> {
-        val store = MemoryStore()
+        val store = MemoryWorkspaceStore()
         WorkspaceSaver(store).save(snapshot(image(5)))
         store.entries.keys.filter { it.startsWith(WorkspaceNames.SOURCE_PREFIX) }.forEach { store.entries.remove(it) }
         assertFailsWith<CorruptWorkspace> { loadWorkspace(store) }
@@ -93,6 +93,6 @@ class WorkspacePersistenceTest {
     }
 
     @Test fun nothingSavedIsNotAnError() = runBlocking<Unit> {
-        assertNull(loadWorkspace(MemoryStore()))
+        assertNull(loadWorkspace(MemoryWorkspaceStore()))
     }
 }
