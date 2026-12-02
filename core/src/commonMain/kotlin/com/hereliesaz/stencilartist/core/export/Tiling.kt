@@ -36,6 +36,9 @@ data class TileSpec(
     init {
         require(pageWidthMm > 0.0 && pageWidthMm.isFinite()) { "page width must be positive, got $pageWidthMm" }
         require(pageHeightMm > 0.0 && !pageHeightMm.isNaN()) { "page height must be positive, got $pageHeightMm" }
+        // The width must be finite for every spec; the height only for a page. An unlimited height is what
+        // makes a roll, and only [roll] makes one.
+        require(pageHeightMm.isFinite() || name == ROLL_NAME) { "only a roll has an unlimited page height; use TileSpec.roll" }
         require(edgeMm >= 0.0 && edgeMm.isFinite()) { "edge must be >= 0, got $edgeMm" }
         require(overlapMm >= 0.0 && overlapMm.isFinite()) { "overlap must be >= 0, got $overlapMm" }
         require(printableWidthMm > overlapMm) { "overlap $overlapMm mm leaves nothing of a $printableWidthMm mm printable width" }
@@ -58,6 +61,9 @@ data class TileSpec(
     val printableHeightMm: Double get() = pageHeightMm - 2 * edgeMm
 
     companion object {
+        /** The name of a roll, the only spec allowed an infinite page height. */
+        const val ROLL_NAME = "Roll"
+
         /** US Letter, 8.5 x 11 in, portrait, 10 mm edges. */
         val US_LETTER = TileSpec(215.9, 279.4, name = "US Letter")
 
@@ -79,7 +85,7 @@ data class TileSpec(
 
         /** A roll [widthMm] wide and as long as needed. */
         fun roll(widthMm: Double, edgeMm: Double = 10.0, overlapMm: Double = 10.0): TileSpec =
-            TileSpec(widthMm, Double.POSITIVE_INFINITY, edgeMm, overlapMm, name = "Roll")
+            TileSpec(widthMm, Double.POSITIVE_INFINITY, edgeMm, overlapMm, name = ROLL_NAME)
     }
 }
 
