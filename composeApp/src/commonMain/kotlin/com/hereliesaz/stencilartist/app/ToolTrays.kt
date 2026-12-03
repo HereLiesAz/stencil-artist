@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -491,19 +492,22 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
     else Section("Paint colours") { FreePaletteEditor(state, existing = true) }
 }
 
-/** The key to the cut-risk picture. These markings are never printed or exported. */
+/** The key to the cut-risk heatmap. These colours are never printed or exported. */
 @Composable
 private fun CutLegend(inspection: CutInspection) {
-    val legend = listOf(
-        StencilInspection.STOCK to "Sheet",
-        StencilInspection.CUT to "Opening",
-        StencilInspection.EDGE to "Cut line",
-        StencilInspection.ISLAND to "${inspection.islands} loose islands",
-        StencilInspection.FINE to "${inspection.fineCuts} openings under 1.5 mm",
-        StencilInspection.NARROW to "${inspection.narrowStockPixels} px of thin sheet",
-    )
+    val ramp = listOf(StencilInspection.SAFE, StencilInspection.WATCH, StencilInspection.DANGER).map(::Color)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        Text("Safe", style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.weight(1f).height(12.dp).background(Brush.horizontalGradient(ramp)).border(1.dp, MaterialTheme.colorScheme.outline))
+        Text("Danger", style = MaterialTheme.typography.bodySmall)
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        for ((color, description) in legend) {
+        for ((color, description) in listOf(
+            StencilInspection.OPENING to "Opening",
+            StencilInspection.DANGER to "${inspection.islands} loose islands",
+            StencilInspection.heat(StencilInspection.FINE_DANGER) to "${inspection.fineCuts} openings under 1.5 mm",
+            StencilInspection.heat(.5f) to "${inspection.narrowStockPixels} px of thin sheet",
+        )) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Box(Modifier.size(12.dp).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outline))
                 Text(description, style = MaterialTheme.typography.bodySmall)

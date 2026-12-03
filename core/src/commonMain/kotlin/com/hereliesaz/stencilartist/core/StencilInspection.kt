@@ -2,7 +2,7 @@ package com.hereliesaz.stencilartist.core
 
 /**
  * Read-only inspection of one committed cut sheet, in full-image coordinates.
- * The coloured raster is a diagnostic, never a printable sheet or separator input.
+ * The coloured raster is a diagnostic heatmap, never a printable sheet or separator input.
  * [narrowStockPixels] counts candidate pixels, not distinct bridges or measured material strength.
  */
 data class CutInspection(
@@ -14,22 +14,45 @@ data class CutInspection(
 
 /** Inspect actual paint openings, including independent masks created by island repair. */
 object StencilInspection {
-    const val STOCK = 0xFFF2F2F2.toInt()
-    const val CUT = 0xFF252525.toInt()
-    const val EDGE = 0xFF009DB4.toInt()
-    const val NARROW = 0xFFE98A17.toInt()
-    const val ISLAND = 0xFFD62748.toInt()
-    const val FINE = 0xFFF5DF24.toInt()
+    /** Plain opening: nothing to worry about, drawn dark so the shape stays readable. */
+    const val OPENING = 0xFF252525.toInt()
+    /** Heat ramp anchors: no worry, caution, certain failure. */
+    const val SAFE = 0xFF2EB85C.toInt()
+    const val WATCH = 0xFFF2C91B.toInt()
+    const val DANGER = 0xFFD62748.toInt()
+
+    /** Danger given to an opening narrower than the fine-cut threshold. */
+    const val FINE_DANGER = 0.75f
+
+    /** Stock thinner than this many minimum-bridge widths starts to warm up; at one width it is red. */
+    private const val SAFE_AT_MULTIPLE = 4.0
+
+    /** Heat colour for a danger in 0..1: green at 0, yellow at 0.5, red at 1. Out-of-range input is clamped. */
+    fun heat(danger: Float): Int {
+        val d = danger.coerceIn(0f, 1f)
+        return if (d < 0.5f) blend(SAFE, WATCH, d * 2f) else blend(WATCH, DANGER, (d - 0.5f) * 2f)
+    }
+
+    private fun blend(from: Int, to: Int, t: Float): Int {
+        fun channel(shift: Int): Int {
+            val a = (from ushr shift) and 0xFF
+            val b = (to ushr shift) and 0xFF
+            return (a + (b - a) * t).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
 
     /**
-     * Reuse the full-sheet print-tip detector (four-connected unsupported stock and physically
-     * small openings). Highlight cut boundaries on the opening side. Flag retained-stock runs
-     * bounded by openings at both ends if their horizontal or vertical width is below the
-     * requested physical minimum. This is a conservative axis-aligned screening heuristic,
-     * not a complete bridge/diagonal thickness or material-strength analysis.
+     * Colour every pixel by how much trouble it is in: the redder, the worse; the greener, the safer.
+     * - Retained stock in a loose island (four-connected, never reaching the sheet edge): full red.
+     * - Retained stock bridged by openings on both sides: warmer the thinner the bridge, red at or
+     *   below [minimumStockMm], green from four times that. Horizontal and vertical widths are
+     *   screened separately and the thinner one counts. A conservative axis-aligned heuristic,
+     *   not a diagonal thickness or material-strength analysis.
+     * - Openings under 1.5 mm: [FINE_DANGER]. Every other opening is [OPENING].
      *
      * All geometry comes from [Separation.mask], not finished-colour indices. No masks change.
-     * Only one sheet is analysed at a time; an excessive detail count fails explicitly.
+     * Only one sheet is analysed at a time.
      */
     fun inspect(
         separation: Separation,
@@ -43,20 +66,15 @@ object StencilInspection {
         require(physicalWidthMm.isFinite() && physicalWidthMm > 0.0)
         require(minimumStockMm.isFinite() && minimumStockMm > 0.0)
         val mask = separation.mask(sheet)
+        val n = mask.size
         val mmPerPixel = physicalWidthMm / w
-        val tips = StencilPrintTips.detect(mask, w, h, physicalWidthMm, maxTips = 20_000)
-        val pixels = IntArray(mask.size) { i ->
-            if (!mask[i]) STOCK else {
-                val x = i % w
-                val y = i / w
-                if ((x > 0 && !mask[i - 1]) || (x < w - 1 && !mask[i + 1]) ||
-                    (y > 0 && !mask[i - w]) || (y < h - 1 && !mask[i + w])) EDGE else CUT
-            }
-        }
+        val danger = FloatArray(n)
+
+        // Thinnest bridged stock run through each pixel, in mm. A run touching the sheet edge is not
+        // bounded by opposing openings, so it stays infinite. Narrow counts the union of both directions.
+        val thickness = DoubleArray(n) { Double.POSITIVE_INFINITY }
         var narrow = 0
-        // A stock span touching the sheet edge is not bounded by opposing openings.
-        // Count the union of both directional tests rather than counting overlap twice.
-        fun markSpans(length: Int, lines: Int, index: (Int, Int) -> Int) {
+        fun measureSpans(length: Int, lines: Int, index: (Int, Int) -> Int) {
             for (line in 0 until lines) {
                 var pos = 0
                 while (pos < length) {
@@ -66,39 +84,74 @@ object StencilInspection {
                     }
                     val first = pos
                     while (pos < length && !mask[index(line, pos)]) pos++
-                    if (first > 0 && pos < length && (pos - first) * mmPerPixel < minimumStockMm) {
+                    if (first > 0 && pos < length) {
+                        val mm = (pos - first) * mmPerPixel
                         for (p in first until pos) {
                             val i = index(line, p)
-                            if (pixels[i] != NARROW) {
-                                pixels[i] = NARROW
-                                narrow++
-                            }
+                            if (mm < minimumStockMm && thickness[i] >= minimumStockMm) narrow++
+                            if (mm < thickness[i]) thickness[i] = mm
                         }
                     }
                 }
             }
         }
-        markSpans(w, h) { y, x -> y * w + x }
-        markSpans(h, w) { x, y -> y * w + x }
-
-        // Mark actual component anchors. The cross extends only in the diagnostic image
-        // to make small details visible at fit-to-screen zoom. It is never a cut or print note.
-        val radius = (maxOf(w, h) / 100).coerceIn(1, 20)
-        val halfThickness = radius / 6
-        fun mark(tip: PrintTip, color: Int) {
-            for (d in -radius..radius) for (offset in -halfThickness..halfThickness) {
-                val x = tip.x + d
-                val y = tip.y + d
-                val row = tip.y + offset
-                val column = tip.x + offset
-                if (x in 0 until w && row in 0 until h) pixels[row * w + x] = color
-                if (y in 0 until h && column in 0 until w) pixels[y * w + column] = color
+        measureSpans(w, h) { y, x -> y * w + x }
+        measureSpans(h, w) { x, y -> y * w + x }
+        for (i in 0 until n) {
+            if (!mask[i] && thickness[i].isFinite()) {
+                danger[i] = ((SAFE_AT_MULTIPLE * minimumStockMm - thickness[i]) /
+                    ((SAFE_AT_MULTIPLE - 1.0) * minimumStockMm)).toFloat().coerceIn(0f, 1f)
             }
         }
-        val islands = tips.count { it.kind == PrintTipKind.ISLAND }
-        val fine = tips.count { it.kind == PrintTipKind.FINE_CUT }
-        for (tip in tips) if (tip.kind == PrintTipKind.FINE_CUT) mark(tip, FINE)
-        for (tip in tips) if (tip.kind == PrintTipKind.ISLAND) mark(tip, ISLAND)
+
+        // Four-connected components: loose stock islands go fully red, tiny openings turn warm.
+        val visited = BooleanArray(n)
+        val queue = IntArray(n)
+        var islands = 0
+        var fine = 0
+        for (start in 0 until n) {
+            if (visited[start]) continue
+            val opening = mask[start]
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            visited[start] = true
+            var boundary = false
+            var minX = w
+            var maxX = -1
+            var minY = h
+            var maxY = -1
+            while (head < tail) {
+                val index = queue[head++]
+                val x = index % w
+                val y = index / w
+                if (x == 0 || x == w - 1 || y == 0 || y == h - 1) boundary = true
+                minX = minOf(minX, x); maxX = maxOf(maxX, x)
+                minY = minOf(minY, y); maxY = maxOf(maxY, y)
+                fun visit(next: Int) {
+                    if (!visited[next] && mask[next] == opening) {
+                        visited[next] = true
+                        queue[tail++] = next
+                    }
+                }
+                if (x > 0) visit(index - 1)
+                if (x + 1 < w) visit(index + 1)
+                if (y > 0) visit(index - w)
+                if (y + 1 < h) visit(index + w)
+            }
+            val island = !opening && !boundary
+            val tiny = opening && minOf(maxX - minX + 1, maxY - minY + 1) * mmPerPixel < FINE_CUT_MM
+            if (island) islands++
+            if (tiny) fine++
+            if (island || tiny) {
+                val level = if (island) 1f else FINE_DANGER
+                for (q in 0 until tail) danger[queue[q]] = level
+            }
+        }
+
+        val pixels = IntArray(n) { i -> if (mask[i] && danger[i] == 0f) OPENING else heat(danger[i]) }
         return CutInspection(RgbaImage(w, h, pixels), islands, fine, narrow)
     }
+
+    private const val FINE_CUT_MM = 1.5
 }

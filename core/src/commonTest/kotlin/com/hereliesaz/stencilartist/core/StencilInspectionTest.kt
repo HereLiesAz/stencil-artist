@@ -20,8 +20,8 @@ class StencilInspectionTest {
         val result = StencilInspection.inspect(stencil, 0, 90.0, 1.5)
         assertEquals(1, result.islands)
         assertEquals(0, result.fineCuts)
-        assertEquals(StencilInspection.ISLAND, result.image.pixels[4 * 9 + 4])
-        assertEquals(StencilInspection.EDGE, result.image.pixels[2 * 9 + 2])
+        assertEquals(StencilInspection.DANGER, result.image.pixels[4 * 9 + 4])
+        assertEquals(StencilInspection.OPENING, result.image.pixels[2 * 9 + 2])
         assertContentEquals(cut, stencil.mask(0))
         assertContentEquals(before, stencil.render(0))
     }
@@ -37,7 +37,8 @@ class StencilInspectionTest {
         val large = StencilInspection.inspect(stencil, 0, 70.0, 1.5)
         assertEquals(0, large.fineCuts)
         assertEquals(0, large.narrowStockPixels)
-        assertEquals(StencilInspection.STOCK, large.image.pixels[3])
+        assertEquals(StencilInspection.SAFE, large.image.pixels[3])
+        assertEquals(StencilInspection.DANGER, small.image.pixels[3])
     }
 
     @Test
@@ -57,9 +58,28 @@ class StencilInspectionTest {
         val early = StencilInspection.inspect(stencil, 0, 5.0, 1.5)
         val late = StencilInspection.inspect(stencil, 1, 5.0, 1.5)
         assertEquals(1, early.fineCuts)
-        assertEquals(StencilInspection.FINE, early.image.pixels[12])
+        assertEquals(StencilInspection.heat(StencilInspection.FINE_DANGER), early.image.pixels[12])
         assertEquals(0, late.fineCuts)
-        assertTrue(late.image.pixels.all { it == StencilInspection.CUT })
+        assertTrue(late.image.pixels.all { it == StencilInspection.OPENING })
+    }
+
+    @Test
+    fun thinnerBridgesRunHotterThanThickOnes() {
+        // Two bridges between openings: 1 px wide (x=2) and 3 px wide (x=6..8), 1 mm per pixel.
+        val cut = BooleanArray(12 * 5) { i -> (i % 12) in setOf(1, 3, 5, 9) }
+        val stencil = Separation.fromMasks(12, 5, listOf(paint), listOf(cut))
+        val image = StencilInspection.inspect(stencil, 0, 12.0, 1.0).image
+        assertEquals(StencilInspection.DANGER, image.pixels[2])
+        assertEquals(StencilInspection.heat(1f / 3f), image.pixels[6])
+        assertTrue(image.pixels[2] != image.pixels[6])
+    }
+
+    @Test
+    fun heatRampRunsGreenThroughYellowToRed() {
+        assertEquals(StencilInspection.SAFE, StencilInspection.heat(0f))
+        assertEquals(StencilInspection.WATCH, StencilInspection.heat(.5f))
+        assertEquals(StencilInspection.DANGER, StencilInspection.heat(1f))
+        assertEquals(StencilInspection.heat(1f), StencilInspection.heat(7f))
     }
 
     @Test
