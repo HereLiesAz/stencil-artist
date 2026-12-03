@@ -171,29 +171,8 @@ internal fun FreePaletteEditor(
 
     if (existing) Hint("Cuts and paint order stay the same. Remaking the stencil clears these colours.")
     else Hint("Tap a colour to change it. While one is open, tap the picture to pick from it.")
-    run {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-            items(sheets.size) { index ->
-                val rgb = sheets[index].color
-                Box(
-                    Modifier.size(48.dp).clip(MaterialTheme.shapes.small)
-                        .border(if (editing == index) 3.dp else 1.dp,
-                            if (editing == index) scheme.primary else scheme.outline, MaterialTheme.shapes.small)
-                        .clickable(enabled = !state.busy, role = Role.Button) {
-                            val next = if (editing == index) null else index
-                            edit(next)
-                            if (next != null) state.ensureCatalogue()
-                        }
-                        .semantics { contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Swatch(rgb, 44.dp)
-                    Text("${index + 1}", style = MaterialTheme.typography.labelMedium,
-                        color = if (Color(rgb).isLight()) Color.Black else Color.White)
-                }
-            }
-        }
-    }
+    // With the layer hoisted the colours sit beside the menu; otherwise they are here.
+    if (onEditing == null) LayerSwatches(state, sheets, editing, ::edit)
 
     // Editing a colour locks the palette; this is the one way back to the image's own colours.
     val custom = state.customPalette != null
@@ -951,6 +930,43 @@ internal fun PaintListSection(state: StencilState) {
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
                 )
                 SmallChoice(if (keptNow) "Drop" else "Keep", selected = false) { state.keepUnused(entry.layer.color, !keptNow) }
+            }
+        }
+    }
+}
+
+/**
+ * The layer colours as a row of numbered swatches; tapping one opens it for editing (tap again to close).
+ * [size] is each swatch's side.
+ */
+@Composable
+internal fun LayerSwatches(
+    state: StencilState,
+    sheets: List<Sheet>,
+    editing: Int?,
+    onEdit: (Int?) -> Unit,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 48.dp,
+) {
+    val scheme = MaterialTheme.colorScheme
+    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        items(sheets.size) { index ->
+            val rgb = sheets[index].color
+            Box(
+                Modifier.size(size).clip(MaterialTheme.shapes.small)
+                    .border(if (editing == index) 3.dp else 1.dp,
+                        if (editing == index) scheme.primary else scheme.outline, MaterialTheme.shapes.small)
+                    .clickable(enabled = !state.busy, role = Role.Button) {
+                        val next = if (editing == index) null else index
+                        onEdit(next)
+                        if (next != null) state.ensureCatalogue()
+                    }
+                    .semantics { contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Swatch(rgb, size - 4.dp)
+                Text("${index + 1}", style = MaterialTheme.typography.labelMedium,
+                    color = if (Color(rgb).isLight()) Color.Black else Color.White)
             }
         }
     }

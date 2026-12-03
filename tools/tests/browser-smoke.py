@@ -188,6 +188,7 @@ def smoke(browser, url, width, height, directory, profile=False):
             assert before.convert("RGBA").tobytes() == after.convert("RGBA").tobytes(), "Restored stencil changed"
 
         # Projects: save a named version, delete it, and take the delete back before it lands.
+        click(page, "Menu")
         click(page, "Projects")
         click(page, "Save this version")
         control(page, "Open Untitled").wait_for(state="visible", timeout=30000)

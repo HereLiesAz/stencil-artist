@@ -35,16 +35,18 @@ private val THIRD_PARTY = listOf(
     "Depth Anything V2 Small (downloaded on first use)" to "Apache License 2.0",
 )
 
-/** The full-screen licence list. The projects screen links to it; it is not part of the studio. */
+/** The full-screen About page, with the licences. The menu opens it; it is not part of the studio. */
 @Composable
-internal fun LicencesScreen(onClose: () -> Unit) {
+internal fun AboutScreen(onClose: () -> Unit) {
     run {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clickable { onClose() }) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(Space.l),
                 verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
-                Text("Licences", style = MaterialTheme.typography.titleLarge)
+                Text("About Stencil Artist", style = MaterialTheme.typography.titleLarge)
+                Text("Make spray-paint stencils from an image.", style = MaterialTheme.typography.bodyMedium)
+                Text("Licences", style = MaterialTheme.typography.titleMedium)
                 Text("Stencil Artist is source available, all rights reserved: the source may be read and " +
                     "commented on, not used or redistributed. Third-party components keep their own licences:",
                     style = MaterialTheme.typography.bodyMedium)
