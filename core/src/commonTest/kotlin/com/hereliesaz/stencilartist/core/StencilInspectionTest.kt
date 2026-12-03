@@ -75,6 +75,15 @@ class StencilInspectionTest {
     }
 
     @Test
+    fun diagonalBridgeIsMeasuredAcrossItsNarrowDirection() {
+        // A stock band two pixels wide along the diagonal: 2 mm across rows, but only 1.41 mm corner to corner.
+        val cut = BooleanArray(64) { i -> (i % 8 - i / 8) !in 0..1 }
+        val stencil = Separation.fromMasks(8, 8, listOf(paint), listOf(cut))
+        val image = StencilInspection.inspect(stencil, 0, 8.0, 1.5).image
+        assertEquals(StencilInspection.DANGER, image.pixels[3 * 8 + 3])
+    }
+
+    @Test
     fun heatRampRunsGreenThroughYellowToRed() {
         assertEquals(StencilInspection.SAFE, StencilInspection.heat(0f))
         assertEquals(StencilInspection.WATCH, StencilInspection.heat(.5f))
