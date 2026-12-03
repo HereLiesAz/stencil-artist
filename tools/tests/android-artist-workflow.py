@@ -178,13 +178,13 @@ def main():
             device.shot("tool-" + tool.lower())
         # One global history: change the layer count, then undo it from the top bar.
         device.tap("Colour tool")
-        device.wait("2 layers")
-        device.tap("More layers", scroll=True)
+        device.wait("4 layers")  # the import default
+        device.tap("Fewer layers", scroll=True)
         device.wait("3 layers")
         device.wait("Export")
         time.sleep(1.5)  # history records a change once it has settled
         device.tap("Undo")
-        device.wait("2 layers")
+        device.wait("4 layers")
         device.wait("Export")
         device.tap("Export")
         device.shot("export-sheet")
