@@ -286,7 +286,16 @@ def smoke(browser, url, width, height, directory, profile=False):
         print("CHECK cut risks shown", flush=True)
 
         # Export sheet: every format through the one sheet.
-        click(page, "Export")
+        for attempt in range(6):
+            # A tap while Export waits escorts to the reason instead of opening the sheet; retry until it opens.
+            wait_ready(page)
+            click(page, "Export")
+            try:
+                control(page, "Close export").wait_for(state="attached", timeout=5000)
+                break
+            except Exception:
+                if attempt == 5:
+                    raise
         page.screenshot(path=directory / f"{label}-export-sheet.png")
 
         def reveal(label):

@@ -56,12 +56,27 @@ def close_sheet(page):
     control(page, "Close export").wait_for(state="detached", timeout=10000)
 
 
+def open_sheet(page):
+    """Open the Export sheet. Restoring regenerates the stencil, so Export can be ready for a moment and then wait
+    again; a tap while it waits escorts to the reason instead of opening the sheet. Retry until the sheet is up."""
+    from playwright.sync_api import Error as PlaywrightError
+    for attempt in range(6):
+        wait_ready(page)
+        click(page, "Export")
+        try:
+            control(page, "Close export").wait_for(state="attached", timeout=5000)
+            return
+        except PlaywrightError:
+            if attempt == 5:
+                raise
+            page.wait_for_timeout(1000)
+
+
 def export_png(page):
     """Open the Export sheet, keep PNG and save it. The sheet is rebuilt as the stencil lands, so retry
     until the live Save node takes the click."""
     from playwright.sync_api import Error as PlaywrightError
-    wait_ready(page)
-    click(page, "Export")
+    open_sheet(page)
     click(page, "PNG")
     for attempt in range(4):
         target = control(page, "Save PNG")
