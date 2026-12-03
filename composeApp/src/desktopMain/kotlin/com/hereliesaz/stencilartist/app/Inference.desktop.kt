@@ -1,0 +1,237 @@
+package com.hereliesaz.stencilartist.app
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import com.hereliesaz.stencilartist.core.DepthLighting
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.FloatBuffer
+import java.security.MessageDigest
+
+private fun neuralModelFolder(): File = DesktopPaths.folder(DesktopPaths.data, "neural-models")
+
+/**
+ * Import a user-selected ONNX model after checking its hash and its actual input/output signatures.
+ * Checkpoint bytes never leave this computer; a failed import cannot replace a working model.
+ */
+@Composable
+actual fun rememberNeuralModelImporter(
+    onImported: (NeuralModelPart) -> Unit,
+    onError: (String) -> Unit,
+): (NeuralModelPart) -> Unit {
+    val scope = rememberCoroutineScope()
+    val imported = rememberUpdatedState(onImported)
+    val failed = rememberUpdatedState(onError)
+    return remember(scope) {
+        { part ->
+            scope.launch {
+                val chosen = chooseFileToOpen("Select ${part.fileName}") { _, name -> name.endsWith(".onnx", ignoreCase = true) }
+                    ?: return@launch
+                // Keep the Throwable, not its message: a message-less exception must still count as a failure.
+                val failure: Throwable? = withContext(Dispatchers.IO) { runCatching { importModel(chosen, part) }.exceptionOrNull() }
+                if (failure is CancellationException) throw failure
+                if (failure == null) imported.value(part) else failed.value(describeFailure(failure))
+            }
+        }
+    }
+}
+
+private fun importModel(chosen: File, part: NeuralModelPart) {
+    val folder = neuralModelFolder()
+    val temporary = File.createTempFile("neural-import-", ".onnx", folder)
+    try {
+        val hash = MessageDigest.getInstance("SHA-256")
+        var bytes = 0L
+        chosen.inputStream().use { input ->
+            temporary.outputStream().buffered().use { output ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    bytes += n
+                    require(bytes <= 150_000_000L) { "ONNX file exceeds 150 MB." }
+                    hash.update(buffer, 0, n)
+                    output.write(buffer, 0, n)
+                }
+            }
+        }
+        require(hex(hash.digest()) == part.sha256) { "Select the validated ${part.fileName} from the conversion output." }
+        OrtEnvironment.getEnvironment().createSession(temporary.absolutePath).use { session ->
+            val expectedInputs = when (part) {
+                NeuralModelPart.PAINT_TRANSFORMER -> setOf("image", "canvas")
+                NeuralModelPart.COMPOSITIONAL_REGION,
+                NeuralModelPart.COMPOSITIONAL_PAINTER -> setOf("canvas", "target")
+            }
+            val expectedOutputs = when (part) {
+                NeuralModelPart.PAINT_TRANSFORMER -> setOf("params", "decisions")
+                NeuralModelPart.COMPOSITIONAL_REGION -> setOf("region")
+                NeuralModelPart.COMPOSITIONAL_PAINTER -> setOf("strokes")
+            }
+            require(session.inputNames == expectedInputs && session.outputNames == expectedOutputs) {
+                "This ONNX file does not match the ${part.name} port names. Follow the model conversion instructions."
+            }
+        }
+        moveAtomically(temporary, File(folder, part.fileName))
+    } finally {
+        temporary.delete()
+    }
+}
+
+@Composable
+actual fun rememberModelLoader(): ModelLoader = remember { DesktopModelLoader }
+
+/**
+ * U²-Net is bundled in the app's resources. The 27.3 MB Depth Anything V2 Small quantised ONNX model is
+ * downloaded only on first use, SHA-256 verified, and cached in the user's cache folder.
+ */
+private object DesktopModelLoader : ModelLoader {
+    override val supportsNeuralStrokes = true
+
+    override suspend fun load(fileName: String): Inference = withContext(Dispatchers.IO) {
+        val environment = OrtEnvironment.getEnvironment()
+        val sourcePath = when {
+            fileName == DepthLighting.MODEL_FILE -> depthModelFile().absolutePath
+            NeuralModelPart.entries.any { it.fileName == fileName } -> {
+                val model = File(neuralModelFolder(), fileName)
+                require(model.isFile) { "Import $fileName from the Stroke construction panel first." }
+                model.absolutePath
+            }
+            else -> null
+        }
+        currentCoroutineContext().ensureActive()
+        val session = if (sourcePath != null) {
+            environment.createSession(sourcePath)
+        } else {
+            // Bundled subject isolation is unaffected by network availability.
+            val loader = Thread.currentThread().contextClassLoader ?: DesktopModelLoader::class.java.classLoader
+            val stream = loader.getResourceAsStream("models/$fileName") ?: error("The model $fileName is not bundled in this build.")
+            val bytes = stream.use { it.readBytes() }
+            currentCoroutineContext().ensureActive()
+            environment.createSession(bytes)
+        }
+        try {
+            // If cancellation arrived during native session construction, release its resources.
+            currentCoroutineContext().ensureActive()
+            OrtInference(environment, session)
+        } catch (cancelled: Throwable) {
+            session.close()
+            throw cancelled
+        }
+    }
+
+    private suspend fun depthModelFile(): File {
+        val folder = DesktopPaths.folder(DesktopPaths.cache, "model-cache")
+        val target = File(folder, DepthLighting.MODEL_FILE)
+        if (target.isFile && sha256(target) == DEPTH_SHA256) return target
+        target.delete()
+
+        val temp = File.createTempFile("depth-download-", ".tmp", folder)
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(DEPTH_URL).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 30000
+                readTimeout = 120000
+                instanceFollowRedirects = true
+            }
+            require(connection.responseCode == HttpURLConnection.HTTP_OK) { "Depth model download returned HTTP " + connection.responseCode }
+            require(connection.contentLengthLong in -1L..MAX_MODEL_BYTES) { "Depth model exceeds the maximum supported download size" }
+            val digest = MessageDigest.getInstance("SHA-256")
+            var size = 0L
+            connection.inputStream.use { input ->
+                temp.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        // An obsolete download stops at the next chunk instead of holding the estimator.
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        size += n
+                        require(size <= MAX_MODEL_BYTES) { "Depth model download is too large" }
+                        digest.update(buffer, 0, n)
+                        output.write(buffer, 0, n)
+                    }
+                }
+            }
+            require(hex(digest.digest()) == DEPTH_SHA256) { "Depth model failed its SHA-256 integrity check" }
+            moveAtomically(temp, target)
+            return target
+        } finally {
+            connection?.disconnect()
+            temp.delete()
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { stream ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = stream.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return hex(digest.digest())
+    }
+
+    const val DEPTH_URL =
+        "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/f7421df0cc30f121782ab050d42f0a423291dcde/onnx/model_quantized.onnx"
+    const val DEPTH_SHA256 = "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d"
+    const val MAX_MODEL_BYTES = 40_000_000L
+}
+
+private fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+    for (b in bytes) append("%02x".format(b.toInt() and 255))
+}
+
+private class OrtInference(private val environment: OrtEnvironment, private val session: OrtSession) : NeuralInference {
+    override fun close() = session.close()
+
+    override suspend fun run(input: FloatArray, shape: IntArray): FloatArray = withContext(Dispatchers.Default) {
+        val name = session.inputNames.first()
+        OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), LongArray(shape.size) { shape[it].toLong() }).use { tensor ->
+            session.run(mapOf(name to tensor)).use { outputs ->
+                val buffer = (outputs[0] as OnnxTensor).floatBuffer
+                FloatArray(buffer.remaining()).also { buffer.get(it) }
+            }
+        }
+    }
+
+    override suspend fun runNamed(inputs: Map<String, ModelTensor>): Map<String, FloatArray> =
+        withContext(Dispatchers.Default) {
+            require(inputs.keys == session.inputNames) { "Unexpected ONNX input ports." }
+            // Created inside the try: if a later createTensor throws, the earlier ones are still closed.
+            val tensors = LinkedHashMap<String, OnnxTensor>()
+            try {
+                for ((name, input) in inputs) {
+                    tensors[name] = OnnxTensor.createTensor(
+                        environment, FloatBuffer.wrap(input.values),
+                        LongArray(input.shape.size) { input.shape[it].toLong() },
+                    )
+                }
+                session.run(tensors).use { results ->
+                    session.outputNames.associateWith { name ->
+                        val value = results.get(name).orElseThrow {
+                            IllegalStateException("Missing ONNX output: $name")
+                        } as OnnxTensor
+                        val buffer = value.floatBuffer
+                        FloatArray(buffer.remaining()).also { buffer.get(it) }
+                    }
+                }
+            } finally {
+                tensors.values.forEach { it.close() }
+            }
+        }
+}
