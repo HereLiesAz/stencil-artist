@@ -38,9 +38,19 @@ class Device:
             adb("shell", "uiautomator", "dump", "/sdcard/stencil-ui.xml", check=False)
             raw = adb("shell", "cat", "/sdcard/stencil-ui.xml", check=False)
             try:
-                return ET.fromstring(raw)
+                root = ET.fromstring(raw)
             except ET.ParseError:
                 time.sleep(1)
+                continue
+            # A slow emulator can raise a system "isn't responding" dialog over the app. It says nothing
+            # about the app; tap Wait and look again.
+            if any("isn't responding" in (n.get("text") or "") for n in root.iter("node")):
+                wait = self.match(root, ("Wait",))
+                if wait:
+                    adb("shell", "input", "tap", str(wait[0]), str(wait[1]))
+                    time.sleep(2)
+                    continue
+            return root
         raise AssertionError("Android accessibility hierarchy unavailable")
 
     def shot(self, name):
