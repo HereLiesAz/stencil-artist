@@ -34,3 +34,6 @@ include(":composeApp")
 // The Android wrapper: an Activity, a manifest, and nothing else. (AGP 9 keeps the application
 // plugin out of multiplatform modules.)
 include(":androidApp")
+
+// The desktop wrapper: a window, and the native installers (Deb, Msi, Dmg).
+include(":desktopApp")
