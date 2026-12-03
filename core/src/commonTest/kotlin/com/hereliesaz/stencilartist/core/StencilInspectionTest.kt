@@ -83,6 +83,29 @@ class StencilInspectionTest {
         assertEquals(StencilInspection.DANGER, image.pixels[3 * 8 + 3])
     }
 
+    /** A ~10 mm island in a 1 mm opening ring, joined to the frame through gaps in the ring. */
+    private fun heldIsland(gaps: List<Pair<IntRange, Int>>): CutInspection {
+        val cut = BooleanArray(900) { i ->
+            val x = i % 30; val y = i / 30
+            val ring = x in 8..21 && y in 8..21 && !(x in 9..20 && y in 9..20)
+            ring && gaps.none { (xs, row) -> y == row && x in xs }
+        }
+        return StencilInspection.inspect(Separation.fromMasks(30, 30, listOf(paint), listOf(cut)), 0, 30.0, 2.0)
+    }
+
+    @Test
+    fun islandSecurityAddsBridgeWidthsAndPenalisesDangerousOnes() {
+        val centre = 14 * 30 + 14
+        val one = heldIsland(listOf(13..14 to 8))
+        val two = heldIsland(listOf(13..14 to 8, 13..14 to 21))
+        val twoPlusThin = heldIsland(listOf(13..14 to 8, 14..14 to 21))
+        assertEquals(StencilInspection.SAFE, two.image.pixels[centre])
+        assertTrue(one.image.pixels[centre] != StencilInspection.SAFE)
+        // A 1 mm bridge adds nothing and costs a minimum width, so it leaves the island worse off than the 2 mm bridge alone.
+        assertEquals(1, twoPlusThin.weakIslands)
+        assertTrue(twoPlusThin.image.pixels[centre] != one.image.pixels[centre])
+    }
+
     @Test
     fun heatRampRunsGreenThroughYellowToRed() {
         assertEquals(StencilInspection.SAFE, StencilInspection.heat(0f))

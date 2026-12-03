@@ -505,6 +505,7 @@ private fun CutLegend(inspection: CutInspection) {
         for ((color, description) in listOf(
             StencilInspection.OPENING to "Opening",
             StencilInspection.DANGER to "${inspection.islands} loose islands",
+            StencilInspection.heat(.75f) to "${inspection.weakIslands} weakly held islands",
             StencilInspection.heat(StencilInspection.FINE_DANGER) to "${inspection.fineCuts} openings under 1.5 mm",
             StencilInspection.heat(.5f) to "${inspection.narrowStockPixels} px of thin sheet",
         )) {
