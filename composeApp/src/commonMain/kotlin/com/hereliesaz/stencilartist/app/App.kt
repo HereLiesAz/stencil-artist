@@ -535,24 +535,37 @@ private fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onC
 }
 
 /**
- * The one place a message appears: a note floating on the canvas, not a banner across the studio. It shows the
- * latest problem or result until it is dismissed or replaced.
+ * The one place a message appears: a slim note on the very top edge of the canvas, out of the way of the
+ * picture. It dismisses itself after [MESSAGE_SHOWN_MS]; a tap dismisses it sooner. The same words are not
+ * shown again for [MESSAGE_COOLDOWN_MS], so a repeated condition does not nag.
  */
 @Composable
 private fun MessageNote(state: StencilState) {
-    val text = state.message ?: return
-    Row(
-        Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .92f))
-            .padding(start = Space.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false).padding(vertical = Space.s))
-        TextButton(onClick = state::dismissMessage, modifier = Modifier.touchTarget()) {
-            Text("Dismiss", color = MaterialTheme.colorScheme.onSurface)
-        }
+    val text = state.message
+    val lastShown = remember { mutableMapOf<String, kotlin.time.TimeSource.Monotonic.ValueTimeMark>() }
+    val cooling = text != null && lastShown[text]?.let { it.elapsedNow().inWholeMilliseconds < MESSAGE_COOLDOWN_MS } == true
+    LaunchedEffect(text) {
+        if (text == null) return@LaunchedEffect
+        if (cooling) { state.dismissMessage(); return@LaunchedEffect }
+        lastShown[text] = kotlin.time.TimeSource.Monotonic.markNow()
+        delay(MESSAGE_SHOWN_MS)
+        if (state.message == text) state.dismissMessage()
     }
+    if (text == null || cooling) return
+    Text(
+        text, style = MaterialTheme.typography.labelMedium, maxLines = 2,
+        modifier = Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .85f))
+            .clickable(role = Role.Button, onClickLabel = "Dismiss", onClick = state::dismissMessage)
+            .padding(horizontal = Space.m, vertical = Space.xs),
+    )
 }
+
+/** How long a message stays on the canvas before it goes by itself. */
+private const val MESSAGE_SHOWN_MS = 4_500L
+
+/** How long the same message stays quiet after it has been shown. */
+private const val MESSAGE_COOLDOWN_MS = 120_000L
 
 /** The five tools as a row of tabs. */
 @Composable
@@ -764,7 +777,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             modifier = Modifier.fillMaxSize(),
         )
         if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha)
-        CanvasStatus(state, Modifier.align(Alignment.TopCenter).padding(Space.s))
+        CanvasStatus(state, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
 }

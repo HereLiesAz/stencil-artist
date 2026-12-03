@@ -19,6 +19,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.Key
@@ -937,7 +945,8 @@ internal fun PaintListSection(state: StencilState) {
 
 /**
  * The layer colours as a row of numbered swatches; tapping one opens it for editing (tap again to close).
- * [size] is each swatch's side.
+ * Press and hold one: let go without moving to remove that layer, or drag sideways to move it in the paint
+ * order. [size] is each swatch's side. The same two actions are offered to screen readers.
  */
 @Composable
 internal fun LayerSwatches(
@@ -949,11 +958,19 @@ internal fun LayerSwatches(
     size: androidx.compose.ui.unit.Dp = 48.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val stride = with(androidx.compose.ui.platform.LocalDensity.current) { (size + Space.xs).toPx() }
     LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
         items(sheets.size) { index ->
             val rgb = sheets[index].color
+            val latestIndex by rememberUpdatedState(index)
+            var dragX by remember { mutableStateOf(0f) }
+            var lifted by remember { mutableStateOf(false) }
+            fun remove() { onEdit(null); state.removeSheet(latestIndex) }
             Box(
-                Modifier.size(size).clip(MaterialTheme.shapes.small)
+                Modifier.size(size)
+                    .graphicsLayer { translationX = dragX; if (lifted) { scaleX = 1.12f; scaleY = 1.12f } }
+                    .zIndex(if (lifted) 1f else 0f)
+                    .clip(MaterialTheme.shapes.small)
                     .border(if (editing == index) 3.dp else 1.dp,
                         if (editing == index) scheme.primary else scheme.outline, MaterialTheme.shapes.small)
                     .clickable(enabled = !state.busy, role = Role.Button) {
@@ -961,7 +978,35 @@ internal fun LayerSwatches(
                         onEdit(next)
                         if (next != null) state.ensureCatalogue()
                     }
-                    .semantics { contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}" },
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            // A press that ends or moves before the hold is a tap or a scroll: not ours.
+                            val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                            held.consume()
+                            lifted = true
+                            var moved = false
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) { change.consume(); break }
+                                val delta = change.positionChange().x
+                                if (delta != 0f) { dragX += delta; moved = true; change.consume() }
+                            }
+                            val target = (latestIndex + (dragX / stride).roundToInt()).coerceIn(0, sheets.size - 1)
+                            dragX = 0f
+                            lifted = false
+                            if (!moved) remove()
+                            else if (target != latestIndex) { onEdit(null); state.moveSheet(latestIndex, target) }
+                        }
+                    }
+                    .semantics {
+                        contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}"
+                        customActions = buildList {
+                            add(CustomAccessibilityAction("Remove layer ${index + 1}") { remove(); true })
+                            if (index > 0) add(CustomAccessibilityAction("Move layer ${index + 1} earlier") { state.moveSheet(index, index - 1); true })
+                            if (index < sheets.size - 1) add(CustomAccessibilityAction("Move layer ${index + 1} later") { state.moveSheet(index, index + 1); true })
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Swatch(rgb, size - 4.dp)

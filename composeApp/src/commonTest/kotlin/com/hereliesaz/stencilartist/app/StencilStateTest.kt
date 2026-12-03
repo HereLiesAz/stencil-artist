@@ -109,6 +109,38 @@ class StencilStateTest {
     }
 
     @Test
+    fun removingALayerKeepsTheOtherColoursInOrder() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(3)
+        val before = s.editablePalette
+        s.removeSheet(1)
+        assertEquals(2, s.sheetCount)
+        assertEquals(listOf(before[0], before[2]), s.editablePalette)
+    }
+
+    @Test
+    fun theLastLayerCannotBeRemoved() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(1)
+        s.removeSheet(0)
+        assertEquals(1, s.sheetCount)
+        assertEquals("A stencil needs at least one layer.", s.message)
+    }
+
+    @Test
+    fun movingALayerReordersTheColours() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(3)
+        val before = s.editablePalette
+        s.moveSheet(0, 2)
+        assertEquals(listOf(before[1], before[2], before[0]), s.editablePalette)
+        assertEquals(3, s.sheetCount)
+    }
+
+    @Test
     fun failReportsTheTextUntilReplaced() {
         val s = state()
         s.fail("nope")

@@ -860,6 +860,30 @@ class StencilState(
         }
     }
 
+    /** Takes layer [sheet] out of the palette, leaving the other colours as they are. The last layer stays. */
+    fun removeSheet(sheet: Int) {
+        if (snapped) { message = "The colours come from the cans. Change the cans instead."; return }
+        val current = editablePalette
+        if (sheet !in current.indices) return
+        if (current.size <= 1) { message = "A stencil needs at least one layer."; return }
+        setPalette(current.filterIndexed { i, _ -> i != sheet })
+    }
+
+    /** Moves layer [from] to position [to] in paint order; the colours keep their layers' colours. */
+    fun moveSheet(from: Int, to: Int) {
+        if (snapped) { message = "The colours come from the cans. Change the cans instead."; return }
+        val current = editablePalette
+        if (from !in current.indices || to !in current.indices || from == to) return
+        setPalette(current.toMutableList().also { it.add(to, it.removeAt(from)) })
+    }
+
+    private fun setPalette(colors: List<Int>) {
+        when (mode) {
+            SeparationMode.TONE -> update(toneParams.copy(sheets = colors.size, colors = colors))
+            SeparationMode.COLOUR -> update(colorParams.copy(sheets = colors.size, colors = colors))
+        }
+    }
+
     /** Assign paint to an already-made sheet, never to the separator's input palette.
      * New separation identity invalidates in-flight exports. Rebuilding geometry later discards
      * these assignments rather than silently transferring them onto unrelated shapes. */
