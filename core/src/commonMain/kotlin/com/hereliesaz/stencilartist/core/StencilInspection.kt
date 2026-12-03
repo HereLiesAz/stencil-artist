@@ -14,6 +14,32 @@ data class CutInspection(
     val weakIslands: Int = 0,
 )
 
+/**
+ * Posterboard and loading assumed by the island check. The defaults are estimates for wet,
+ * cross-grain 14-16 pt paperboard lifted off fresh paint, not measured values; replace them with
+ * test results. Strengths are N/mm² (MPa), lengths mm, pressure kPa.
+ * - [tensileMpa]: cross-grain tensile strength when damp (dry is roughly 30; paint and humidity cost a third).
+ * - [bendingMpa]: bending strength (modulus of rupture) when damp.
+ * - [edgeLossMm]: material a cut ruins along each edge, so a strip carries its width minus two of these.
+ * - [rootConcentration]: stress concentration where a bridge meets its island; sharp corners, so above 1.
+ * - [liftPressureKpa]: out-of-plane pressure on an island when the stencil is peeled off wet paint.
+ */
+data class Posterboard(
+    val thicknessMm: Double = 0.4,
+    val tensileMpa: Double = 20.0,
+    val bendingMpa: Double = 25.0,
+    val edgeLossMm: Double = 0.2,
+    val rootConcentration: Double = 2.0,
+    val liftPressureKpa: Double = 5.0,
+) {
+    init {
+        require(thicknessMm > 0 && tensileMpa > 0 && bendingMpa > 0 && edgeLossMm >= 0 && rootConcentration >= 1 && liftPressureKpa > 0)
+    }
+}
+
+/** A bridge as seen from the island it holds: its width, and where it attaches relative to the island's centre (mm, image axes). */
+data class BridgeSupport(val widthMm: Double, val offsetXMm: Double, val offsetYMm: Double)
+
 /** Inspect actual paint openings, including independent masks created by island repair. */
 object StencilInspection {
     /** Plain opening: nothing to worry about, drawn dark so the shape stays readable. */
@@ -29,32 +55,102 @@ object StencilInspection {
     /** Stock thinner than this many minimum-bridge widths starts to warm up; at one width it is red. */
     private const val SAFE_AT_MULTIPLE = 4.0
 
-    /** Stock thinner than this is a bridge between bodies rather than a body, whatever the minimum setting says. */
+    /** A neck wider than this is never a bridge, whatever the minimum setting says. */
     private const val BRIDGE_MAX_MM = 8.0
 
-    /** Material a cut ruins along each edge of a bridge (kerf wobble, tears), so a strip carries only its width minus two of these. */
-    private const val EDGE_LOSS_MM = 0.2
+    /** A saddle narrower than this fraction of the smaller body's radius is a neck, not part of the body. */
+    private const val NECK_RATIO = 0.6
 
-    /** Bridge capacity wanted per mm² of island, with a floor so even a speck needs something to hold it. */
-    private const val CAPACITY_PER_MM2 = 0.02
-    private const val MIN_REQUIRED_MM = 1.0
+    /** Safety factor (holding force over lift load) that is safe, and the one that is hopeless. */
+    private const val SAFETY_OK = 3.0
+    private const val SAFETY_HOPELESS = 1.0
 
-    /** Security ratio (capacity over required) that is safe, and the one that is hopeless. */
-    private const val SAFETY_OK = 1.5
-    private const val SAFETY_HOPELESS = 0.5
+    private fun effectiveWidthMm(widthMm: Double, board: Posterboard) = maxOf(0.0, widthMm - 2 * board.edgeLossMm)
+
+    /** Out-of-plane load, in N, one bridge carries in tension/shear: strength times the surviving cross-section over the root stress concentration. */
+    fun bridgeForceN(widthMm: Double, board: Posterboard = Posterboard()): Double =
+        board.tensileMpa * board.thicknessMm * effectiveWidthMm(widthMm, board) / board.rootConcentration
+
+    /** Bending moment, in N·mm, a bridge root resists before it tears: bending strength times the section modulus w·t²/6, over the concentration. */
+    fun bridgeMomentNmm(widthMm: Double, board: Posterboard = Posterboard()): Double =
+        board.bendingMpa * board.thicknessMm * board.thicknessMm * effectiveWidthMm(widthMm, board) / (6 * board.rootConcentration)
 
     /**
-     * Load a set of parallel bridges can carry, as an equivalent solid width in mm. Each bridge
-     * loses [EDGE_LOSS_MM] along both edges, so capacity grows smoothly with width and thin bridges
-     * are worth proportionally less, with no cutoff: two 1.0 mm bridges outweigh one 1.5 mm bridge.
-     * Independent of the minimum-bridge setting, which is the artist's preference, not a failure limit.
+     * Largest out-of-plane load, in N at the island's centre, its bridges can hold. Statics of a rigid
+     * island on bridges: bridge i takes a share R_i of the load, 0 ≤ R_i ≤ [bridgeForceN]; the shares
+     * sum to the load, and their moment about the island's centre, Σ R_i·offset_i, must be taken by
+     * the bridge roots in bending, at most Σ [bridgeMomentNmm]. The bridges can shift load between
+     * themselves, so the capacity is the largest ΣR meeting both limits. Bridges on opposite sides
+     * balance their moments and hold the sum of their forces; bridges all on one side cannot, so a
+     * lone bridge holds only M/d, a hinge. No width cutoff: strength is continuous in width and
+     * reaches zero only when edge loss eats the strip.
+     *
+     * Solved through the dual of that small convex programme, g(λ) = Σ F_i·max(0, 1 − λ·offset_i)
+     * + M·|λ|, whose minimum equals the capacity; nested ternary search finds it.
      */
-    fun bridgeCapacityMm(widthsMm: List<Double>): Double =
-        widthsMm.sumOf { maxOf(0.0, it - 2 * EDGE_LOSS_MM) }
+    fun holdingForceN(bridges: List<BridgeSupport>, board: Posterboard = Posterboard()): Double {
+        val forces = bridges.map { bridgeForceN(it.widthMm, board) }
+        val total = forces.sum()
+        if (total <= 0.0) return 0.0
+        val moment = bridges.sumOf { bridgeMomentNmm(it.widthMm, board) }
+        fun dual(lx: Double, ly: Double): Double {
+            var sum = moment * kotlin.math.sqrt(lx * lx + ly * ly)
+            for ((i, b) in bridges.withIndex()) sum += forces[i] * maxOf(0.0, 1.0 - (lx * b.offsetXMm + ly * b.offsetYMm))
+            return sum
+        }
+        val range = minOf(1e4, total / maxOf(moment, 1e-9)) // the optimum satisfies M·|λ| ≤ ΣF
+        fun minimise(f: (Double) -> Double): Double {
+            var lo = -range
+            var hi = range
+            repeat(80) {
+                val m1 = lo + (hi - lo) / 3
+                val m2 = hi - (hi - lo) / 3
+                if (f(m1) < f(m2)) hi = m2 else lo = m1
+            }
+            return f((lo + hi) / 2)
+        }
+        return minOf(total, minimise { lx -> minimise { ly -> dual(lx, ly) } })
+    }
 
-    /** Capacity over what an island of [areaMm2] needs: 1.0 is just enough, from 1.5 it is safe. */
-    fun islandSecurity(capacityMm: Double, areaMm2: Double): Double =
-        capacityMm / maxOf(MIN_REQUIRED_MM, CAPACITY_PER_MM2 * areaMm2)
+    /** Safety factor of an island of [areaMm2]: holding force over the lift pressure on its area. 3 or more is safe, 1 or less fails. */
+    fun islandSecurity(holdingN: Double, areaMm2: Double, board: Posterboard = Posterboard()): Double =
+        holdingN / maxOf(1e-9, board.liftPressureKpa / 1000.0 * areaMm2)
+
+    /** Squared pixel distance from every pixel to the nearest [features] pixel (exact Euclidean transform); huge when there are none. */
+    private fun distanceSquared(features: BooleanArray, w: Int, h: Int): DoubleArray {
+        val big = 1e12
+        val d = DoubleArray(w * h) { if (features[it]) 0.0 else big }
+        val size = maxOf(w, h)
+        val f = DoubleArray(size)
+        val out = DoubleArray(size)
+        val v = IntArray(size)
+        val z = DoubleArray(size + 1)
+        fun pass(length: Int, index: (Int) -> Int) {
+            for (q in 0 until length) f[q] = d[index(q)]
+            var k = 0
+            v[0] = 0; z[0] = -big; z[1] = big
+            for (q in 1 until length) {
+                var s: Double
+                while (true) {
+                    val p = v[k]
+                    s = ((f[q] + q.toDouble() * q) - (f[p] + p.toDouble() * p)) / (2.0 * q - 2.0 * p)
+                    if (s <= z[k]) k-- else break
+                }
+                k++
+                v[k] = q; z[k] = s; z[k + 1] = big
+            }
+            k = 0
+            for (q in 0 until length) {
+                while (z[k + 1] < q) k++
+                val dq = (q - v[k]).toDouble()
+                out[q] = dq * dq + f[v[k]]
+            }
+            for (q in 0 until length) d[index(q)] = out[q]
+        }
+        for (x in 0 until w) pass(h) { y -> y * w + x }
+        for (y in 0 until h) pass(w) { x -> y * w + x }
+        return d
+    }
 
     /** Heat colour for a danger in 0..1: green at 0, yellow at 0.5, red at 1. Out-of-range input is clamped. */
     fun heat(danger: Float): Int {
@@ -78,9 +174,12 @@ object StencilInspection {
      *   below [minimumStockMm], green from four times that. Widths are screened along rows,
      *   columns and both diagonals, and the thinnest one counts. A screening heuristic, not a
      *   material-strength analysis.
-     * - Bridged island (stock body, not touching the sheet edge): scored by its bridges, the thin
-     *   stock links it shares with another body. See [bridgeCapacityMm] and [islandSecurity]; green
-     *   from 1.5, red at 0.5 or less. Bridges are judged per island, not through chains of islands.
+     * - Bridged island (a stock body not touching the sheet edge): an engineering check against a
+     *   [Posterboard]. Bodies come from flooding the distance-to-opening map;
+     *   a narrow neck between two bodies is a bridge, however short. Each bridge is a strip
+     *   whose strength and root bending follow from its width ([holdingForceN]); the island's
+     *   safety factor is that holding force over the lift pressure on its area ([islandSecurity]),
+     *   green from 3, red at 1 or less. Bridges are judged per island, not through chains of islands.
      * - Openings under 1.5 mm: [FINE_DANGER]. Every other opening is [OPENING].
      *
      * All geometry comes from [Separation.mask], not finished-colour indices. No masks change.
@@ -91,6 +190,7 @@ object StencilInspection {
         sheet: Int,
         physicalWidthMm: Double,
         minimumStockMm: Double,
+        board: Posterboard = Posterboard(),
     ): CutInspection {
         val w = separation.width
         val h = separation.height
@@ -157,80 +257,137 @@ object StencilInspection {
             }
         }
 
-        // Island security. Bodies are four-connected stock with no thin parts; bridges are four-connected
-        // thin stock. A bridge supports every body it touches when it touches at least two.
-        val thin = BooleanArray(n) { !mask[it] && thickness[it] < BRIDGE_MAX_MM }
-        val body = IntArray(n)
-        val bodyArea = ArrayList<Int>()
-        val bodyAnchored = ArrayList<Boolean>()
-        for (start in 0 until n) {
-            if (mask[start] || thin[start] || body[start] != 0) continue
-            val id = bodyArea.size + 1
-            var head = 0
-            var tail = 0
-            queue[tail++] = start
-            body[start] = id
-            var anchored = false
-            while (head < tail) {
-                val index = queue[head++]
-                val x = index % w
-                val y = index / w
-                if (x == 0 || x == w - 1 || y == 0 || y == h - 1) anchored = true
-                fun visit(next: Int) {
-                    if (body[next] == 0 && !mask[next] && !thin[next]) {
-                        body[next] = id
-                        queue[tail++] = next
+        // Island security. Segment the stock by flooding its distance-to-opening map from the thickest
+        // pixel outward (a merge tree). Two floods meeting at a saddle merge into one body unless the
+        // saddle is a neck: under 8 mm across and under 60% of the smaller body's radius. Necks stay
+        // as bridges between bodies, however short they are.
+        val distance = distanceSquared(mask, w, h)
+        val limit = (w + h).toDouble()
+        val key = IntArray(n) { if (mask[it]) -1 else (minOf(kotlin.math.sqrt(distance[it]), limit) * 8).toInt() }
+        val keyCount = (limit * 8).toInt() + 2
+        val bucketStart = IntArray(keyCount + 1)
+        for (k in key) if (k >= 0) bucketStart[k + 1]++
+        // Descending order: the thickest stock first.
+        val order = IntArray(key.count { it >= 0 })
+        run {
+            val fill = IntArray(keyCount + 1)
+            var running = 0
+            for (k in keyCount - 1 downTo 0) { fill[k] = running; running += bucketStart[k + 1] }
+            for (i in 0 until n) if (key[i] >= 0) order[fill[key[i]]++] = i
+        }
+        val parent = IntArray(n) { it }
+        val peak = FloatArray(n)
+        val done = BooleanArray(n)
+        fun find(x: Int): Int {
+            var root = x
+            while (parent[root] != root) root = parent[root]
+            var c = x
+            while (parent[c] != root) { val next = parent[c]; parent[c] = root; c = next }
+            return root
+        }
+        val neckLimitPx = BRIDGE_MAX_MM / 2 / mmPerPixel
+        for (p in order) {
+            val d = minOf(kotlin.math.sqrt(distance[p]), limit)
+            peak[p] = d.toFloat()
+            done[p] = true
+            val x = p % w
+            val y = p / w
+            fun meet(q: Int) {
+                if (!done[q]) return
+                val a = find(p)
+                val b = find(q)
+                if (a == b) return
+                if (d >= neckLimitPx || d >= NECK_RATIO * minOf(peak[a], peak[b])) {
+                    parent[b] = a
+                    peak[a] = maxOf(peak[a], peak[b])
+                }
+            }
+            if (x > 0) meet(p - 1)
+            if (x + 1 < w) meet(p + 1)
+            if (y > 0) meet(p - w)
+            if (y + 1 < h) meet(p + w)
+        }
+        val body = IntArray(n) { -1 } // region index per stock pixel
+        val rootIndex = HashMap<Int, Int>()
+        for (i in 0 until n) if (!mask[i]) body[i] = rootIndex.getOrPut(find(i)) { rootIndex.size }
+        val bodies = rootIndex.size
+        val bodyArea = IntArray(bodies)
+        val bodyAnchored = BooleanArray(bodies)
+        val centreX = DoubleArray(bodies)
+        val centreY = DoubleArray(bodies)
+        for (i in 0 until n) {
+            val id = body[i]
+            if (id < 0) continue
+            val x = i % w
+            val y = i / w
+            bodyArea[id]++
+            centreX[id] += x.toDouble()
+            centreY[id] += y.toDouble()
+            if (x == 0 || x == w - 1 || y == 0 || y == h - 1) bodyAnchored[id] = true
+        }
+        for (k in 0 until bodies) { centreX[k] /= bodyArea[k]; centreY[k] /= bodyArea[k] }
+        // Interfaces between neighbouring bodies are the bridges. Group the touching pixel pairs of each
+        // body pair into connected cuts; the pixels on one side of a cut count its width.
+        val edges = HashMap<Long, ArrayList<IntArray>>() // (low body, high body) -> [low pixel, high pixel]
+        fun touch(p: Int, q: Int) {
+            val a = body[p]
+            val b = body[q]
+            if (a < 0 || b < 0 || a == b) return
+            val key2 = if (a < b) a.toLong() shl 32 or b.toLong() else b.toLong() shl 32 or a.toLong()
+            edges.getOrPut(key2) { ArrayList() } += if (a < b) intArrayOf(p, q) else intArrayOf(q, p)
+        }
+        for (i in 0 until n) {
+            if (mask[i]) continue
+            if (i % w + 1 < w) touch(i, i + 1)
+            if (i + w < n) touch(i, i + w)
+        }
+        val support = List(bodies) { ArrayList<BridgeSupport>() }
+        for ((pair, list) in edges) {
+            val lowId = (pair ushr 32).toInt()
+            val highId = (pair and 0xFFFFFFFFL).toInt()
+            val at = HashMap<Int, ArrayList<Int>>() // low-side pixel -> edge indices
+            for ((e, edge) in list.withIndex()) at.getOrPut(edge[0]) { ArrayList() } += e
+            val taken = BooleanArray(list.size)
+            for (first in list.indices) {
+                if (taken[first]) continue
+                val cut = ArrayList<Int>()
+                val stack = ArrayList<Int>()
+                stack += first
+                taken[first] = true
+                while (stack.isNotEmpty()) {
+                    val e = stack.removeAt(stack.size - 1)
+                    cut += e
+                    val px = list[e][0] % w
+                    val py = list[e][0] / w
+                    for (dy in -1..1) for (dx in -1..1) {
+                        val nx = px + dx
+                        val ny = py + dy
+                        if (nx !in 0 until w || ny !in 0 until h) continue
+                        for (other in at[ny * w + nx].orEmpty()) if (!taken[other]) { taken[other] = true; stack += other }
                     }
                 }
-                if (x > 0) visit(index - 1)
-                if (x + 1 < w) visit(index + 1)
-                if (y > 0) visit(index - w)
-                if (y + 1 < h) visit(index + w)
+                val lowSide = cut.map { list[it][0] }.toSet()
+                val highSide = cut.map { list[it][1] }.toSet()
+                val widthMm = maxOf(1, minOf(lowSide.size, highSide.size)) * mmPerPixel
+                val all = lowSide + highSide
+                val cx = all.sumOf { (it % w).toDouble() } / all.size
+                val cy = all.sumOf { (it / w).toDouble() } / all.size
+                support[lowId] += BridgeSupport(widthMm, (cx - centreX[lowId]) * mmPerPixel, (cy - centreY[lowId]) * mmPerPixel)
+                support[highId] += BridgeSupport(widthMm, (cx - centreX[highId]) * mmPerPixel, (cy - centreY[highId]) * mmPerPixel)
             }
-            bodyArea += tail
-            bodyAnchored += anchored
         }
-        val support = List(bodyArea.size) { ArrayList<Double>() }
-        val seen = BooleanArray(n)
-        for (start in 0 until n) {
-            if (!thin[start] || seen[start]) continue
-            var head = 0
-            var tail = 0
-            queue[tail++] = start
-            seen[start] = true
-            var neck = Double.POSITIVE_INFINITY
-            val touching = HashSet<Int>()
-            while (head < tail) {
-                val index = queue[head++]
-                val x = index % w
-                val y = index / w
-                neck = minOf(neck, thickness[index])
-                fun visit(next: Int) {
-                    if (body[next] > 0) touching += body[next]
-                    else if (thin[next] && !seen[next]) {
-                        seen[next] = true
-                        queue[tail++] = next
-                    }
-                }
-                if (x > 0) visit(index - 1)
-                if (x + 1 < w) visit(index + 1)
-                if (y > 0) visit(index - w)
-                if (y + 1 < h) visit(index + w)
-            }
-            if (touching.size >= 2) for (id in touching) support[id - 1] += neck
-        }
-        val islandDanger = FloatArray(bodyArea.size)
+        val islandDanger = FloatArray(bodies)
         var weak = 0
-        for (k in bodyArea.indices) {
+        for (k in 0 until bodies) {
             if (bodyAnchored[k]) continue
-            val widths = support[k]
-            val safety = islandSecurity(bridgeCapacityMm(widths), bodyArea[k] * mmPerPixel * mmPerPixel)
+            val areaMm2 = bodyArea[k] * mmPerPixel * mmPerPixel
+            val safety = islandSecurity(holdingForceN(support[k], board), areaMm2, board)
             islandDanger[k] = ((SAFETY_OK - safety) / (SAFETY_OK - SAFETY_HOPELESS)).toFloat().coerceIn(0f, 1f)
-            if (widths.isNotEmpty() && islandDanger[k] >= 0.5f) weak++
+            if (support[k].isNotEmpty() && islandDanger[k] >= 0.5f) weak++
         }
         for (i in 0 until n) {
             val id = body[i]
-            if (id > 0 && !bodyAnchored[id - 1]) danger[i] = maxOf(danger[i], islandDanger[id - 1])
+            if (id >= 0 && !bodyAnchored[id]) danger[i] = maxOf(danger[i], islandDanger[id])
         }
 
         // Four-connected components: loose stock islands go fully red, tiny openings turn warm.

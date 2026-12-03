@@ -94,23 +94,39 @@ class StencilInspectionTest {
     }
 
     @Test
-    fun islandSecurityGrowsSmoothlyWithEveryBridge() {
+    fun islandHeldOnOppositeSidesIsSafeButOneBridgeOrOneSideIsNot() {
         val centre = 14 * 30 + 14
-        val one = heldIsland(listOf(13..14 to 8))
-        val two = heldIsland(listOf(13..14 to 8, 13..14 to 21))
-        val twoPlusThin = heldIsland(listOf(13..14 to 8, 14..14 to 21))
+        val one = heldIsland(listOf(14..15 to 8))
+        val opposite = heldIsland(listOf(14..15 to 8, 14..15 to 21))
+        val sameSide = heldIsland(listOf(12..13 to 8, 16..17 to 8))
         assertEquals(1, one.weakIslands)
-        assertEquals(StencilInspection.SAFE, two.image.pixels[centre])
-        // A thin extra bridge still helps; it is never a penalty.
-        assertEquals(0, twoPlusThin.weakIslands)
+        assertEquals(0, opposite.weakIslands)
+        assertEquals(StencilInspection.SAFE, opposite.image.pixels[centre])
+        assertEquals(1, sameSide.weakIslands)
     }
 
     @Test
-    fun capacityHasNoCutoffAndTwoWeakBridgesBeatOneBorderlineBridge() {
-        assertTrue(StencilInspection.bridgeCapacityMm(listOf(1.0, 1.0)) > StencilInspection.bridgeCapacityMm(listOf(1.5)))
-        assertEquals(0.0, StencilInspection.bridgeCapacityMm(listOf(0.3)))
-        assertTrue(StencilInspection.bridgeCapacityMm(listOf(1.01)) > StencilInspection.bridgeCapacityMm(listOf(1.0)))
-        assertTrue(StencilInspection.islandSecurity(2.0, 400.0) < StencilInspection.islandSecurity(2.0, 100.0))
+    fun holdingForceFollowsPosterboardStatics() {
+        val board = Posterboard()
+        val up = BridgeSupport(1.0, 0.0, -5.0)
+        val down = BridgeSupport(1.0, 0.0, 5.0)
+        // Opposite bridges cancel the moment and hold the sum of their forces.
+        assertEquals(2 * StencilInspection.bridgeForceN(1.0, board), StencilInspection.holdingForceN(listOf(up, down), board), 1e-4)
+        // The same bridges side by side are limited by root bending.
+        val sideBySide = StencilInspection.holdingForceN(listOf(up, up), board)
+        assertTrue(sideBySide < StencilInspection.holdingForceN(listOf(up, down), board) / 10)
+        // A lone bridge holds M / d exactly.
+        assertEquals(StencilInspection.bridgeMomentNmm(1.0, board) / 5.0, StencilInspection.holdingForceN(listOf(up), board), 1e-4)
+        // Two weak 1.0 mm bridges on opposite sides outhold one 1.5 mm bridge; nothing is a cutoff.
+        val borderline = StencilInspection.holdingForceN(listOf(BridgeSupport(1.5, 0.0, -5.0)), board)
+        assertTrue(StencilInspection.holdingForceN(listOf(up, down), board) > borderline)
+        assertTrue(StencilInspection.bridgeForceN(1.01, board) > StencilInspection.bridgeForceN(1.0, board))
+        assertEquals(0.0, StencilInspection.bridgeForceN(0.3, board))
+        // A small imbalance is absorbed by shifting load between the bridges rather than collapsing the island.
+        val skewed = StencilInspection.holdingForceN(listOf(up, BridgeSupport(1.0, 0.0, 6.0)), board)
+        assertTrue(skewed > 0.9 * StencilInspection.holdingForceN(listOf(up, down), board))
+        // Heavier island, lower safety factor.
+        assertTrue(StencilInspection.islandSecurity(5.0, 400.0, board) < StencilInspection.islandSecurity(5.0, 100.0, board))
     }
 
     @Test
