@@ -2,7 +2,7 @@
 
 Turn any image into stencil layers to make stencils of ANY size.
 
-A Compose Multiplatform app: Android, and an installable web app. The stencil tool began in
+A Compose Multiplatform app: Android, desktop (Windows, macOS, Linux), and an installable web app. The stencil tool began in
 [GraffitiXR](https://github.com/HereLiesAz/GraffitiXR) and was carried over without OpenCV, so the
 same Kotlin makes the same stencil on every target.
 
@@ -305,8 +305,9 @@ again for two seconds while it stays in view. A barcode can also be typed.
 | Module | What it is |
 |---|---|
 | `core` | The stencil pipeline. Pure Kotlin (`jvm`, `wasmJs`), no platform dependencies. |
-| `composeApp` | The app: UI and state, shared by Android and the web. Produces the web build. |
+| `composeApp` | The app: UI and state, shared by Android, desktop and the web. Produces the web build. |
 | `androidApp` | The Android wrapper: an Activity and a manifest. |
+| `desktopApp` | The desktop wrapper: a window, and the native installers (Deb, Msi, Dmg). |
 | `models` | Bundled U²-Net subject model and licence, and the paint catalogue; depth ONNX is downloaded on demand. |
 | `tools/golden` | Generates the OpenCV fixtures the pipeline is tested against. |
 | `tools/catalogue` | Builds `models/paints.tsv` from the research data in `source/`. |
@@ -318,14 +319,47 @@ again for two seconds while it stays in view. A barcode can also be typed.
 ./gradlew :composeApp:wasmJsBrowserDevelopmentRun  # web, served locally
 ./gradlew :composeApp:wasmJsBrowserDistribution    # web, static bundle in composeApp/build/dist
 ./gradlew :androidApp:assembleDebug                # Android APK
+./gradlew :desktopApp:run                          # desktop app, from source
+./gradlew :composeApp:desktopTest                  # common tests on the desktop JVM
+./gradlew :desktopApp:packageDistributionForCurrentOS  # installer for this operating system
 ~~~
 
 Android builds need the SDK (`sdk.dir` in `local.properties`, or `ANDROID_HOME`).
 
+## Desktop (Windows, macOS, Linux)
+
+The same app, in a window: Compose Desktop on the JVM, with the platform code in
+`composeApp/src/desktopMain` and the entry point in `desktopApp`.
+
+- **Install.** Each GitHub release carries `StencilArtist-<version>-windows-x64.msi`,
+  `StencilArtist-<version>-macos-arm64.dmg` and `StencilArtist-<version>-linux-amd64.deb`
+  (Linux: `sudo apt install ./StencilArtist-*-linux-amd64.deb`). They include their own Java runtime; nothing
+  else needs installing. The desktop workflow (`.github/workflows/desktop-release.yml`)
+  builds them and attaches them to the release.
+- **The installers are unsigned.** Windows SmartScreen says "Windows protected your PC" (choose More info, then
+  Run anyway); macOS Gatekeeper says the app "can't be opened" (right-click the app and choose Open, or allow it
+  under System Settings, Privacy & Security). The macOS build is for the architecture of the runner that built it
+  (Apple silicon). Installers are not notarised, and there is no automatic update on desktop: install the new
+  release over the old one.
+- **Build.** `./gradlew :desktopApp:packageDistributionForCurrentOS` makes the installer for the operating
+  system you are on (Deb needs `fakeroot` and `dpkg-deb`; Msi needs the WiX Toolset 3; Dmg needs macOS) in
+  `desktopApp/build/compose/binaries/main/`. `./gradlew :desktopApp:createDistributable` makes the app folder
+  alone. The version is `version.properties` (or `-PversionName=`); installers take its first three numbers, and
+  macOS shows 0.x.y as 1.x.y because `jpackage` refuses a version that starts with 0.
+- **Run from source.** `./gradlew :desktopApp:run`.
+- **How it differs.** Images open and files save through the operating system's own dialogs (PNG, JPEG, GIF and
+  BMP open; WebP and HEIC do not). Work, settings and imported models live in your data folder
+  (`%LOCALAPPDATA%\StencilArtist`, `~/Library/Application Support/StencilArtist`, `~/.local/share/stencil-artist`);
+  the depth model is downloaded on first use into the cache folder, hash-checked, as on Android. U2-Net and the
+  paint catalogue are bundled. Models run on ONNX Runtime for the JVM (CPU). Scanning a can needs a camera, which the
+  desktop app does not use: the scanner says so and the barcode field is the way in. StencilPack "send" is a save
+  dialog. Nothing is uploaded. Not tested: macOS and Windows packages (they build only on those systems, in CI).
+
 ## Automation
 
 Workflows come from the central [`HereLiesAz/workflows`](https://github.com/HereLiesAz/workflows)
-catalog; see `.github/WORKFLOW_POLICY.md`.
+catalog; see `.github/WORKFLOW_POLICY.md`. The desktop release workflow is the exception: it lives here until a
+central equivalent (`desktop-package`) is bound.
 
 ## Android updates
 
