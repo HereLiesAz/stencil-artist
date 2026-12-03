@@ -181,8 +181,8 @@ def main():
     try:
         device.choose_photo()
         device.shot("02-subject")
-        # Progress shows in place on the canvas; the Export Hero is enabled once the stencil is made.
-        device.wait("Export")
+        # Progress shows in place on the canvas; Export is in the menu.
+        device.wait("Menu")
         for tool in ("Subject", "Colour", "Light", "Edges", "Check"):
             device.tap(tool + " tool")
             device.shot("tool-" + tool.lower())
@@ -191,11 +191,12 @@ def main():
         device.wait("4 layers")  # the import default
         device.tap("Fewer layers", scroll=True)
         device.wait("3 layers")
-        device.wait("Export")
+        device.wait("Menu")
         time.sleep(1.5)  # history records a change once it has settled
         device.tap("Undo")
         device.wait("4 layers")
-        device.wait("Export")
+        device.wait("Menu")
+        device.tap("Menu")
         device.tap("Export")
         device.shot("export-sheet")
         composite = device.save("PNG", "Save PNG", filenames[0])

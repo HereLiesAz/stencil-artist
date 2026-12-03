@@ -93,6 +93,7 @@ internal fun StudioCanvas(
     gesture: CanvasGesture,
     wipe: Float,
     onWipe: (Float) -> Unit,
+    divider: Boolean,
     view: ViewTransform,
     onView: (ViewTransform) -> Unit,
     modifier: Modifier = Modifier,
@@ -105,7 +106,7 @@ internal fun StudioCanvas(
     val changeWipe by rememberUpdatedState(onWipe)
     val wipeShown = before != null && after != null
     val currentWipe by rememberUpdatedState(wipe)
-    val wipeable by rememberUpdatedState(wipeShown)
+    val wipeable by rememberUpdatedState(wipeShown && divider)
     val density = LocalDensity.current
     val grab = with(density) { WIPE_GRAB.toPx() }
     val inset = with(density) { 18.dp.toPx() }
@@ -228,6 +229,7 @@ internal fun StudioCanvas(
                 if (wipe > 0f) clipRect(left = rect.left, top = rect.top, right = x, bottom = rect.bottom) {
                     drawImage(before, dstOffset = offset, dstSize = extent)
                 }
+                if (divider) {
                 val halo = Color.Black.copy(alpha = .6f)
                 val ink = Color.White
                 drawLine(halo, Offset(x, rect.top), Offset(x, rect.bottom), strokeWidth = 3.dp.toPx())
@@ -241,6 +243,7 @@ internal fun StudioCanvas(
                     drawLine(ink, tip, tip + Offset(-side * a, -a), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
                     drawLine(ink, tip, tip + Offset(-side * a, a), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
                 }
+                }
             }
             val brush = gesture as? CanvasGesture.Brush
             if (brush != null && stroke.isNotEmpty() && imageW > 0) {
@@ -250,7 +253,7 @@ internal fun StudioCanvas(
                 for (i in 1 until stroke.size) drawLine(brush.ink, at(stroke[i - 1]), at(stroke[i]), strokeWidth = width, cap = StrokeCap.Round)
             }
         }
-        if (wipeShown && size.width > 0) {
+        if (wipeShown && divider && size.width > 0) {
             // The divider as an accessible slider: its value is how much of the original shows.
             val rect = CanvasGeometry.imageRect(imageW, imageH, size.width.toFloat(), size.height.toFloat(), view)
             val (x, y) = knobAt(rect, wipe, size.width.toFloat(), size.height.toFloat(), inset)

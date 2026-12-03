@@ -179,8 +179,19 @@ def click(page, name, timeout=30000):
 
 
 def wait_ready(page, timeout=300000):
-    """The Export Hero is gated on a finished stencil; its enabled state says when the work has settled."""
-    expect(control(page, "Export")).to_be_enabled(timeout=timeout)
+    """Export is in the menu and always opens; the studio has settled once its progress notes are gone."""
+    control(page, "Menu").wait_for(state="visible", timeout=timeout)
+    page.wait_for_timeout(1500)
+    expect(page.get_by_label(re.compile("Making the stencil|Updating stencil|Working")).first).to_be_hidden(timeout=timeout)
+
+
+def open_export(page):
+    """Open the Export sheet from the menu."""
+    click(page, "Menu")
+    control(page, "Export").wait_for(state="visible", timeout=10000)
+    page.wait_for_timeout(500)
+    click(page, "Export")
+    page.wait_for_timeout(500)
 
 
 def canvas_point(width, height, fx, fy):
@@ -289,9 +300,9 @@ def smoke(browser, url, width, height, directory, profile=False):
         for attempt in range(6):
             # A tap while Export waits escorts to the reason instead of opening the sheet; retry until it opens.
             wait_ready(page)
-            click(page, "Export")
+            open_export(page)
             try:
-                control(page, "Close export").wait_for(state="attached", timeout=5000)
+                control(page, "Close export").wait_for(state="attached", timeout=30000)
                 break
             except Exception:
                 if attempt == 5:
@@ -408,7 +419,7 @@ def smoke(browser, url, width, height, directory, profile=False):
                     raise AssertionError(f"Invalid {format} output: {problem}") from None
         click(page, "Close")
         control(page, "Close export").wait_for(state="detached", timeout=10000)
-        control(page, "Export").wait_for(state="visible")
+        control(page, "Menu").wait_for(state="visible")
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:
             assert any("status=ok " in record and "total_ms=" in record for record in records)

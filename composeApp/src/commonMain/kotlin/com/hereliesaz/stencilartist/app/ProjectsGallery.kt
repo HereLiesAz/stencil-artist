@@ -65,7 +65,6 @@ internal fun ProjectsGallery(
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var changes by remember { mutableIntStateOf(0) }
-    var licences by remember { mutableStateOf(false) }
     val entries by produceState<List<ProjectEntry>?>(null, library, revision, changes) {
         value = try { library.entries() } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Throwable) { onFailure("Couldn't read saved versions: ${describeFailure(error)}"); emptyList() }
@@ -105,9 +104,7 @@ internal fun ProjectsGallery(
                 }
             }
         }
-        OutlinedButton(onClick = { licences = true }, modifier = Modifier.touchTarget()) { Text("Licences") }
     }
-    if (licences) LicencesScreen { licences = false }
 }
 
 @Composable

@@ -30,7 +30,7 @@ with `-PpaintsLicenceCleared=false`.
   place the light. While a paint colour is open in Colour, tap the picture to pick from it.
   The area selector is deterministic, not a semantic object-recognition model.
 - **Undo and redo** in the top bar cover every tool: mask and depth strokes, looks, layer count,
-  light, edges and paint colours. **Projects** keeps named versions of the work with thumbnails;
+  light, edges and paint colours. The menu (three bars) opens **Projects**, which keeps named versions of the work with thumbnails;
   each can be opened, renamed or deleted, and a delete can be taken back for a moment.
 - **Looks** (Natural, Bold, Two tone, Pop, Brush) set mode, layer count and adjustments in one tap.
   A new image opens with defaults suited to it, so most pictures need no settings at all.

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -37,6 +38,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -195,6 +198,7 @@ fun App() {
         OnAppBackground { flushRequests.trySend(Unit) }
         var ready by remember { mutableStateOf(false) }
         var gallery by remember { mutableStateOf(false) }
+        var about by remember { mutableStateOf(false) }
         var libraryRevision by remember { mutableIntStateOf(0) }
         // The work as it was last kept in the gallery, so replacing it only keeps a copy when it changed.
         var kept by remember { mutableStateOf<StencilSnapshot?>(null) }
@@ -318,9 +322,10 @@ fun App() {
                         onOpenImage = pick, onSaveVersion = ::saveVersion, onOpenVersion = ::openVersion,
                         onBack = { gallery = false }, onFailure = state::fail,
                     )
-                    state.source == null -> EmptyStudio(pick) { gallery = true }
-                    else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onUndo = { step(true) }, onRedo = { step(false) })
+                    state.source == null -> EmptyStudio(pick, onProjects = { gallery = true }, onAbout = { about = true })
+                    else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onUndo = { step(true) }, onRedo = { step(false) })
                 }
+                if (about) AboutScreen { about = false }
             }
         }
     } }
@@ -334,7 +339,7 @@ private const val EDIT_SETTLE_MS = 250L
 
 /** First run, or nothing open: one line and one action. */
 @Composable
-private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit) {
+private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () -> Unit) {
     HeroAudit("Start")
     Box(Modifier.fillMaxSize().checkerboard(), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.l)) {
@@ -349,6 +354,9 @@ private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit) {
             TextButton(onClick = onProjects, modifier = Modifier.touchTarget()) {
                 Text("Saved projects", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            TextButton(onClick = onAbout, modifier = Modifier.touchTarget()) {
+                Text("About", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -361,31 +369,37 @@ private fun Studio(
     history: EditHistory<StencilSnapshot>,
     exports: ExportController,
     onProjects: () -> Unit,
+    onAbout: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
 ) {
-    HeroAudit("Studio")
+    var menuOpen by remember { mutableStateOf(false) }
+    // No Hero here: the studio is editing, and Export lives in the menu. The Export sheet carries its own.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= WIDE_LAYOUT
         val trayMax = maxHeight * .42f
         Column(Modifier.fillMaxSize()) {
-            TopBar(state, history, exports, onProjects, onUndo, onRedo, onExport = { ui.exportOpen = true })
+            TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
-                    CanvasHost(state, ui, Modifier.weight(1f).fillMaxHeight())
+                    CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
                     Column(Modifier.width(360.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
                         ToolBar(state, ui)
                         ToolTray(state, ui, Modifier.weight(1f).fillMaxWidth())
                     }
                 }
             } else {
-                CanvasHost(state, ui, Modifier.weight(1f).fillMaxWidth())
+                CanvasHost(state, ui, zoomControls = false, Modifier.weight(1f).fillMaxWidth())
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
                     ToolTray(state, ui, Modifier.fillMaxWidth().heightIn(max = trayMax))
                     ToolBar(state, ui)
                 }
             }
         }
+        if (menuOpen) MenuSheet(
+            onClose = { menuOpen = false }, onProjects = onProjects,
+            onExport = { ui.exportOpen = true }, onAbout = onAbout,
+        )
         if (ui.exportOpen) ExportSheet(state, ui, exports) { ui.exportOpen = false }
     }
 }
@@ -393,41 +407,108 @@ private fun Studio(
 @Composable
 private fun TopBar(
     state: StencilState,
+    ui: StudioUi,
     history: EditHistory<StencilSnapshot>,
     exports: ExportController,
-    onProjects: () -> Unit,
+    wide: Boolean,
+    onMenu: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
-    onExport: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs),
-        horizontalArrangement = Arrangement.spacedBy(Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(onClick = onProjects, contentPadding = PaddingValues(horizontal = Space.m), modifier = Modifier.touchTarget()) {
-            Text("Projects", color = scheme.onSurface)
-        }
-        val warning = state.workspaceWarning
-        val saved = when {
-            warning != null -> "Not saved"
-            state.workspaceSaved -> "Saved"
-            else -> "Saving…"
-        }
-        Text(saved, modifier = Modifier.weight(1f).semantics { contentDescription = saved },
-            style = MaterialTheme.typography.labelSmall, maxLines = 1,
-            color = if (warning == null) scheme.onSurfaceVariant else scheme.error)
+    val warning = state.workspaceWarning
+    val saved = when {
+        warning != null -> "Not saved"
+        state.workspaceSaved -> "Saved"
+        else -> "Saving…"
+    }
+    val sheets = state.editablePalette.map(::Sheet)
+    val gap = Arrangement.spacedBy(Space.xs)
+    @Composable fun RowScope.Menu() = MenuButton(onMenu)
+    @Composable fun RowScope.Swatches() = LayerSwatches(
+        state, sheets, ui.editingLayer, { ui.editingLayer = it },
+        Modifier.weight(1f), size = TOUCH_MIN_DP.dp,
+    )
+    @Composable fun RowScope.Previews() {
+        PreviewButton("1", "Original picture", ui.wipe >= .5f) { ui.wipe = if (ui.wipe >= .5f) 0f else 1f }
+        PreviewButton("2", "Stencil", ui.wipe < .5f) { ui.wipe = if (ui.wipe < .5f) 1f else 0f }
+    }
+    @Composable fun RowScope.Status() = Text(saved, modifier = Modifier.semantics { contentDescription = saved },
+        style = MaterialTheme.typography.labelSmall, maxLines = 1,
+        color = if (warning == null) scheme.onSurfaceVariant else scheme.error)
+    @Composable fun RowScope.Actions() {
         HistoryButton("Undo", history.canUndo, mirrored = false, onClick = onUndo)
         HistoryButton("Redo", history.canRedo, mirrored = true, onClick = onRedo)
-        ConveyAction(
-            onClick = onExport,
-            weight = ConveyWeight.Hero,
-            gate = conveyGateOf(EXPORT_GATE, exports.ready),
-            purpose = "Choose a format and save the stencil",
-            produces = ConveyOutcome.StateChange("the export sheet opens"),
-        ) { Text("Export") }
     }
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+            Menu(); Swatches(); Previews()
+            if (wide) { Status(); Actions() }
+        }
+        if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(Space.s)); Box(Modifier.weight(1f)) { Row { Status() } }; Actions()
+        }
+    }
+}
+
+/** The menu button, as three bars. The menu itself is [MenuSheet], drawn over the studio. */
+@Composable
+private fun RowScope.MenuButton(onOpen: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(
+        Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { contentDescription = "Menu" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            val w = 2.dp.toPx()
+            for (i in 0..2) {
+                val y = size.height * (.2f + .3f * i)
+                drawLine(ink, Offset(0f, y), Offset(size.width, y), strokeWidth = w, cap = StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/**
+ * The menu: Projects, Export, and About with the licences. It is drawn in the studio, not in a popup, so
+ * it is part of the same screen and the same accessibility tree. A tap outside closes it.
+ */
+@Composable
+private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () -> Unit, onAbout: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Close menu", onClick = onClose)
+        .semantics { contentDescription = "Close menu" })
+    Column(
+        Modifier.padding(start = Space.s, top = TOUCH_MIN_DP.dp + Space.m).width(200.dp)
+            .clip(MaterialTheme.shapes.medium).background(scheme.surfaceVariant),
+    ) {
+        for ((name, act) in listOf("Projects" to onProjects, "Export" to onExport, "About" to onAbout)) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = TOUCH_MIN_DP.dp)
+                    .clickable(role = Role.Button) { onClose(); act() }
+                    .padding(horizontal = Space.m),
+                contentAlignment = Alignment.CenterStart,
+            ) { Text(name, color = scheme.onSurface) }
+        }
+    }
+}
+
+/**
+ * Chooses what the preview shows: 1 the original picture, 2 the stencil. Pressing the one already showing
+ * switches to the other.
+ */
+@Composable
+private fun RowScope.PreviewButton(number: String, name: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)
+            .border(if (selected) 2.dp else 1.dp, if (selected) scheme.primary else scheme.outline, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "$number, $name"; this.selected = selected },
+        contentAlignment = Alignment.Center,
+    ) { Text(number, color = if (selected) scheme.primary else scheme.onSurface) }
 }
 
 /** Undo or redo as a curved arrow; its accessible name is the word. */
@@ -500,7 +581,7 @@ private fun ToolBar(state: StencilState, ui: StudioUi) {
  * progress in place: the picture gives way a little while the stencil is remade, and fills back in.
  */
 @Composable
-private fun CanvasHost(state: StencilState, ui: StudioUi, modifier: Modifier) {
+private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean, modifier: Modifier) {
     val source = state.source ?: return
     val shown = ui.shownView(state)
     LaunchedEffect(shown) { if (ui.tool == StudioTool.LIGHT || ui.tool == StudioTool.CHECK) ui.view = shown }
@@ -658,8 +739,20 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, modifier: Modifier) {
     val flat = state.flatLighting
     val guideOn = ui.tool == StudioTool.LIGHT && shown == WorkspaceView.PREPARED && flat.enabled && lightGuideVisible(adjusting, state.updating)
     val guideAlpha by animateFloatAsState(if (guideOn) 1f else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
-    // Each image opens at its whole picture.
-    LaunchedEffect(source) { ui.canvasView = ViewTransform.Identity }
+    // Each image opens where it was last left: its whole picture the first time.
+    val viewStore = rememberKeyValueStore()
+    var viewKey by remember(source) { mutableStateOf<String?>(null) }
+    LaunchedEffect(source) {
+        ui.canvasView = ViewTransform.Identity
+        val key = withContext(Dispatchers.Default) { WorkspaceCodec.sourceKey(source) }
+        ui.canvasView = ViewMemory.load(viewStore, key)
+        viewKey = key
+    }
+    LaunchedEffect(viewKey, ui.canvasView) {
+        val key = viewKey ?: return@LaunchedEffect
+        delay(300)
+        ViewMemory.save(viewStore, key, ui.canvasView)
+    }
 
     Box(modifier.conveyYield(
         if (state.updating) ConveyYield.Determinate(state.processingProgress) else ConveyYield.Idle,
@@ -667,12 +760,12 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, modifier: Modifier) {
     )) {
         StudioCanvas(
             after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
-            wipe = ui.wipe, onWipe = { ui.wipe = it }, view = ui.canvasView, onView = { ui.canvasView = it },
+            wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
             modifier = Modifier.fillMaxSize(),
         )
         if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha)
         CanvasStatus(state, Modifier.align(Alignment.TopCenter).padding(Space.s))
-        ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
+        if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
 }
 

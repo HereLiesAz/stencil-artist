@@ -4,6 +4,7 @@ Use the browser's accessibility tree and native file chooser/download events.
 A transparent input deliberately avoids model inference; depth and physical-device
 checks remain separate acceptance gates. Save screenshots even on failure.
 """
+import re
 import argparse
 import io
 import json
@@ -41,8 +42,19 @@ def click(page, name, timeout=30000):
 
 
 def wait_ready(page, timeout=120000):
-    """The Export Hero is gated on a finished stencil; its enabled state says when the work has settled."""
-    expect(control(page, "Export")).to_be_enabled(timeout=timeout)
+    """Export is in the menu and always opens; the studio has settled once its progress notes are gone."""
+    control(page, "Menu").wait_for(state="visible", timeout=timeout)
+    page.wait_for_timeout(1500)
+    expect(page.get_by_label(re.compile("Making the stencil|Updating stencil|Working")).first).to_be_hidden(timeout=timeout)
+
+
+def open_export(page):
+    """Open the Export sheet from the menu."""
+    click(page, "Menu")
+    control(page, "Export").wait_for(state="visible", timeout=10000)
+    page.wait_for_timeout(500)
+    click(page, "Export")
+    page.wait_for_timeout(500)
 
 
 def layers(page, count, timeout=60000):
@@ -62,9 +74,9 @@ def open_sheet(page):
     from playwright.sync_api import Error as PlaywrightError
     for attempt in range(6):
         wait_ready(page)
-        click(page, "Export")
+        open_export(page)
         try:
-            control(page, "Close export").wait_for(state="attached", timeout=5000)
+            control(page, "Close export").wait_for(state="attached", timeout=30000)
             return
         except PlaywrightError:
             if attempt == 5:
@@ -179,7 +191,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         page.reload(wait_until="load", timeout=90000)
         page.locator("#loading").wait_for(state="detached", timeout=90000)
         page.keyboard.press("Tab")
-        control(page, "Export").wait_for(state="visible", timeout=60000)
+        control(page, "Menu").wait_for(state="visible", timeout=60000)
         assert page.locator("dialog").count() == 0, "A modal dialog appeared after restoring"
         restored = directory / f"{label}-restored.png"
         export_png(page).save_as(restored)
@@ -188,6 +200,7 @@ def smoke(browser, url, width, height, directory, profile=False):
             assert before.convert("RGBA").tobytes() == after.convert("RGBA").tobytes(), "Restored stencil changed"
 
         # Projects: save a named version, delete it, and take the delete back before it lands.
+        click(page, "Menu")
         click(page, "Projects")
         click(page, "Save this version")
         control(page, "Open Untitled").wait_for(state="visible", timeout=30000)
@@ -196,7 +209,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         click(page, "Undo delete", timeout=5000)
         control(page, "Open Untitled").wait_for(state="visible", timeout=10000)
         click(page, "Back to studio")
-        control(page, "Export").wait_for(state="visible")
+        control(page, "Menu").wait_for(state="visible")
         page.screenshot(path=directory / f"{label}-restored-screen.png")
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:
