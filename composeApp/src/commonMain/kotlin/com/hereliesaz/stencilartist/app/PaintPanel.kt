@@ -41,7 +41,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -218,13 +218,13 @@ internal fun FreePaletteEditor(
                 .border(1.dp, scheme.outline, MaterialTheme.shapes.medium).padding(Space.m),
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            Text("Layer ${index + 1}", style = MaterialTheme.typography.titleSmall)
             Label("Spray can colours")
             if (state.catalogue != null) {
                 CanBrowser(
                     state = state,
                     selectedColour = current,
                     requireColour = true,
+                    applyOnTap = true,
                     assignLabel = "Use this can's colour",
                     onPick = { can ->
                         val rgb = can.rgb
@@ -346,8 +346,8 @@ private fun PickForMe(state: StencilState) {
         if (index != null && index in cans.indices) {
             CanCarousel(state, cans, index, readOnly = true, onBack = { viewing = null })
         } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                for ((i, can) in cans.withIndex()) CanTile(can, selected = false, artIndex = i) { viewing = i }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                items(cans.size) { i -> CanTile(cans[i], selected = false, artIndex = i) { viewing = i } }
             }
         }
         Text(
@@ -424,10 +424,8 @@ private fun CanPicker(state: StencilState) {
         if (chosen.isEmpty()) {
             Text("Nothing selected.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         } else {
-            Column(Modifier.heightIn(max = 130.dp).verticalScroll(rememberScrollState())) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    for (can in chosen) key(can.canKey) { SelectedTop(can) { state.removeCan(can) } }
-                }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                items(chosen.size, key = { chosen[it].canKey }) { i -> SelectedTop(chosen[i]) { state.removeCan(chosen[i]) } }
             }
         }
     }
@@ -450,6 +448,7 @@ private fun CanBrowser(
     assignLabel: String = "Select can",
     requireColour: Boolean = false,
     selectedColour: Int? = null,
+    applyOnTap: Boolean = false,
 ) {
     val catalogue = state.catalogue ?: return
     val scheme = MaterialTheme.colorScheme
@@ -482,7 +481,6 @@ private fun CanBrowser(
             requireColour = requireColour,
         )
     } else {
-        SearchField(query, onChange = { query = it })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             SmallChoice("All brands", selected = brand == null) { brand = null }
             for (b in catalogue.brands.filter { name -> catalogue.cans(name).any { it.rgb != null } }) {
@@ -506,14 +504,14 @@ private fun CanBrowser(
                 "${results.size} cans",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
-            // The parent control panel is vertically scrollable; the grid must have a finite
-            // viewport to remain lazy and avoid infinite-height nested-scroll exceptions.
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 68.dp),
+            // The grid scrolls sideways, so the vertically scrollable control panel never nests a second
+            // vertical scroller. The fixed height keeps it lazy.
+            LazyHorizontalGrid(
+                rows = GridCells.Adaptive(minSize = 60.dp),
                 modifier = Modifier.fillMaxWidth().height(320.dp).background(Color.White),
                 state = gridState,
-                horizontalArrangement = Arrangement.spacedBy(Space.m),
-                verticalArrangement = Arrangement.spacedBy(Space.m),
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 items(results.size) { i ->
                     val can = results[i]
@@ -522,26 +520,30 @@ private fun CanBrowser(
                         selected = if (onPick == null) can in state.selected
                             else selectedColour != null && can.rgb == selectedColour,
                         artIndex = i,
-                    ) { browsing = Browsing(results, i) }
+                        onOpen = { browsing = Browsing(results, i) },
+                        onTap = if (applyOnTap && onPick != null) ({ onPick(can) }) else null,
+                    )
                 }
             }
             Text(
-                "Tap a can to see it whole.",
+                if (applyOnTap) "Tap a can to use its colour for the selected layer. Press and hold for details."
+                else "Tap a can to see it whole.",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
         }
+        SearchField(query, onChange = { query = it })
     }
 }
 
 /** One can top in the grid: only cans with a known colour reach this composable. */
 @Composable
-private fun CanTile(can: Can, selected: Boolean, artIndex: Int = 0, onOpen: () -> Unit) {
+private fun CanTile(can: Can, selected: Boolean, artIndex: Int = 0, onTap: (() -> Unit)? = null, onOpen: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(
         Modifier.width(56.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
             .combinedClickable(
-                role = Role.Button, onClick = onOpen,
-                onClickLabel = "Open details", onLongClickLabel = "Show details",
+                role = Role.Button, onClick = onTap ?: onOpen,
+                onClickLabel = if (onTap != null) "Use this colour" else "Open details", onLongClickLabel = "Show details",
                 onLongClick = { menu = true },
             )
             .semantics { contentDescription = can.displayName + (if (selected) ", selected" else "") },
@@ -608,8 +610,8 @@ private fun SelectedTop(can: Can, onRemove: () -> Unit) {
  * The carousel: [cans] in pages about 70% of the panel wide, the page at [start] first, with the edge
  * of the previous and next pages showing at the sides as the cue to swipe. Each page is a whole can at
  * left and its maker, colour name, code, barcode and (where known) match quality at right, with a
- * Select toggle unless [readOnly]. Swipe by mouse drag or touch, press the arrow buttons or the
- * keyboard's left and right arrows. Only the pages near the centre are composed and drawn.
+ * Select toggle unless [readOnly]. Swipe by mouse drag or touch, or use the keyboard's left and right
+ * arrows. Only the pages near the centre are composed and drawn.
  * [onAssign] replaces My cans' selection action with applying a can's colour to a free sheet
  * or teaching an unknown barcode. Entries without resolved RGB are omitted.
  * Both workflows share the same peeking carousel.
@@ -653,7 +655,6 @@ private fun CanCarousel(
             Text("${pager.currentPage + 1} of ${cans.size}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-            ArrowButton("‹", "Previous can", enabled = pager.currentPage > 0) { go(-1) }
             // The pager follows touch by itself. A mouse drag does not move it in the browser, so a drag
             // that no child consumed turns the page by one: the same swipe, by mouse.
             BoxWithConstraints(Modifier.weight(1f).pointerInput(cans) {
@@ -689,7 +690,6 @@ private fun CanCarousel(
                     )
                 }
             }
-            ArrowButton("›", "Next can", enabled = pager.currentPage < cans.size - 1) { go(1) }
         }
         if (!readOnly) {
             // Previously entered colour values can be corrected or cleared. A cleared
