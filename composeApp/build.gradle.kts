@@ -34,6 +34,10 @@ kotlin {
         withHostTest { }
     }
 
+    // The desktop app (Windows, macOS, Linux): plain JVM with Compose Desktop. The packaged installers
+    // are built by :desktopApp; this target holds the platform code, like androidMain and wasmJsMain.
+    jvm("desktop")
+
     wasmJs {
         outputModuleName = "stencil-artist"
         browser {
@@ -76,6 +80,11 @@ kotlin {
             implementation(libs.androidx.camera.lifecycle)
             implementation(libs.androidx.camera.view)
             implementation(libs.mlkit.barcode.scanning)
+        }
+        getByName("desktopMain").dependencies {
+            implementation(compose.desktop.currentOs)
+            // ONNX Runtime for the JVM (MIT): the subject and depth models, as on Android.
+            implementation(libs.onnxruntime.jvm)
         }
         wasmJsMain.dependencies {
             // Not imported by the Kotlin code, so webpack leaves it out of the bundle. It is here so
@@ -167,6 +176,15 @@ val generateBrandWebIcons by tasks.registering {
             check(ImageIO.write(bitmap, "png", icons.resolve(name))) { "PNG writer unavailable" }
         }
     }
+}
+
+// The desktop build reads the same models/ folder from its classpath (models/u2netp.onnx, models/paints.tsv),
+// staged by the root `stageModels` task so -PpaintsLicenceCleared=false leaves the catalogue out here too.
+tasks.named<ProcessResources>("desktopProcessResources") {
+    from(rootProject.layout.buildDirectory.dir("staged-models")) { into("models") }
+    from(rootProject.layout.projectDirectory.file("docs/OnnxRuntime-MIT.txt")) { into("licenses") }
+    from(rootProject.layout.projectDirectory.file("docs/Azrienoch-OFL.txt")) { into("licenses") }
+    dependsOn(rootProject.tasks.named("stageModels"))
 }
 
 // Licences that travel with the web build: the Azrienoch font (SIL OFL 1.1, bundled as a Compose

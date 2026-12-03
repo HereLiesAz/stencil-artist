@@ -10,12 +10,15 @@ Bundled in the app
   (SIL OFL 1.1). docs/Azrienoch-OFL.txt.
 - U2-Net "u2netp" model (models/u2netp.onnx): Apache License 2.0 (xuebinqin/U-2-Net); ONNX export from
   danielgatis/rembg, MIT. models/u2netp.LICENSE.txt.
-- ONNX Runtime (Android AAR) and ONNX Runtime Web: MIT (Microsoft). Web build: licenses/OnnxRuntime-MIT.txt (docs/OnnxRuntime-MIT.txt).
+- ONNX Runtime (Android AAR, JVM jar for the desktop app) and ONNX Runtime Web: MIT (Microsoft). Web build: licenses/OnnxRuntime-MIT.txt (docs/OnnxRuntime-MIT.txt).
 - zxing-wasm (web barcode fallback): MIT; built from zxing-cpp (Apache 2.0). Web build: zxing/LICENSE.
 - Google ML Kit barcode scanning (bundled model, Android): provided under Google's ML Kit terms,
   not an open-source licence. Verify current terms at https://developers.google.com/ml-kit/terms.
-- Kotlin, kotlinx.coroutines, Compose Multiplatform, Compose Material 3, AndroidX Activity, CameraX:
+- Kotlin, kotlinx.coroutines, Compose Multiplatform (including Compose Desktop), Compose Material 3, AndroidX Activity, CameraX:
   Apache License 2.0.
+- Skiko (JetBrains, Skia bindings used by Compose Desktop) and Skia (Google): Apache License 2.0 and BSD 3-Clause.
+- Java runtime in the desktop installers (OpenJDK, built with jlink by jpackage): GNU General Public License v2
+  with the Classpath Exception.
 - Convey design system (HereLiesAz/convey, JitPack): Apache License 2.0 (its LICENSE file).
 - AzNavRail aznavrail-updates (HereLiesAz/AzNavRail): Apache License 2.0 (declared in its POM).
 

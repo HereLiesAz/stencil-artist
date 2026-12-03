@@ -1,0 +1,131 @@
+# Desktop installers (Windows .msi, macOS .dmg, Linux .deb) for the GitHub release.
+#
+# Same trigger as the Android GitHub release (android-github-release.yml): a push to main that touches the app,
+# or a manual run. The Android release is created by the central workflow; this one builds the desktop
+# installers and attaches them to that release (waiting for it to exist), by the release's tag, which is the
+# version in version.properties. A manual run may name another tag. The installers are UNSIGNED: there are no
+# secrets here and no signing or notarisation (see README.md).
+name: Desktop GitHub Release
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktopApp/**"
+      - "composeApp/**"
+      - "core/**"
+      - "models/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "version.properties"
+      - ".github/workflows/desktop-release.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the installers to (default: versionName in version.properties)"
+        required: false
+        type: string
+# Attaching files to a release needs contents: write; nothing else is granted.
+permissions:
+  contents: write
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  installers:
+    name: Installer (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux
+            os: ubuntu-latest
+            suffix: linux-amd64
+            format: deb
+            task: packageDeb
+          - label: Windows
+            os: windows-latest
+            suffix: windows-x64
+            format: msi
+            task: packageMsi
+          - label: macOS
+            os: macos-latest
+            suffix: macos-arm64
+            format: dmg
+            task: packageDmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - name: Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
+      - name: Work out the version and release tag
+        id: version
+        shell: bash
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^versionName=//p' version.properties | tr -d '\r' | head -n 1)"
+          [ -n "$version" ] || { echo "::error::versionName is missing from version.properties"; exit 1; }
+          tag="${TAG_INPUT:-$version}"
+          # Releases here are tagged with the bare version (0.9.1.1); a leading v is tolerated.
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Build the installer
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./gradlew ":desktopApp:${{ matrix.task }}" "-PversionName=$VERSION" --no-daemon --stacktrace
+      - name: Name the installer
+        id: installer
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          source="$(find desktopApp/build/compose/binaries/main/${{ matrix.format }} -maxdepth 1 -name '*.${{ matrix.format }}' | head -n 1)"
+          [ -s "$source" ] || { echo "::error::no .${{ matrix.format }} installer was built"; exit 1; }
+          mkdir -p build/installers
+          target="build/installers/StencilArtist-$VERSION-${{ matrix.suffix }}.${{ matrix.format }}"
+          cp "$source" "$target"
+          ls -l build/installers
+          echo "path=$target" >> "$GITHUB_OUTPUT"
+      - name: Public installer carries no private fonts
+        if: matrix.format == 'deb'
+        run: |
+          if dpkg-deb -c "${{ steps.installer.outputs.path }}" | grep -Ei 'prodes_stencil|(^|/)cavier'; then echo "::error::private fonts in the installer"; exit 1; fi
+      - name: Keep the installer with this run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installer-${{ matrix.suffix }}
+          path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error
+      # The release is made by the central Android release run, which may finish after this build.
+      # Wait for it, then attach; if it never appears the installer stays available as a run artifact.
+      - name: Attach to the GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          FILE: ${{ steps.installer.outputs.path }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$FILE" --clobber --repo "$GITHUB_REPOSITORY"
+              echo "Attached $(basename "$FILE") to release $TAG."
+              exit 0
+            fi
+            echo "No release $TAG yet (attempt $attempt of 60); waiting."
+            sleep 30
+          done
+          echo "::error::Release $TAG was not created within 30 minutes. The installer is attached to this run; run this workflow again with the tag once the release exists."
+          exit 1
