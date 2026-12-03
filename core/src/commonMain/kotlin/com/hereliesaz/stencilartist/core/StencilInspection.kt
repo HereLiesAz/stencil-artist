@@ -46,9 +46,9 @@ object StencilInspection {
      * Colour every pixel by how much trouble it is in: the redder, the worse; the greener, the safer.
      * - Retained stock in a loose island (four-connected, never reaching the sheet edge): full red.
      * - Retained stock bridged by openings on both sides: warmer the thinner the bridge, red at or
-     *   below [minimumStockMm], green from four times that. Horizontal and vertical widths are
-     *   screened separately and the thinner one counts. A conservative axis-aligned heuristic,
-     *   not a diagonal thickness or material-strength analysis.
+     *   below [minimumStockMm], green from four times that. Widths are screened along rows,
+     *   columns and both diagonals, and the thinnest one counts. A screening heuristic, not a
+     *   material-strength analysis.
      * - Openings under 1.5 mm: [FINE_DANGER]. Every other opening is [OPENING].
      *
      * All geometry comes from [Separation.mask], not finished-colour indices. No masks change.
@@ -71,32 +71,52 @@ object StencilInspection {
         val danger = FloatArray(n)
 
         // Thinnest bridged stock run through each pixel, in mm. A run touching the sheet edge is not
-        // bounded by opposing openings, so it stays infinite. Narrow counts the union of both directions.
+        // bounded by opposing openings, so it stays infinite. Narrow counts the union of all directions.
         val thickness = DoubleArray(n) { Double.POSITIVE_INFINITY }
         var narrow = 0
-        fun measureSpans(length: Int, lines: Int, index: (Int, Int) -> Int) {
-            for (line in 0 until lines) {
-                var pos = 0
-                while (pos < length) {
-                    if (mask[index(line, pos)]) {
-                        pos++
-                        continue
+        fun markRun(first: Int, length: Int, dx: Int, dy: Int, step: Double) {
+            val mm = length * step * mmPerPixel
+            var i = first
+            repeat(length) {
+                if (mm < minimumStockMm && thickness[i] >= minimumStockMm) narrow++
+                if (mm < thickness[i]) thickness[i] = mm
+                i += dy * w + dx
+            }
+        }
+        // Walk every line in direction (dx, dy). A run of stock counts only when an opening stops it at
+        // both ends; its width is its pixel count, times sqrt(2) on a diagonal step.
+        fun measureDirection(dx: Int, dy: Int) {
+            val step = if (dx != 0 && dy != 0) kotlin.math.sqrt(2.0) else 1.0
+            for (start in 0 until n) {
+                val sx = start % w
+                val sy = start / w
+                val px = sx - dx
+                val py = sy - dy
+                if (px in 0 until w && py in 0 until h) continue // not the first cell of its line
+                var x = sx
+                var y = sy
+                var runStart = -1 // index of the first stock cell in the current run, or -1
+                var runLength = 0
+                var bounded = false // an opening precedes the run
+                while (x in 0 until w && y in 0 until h) {
+                    val i = y * w + x
+                    if (!mask[i]) {
+                        if (runStart < 0) { runStart = i; runLength = 0 }
+                        runLength++
+                    } else {
+                        if (runStart >= 0 && bounded) markRun(runStart, runLength, dx, dy, step)
+                        runStart = -1
+                        bounded = true
                     }
-                    val first = pos
-                    while (pos < length && !mask[index(line, pos)]) pos++
-                    if (first > 0 && pos < length) {
-                        val mm = (pos - first) * mmPerPixel
-                        for (p in first until pos) {
-                            val i = index(line, p)
-                            if (mm < minimumStockMm && thickness[i] >= minimumStockMm) narrow++
-                            if (mm < thickness[i]) thickness[i] = mm
-                        }
-                    }
+                    x += dx
+                    y += dy
                 }
             }
         }
-        measureSpans(w, h) { y, x -> y * w + x }
-        measureSpans(h, w) { x, y -> y * w + x }
+        measureDirection(1, 0)
+        measureDirection(0, 1)
+        measureDirection(1, 1)
+        measureDirection(1, -1)
         for (i in 0 until n) {
             if (!mask[i] && thickness[i].isFinite()) {
                 danger[i] = ((SAFE_AT_MULTIPLE * minimumStockMm - thickness[i]) /
