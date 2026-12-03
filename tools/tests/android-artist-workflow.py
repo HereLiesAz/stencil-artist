@@ -125,8 +125,8 @@ class Device:
     def save(self, chip, label, filename):
         """Choose a format in the Export sheet, then save it through the system document picker."""
         self.tap(chip, scroll=True)
-        self.wait(label)
-        self.tap(label, seconds=90, scroll=True)
+        # The Save button can sit below the fold (Print and Cutter settings are long): tap scrolls to find it.
+        self.tap(label, seconds=300, scroll=True)
         self.shot("save-" + filename)
         # The app uses ACTION_CREATE_DOCUMENT; do not inject a result URI.
         if self.optional("Show roots", "Open navigation drawer"):
