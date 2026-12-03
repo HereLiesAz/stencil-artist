@@ -29,15 +29,32 @@ object StencilInspection {
     /** Stock thinner than this many minimum-bridge widths starts to warm up; at one width it is red. */
     private const val SAFE_AT_MULTIPLE = 4.0
 
-    /** Each bridge narrower than the minimum costs its island this many minimum widths of security. */
-    private const val DANGEROUS_BRIDGE_PENALTY = 1.0
+    /** Stock thinner than this is a bridge between bodies rather than a body, whatever the minimum setting says. */
+    private const val BRIDGE_MAX_MM = 8.0
 
-    /** Island area that one minimum-width bridge is trusted to hold; bigger islands need proportionally more. */
-    private const val AREA_PER_MIN_BRIDGE_MM2 = 100.0
+    /** Material a cut ruins along each edge of a bridge (kerf wobble, tears), so a strip carries only its width minus two of these. */
+    private const val EDGE_LOSS_MM = 0.2
 
-    /** Security ratio (effective bridge width over required width) that is safe, and the one that is hopeless. */
+    /** Bridge capacity wanted per mm² of island, with a floor so even a speck needs something to hold it. */
+    private const val CAPACITY_PER_MM2 = 0.02
+    private const val MIN_REQUIRED_MM = 1.0
+
+    /** Security ratio (capacity over required) that is safe, and the one that is hopeless. */
     private const val SAFETY_OK = 1.5
     private const val SAFETY_HOPELESS = 0.5
+
+    /**
+     * Load a set of parallel bridges can carry, as an equivalent solid width in mm. Each bridge
+     * loses [EDGE_LOSS_MM] along both edges, so capacity grows smoothly with width and thin bridges
+     * are worth proportionally less, with no cutoff: two 1.0 mm bridges outweigh one 1.5 mm bridge.
+     * Independent of the minimum-bridge setting, which is the artist's preference, not a failure limit.
+     */
+    fun bridgeCapacityMm(widthsMm: List<Double>): Double =
+        widthsMm.sumOf { maxOf(0.0, it - 2 * EDGE_LOSS_MM) }
+
+    /** Capacity over what an island of [areaMm2] needs: 1.0 is just enough, from 1.5 it is safe. */
+    fun islandSecurity(capacityMm: Double, areaMm2: Double): Double =
+        capacityMm / maxOf(MIN_REQUIRED_MM, CAPACITY_PER_MM2 * areaMm2)
 
     /** Heat colour for a danger in 0..1: green at 0, yellow at 0.5, red at 1. Out-of-range input is clamped. */
     fun heat(danger: Float): Int {
@@ -61,12 +78,9 @@ object StencilInspection {
      *   below [minimumStockMm], green from four times that. Widths are screened along rows,
      *   columns and both diagonals, and the thinnest one counts. A screening heuristic, not a
      *   material-strength analysis.
-     * - Bridged island (stock body with no thin parts, not touching the sheet edge): scored by its
-     *   bridges, the thin stock links shared with another body. Bridges at least [minimumStockMm]
-     *   wide add their width; every narrower bridge adds nothing and subtracts a penalty of one
-     *   minimum width. Total over the width required for the island's area (one minimum width per
-     *   100 mm²) is its security: green from 1.5, red at 0.5 or less. Bridges are judged per island,
-     *   not through chains of islands.
+     * - Bridged island (stock body, not touching the sheet edge): scored by its bridges, the thin
+     *   stock links it shares with another body. See [bridgeCapacityMm] and [islandSecurity]; green
+     *   from 1.5, red at 0.5 or less. Bridges are judged per island, not through chains of islands.
      * - Openings under 1.5 mm: [FINE_DANGER]. Every other opening is [OPENING].
      *
      * All geometry comes from [Separation.mask], not finished-colour indices. No masks change.
@@ -145,8 +159,7 @@ object StencilInspection {
 
         // Island security. Bodies are four-connected stock with no thin parts; bridges are four-connected
         // thin stock. A bridge supports every body it touches when it touches at least two.
-        val thinLimit = SAFE_AT_MULTIPLE * minimumStockMm
-        val thin = BooleanArray(n) { !mask[it] && thickness[it] < thinLimit }
+        val thin = BooleanArray(n) { !mask[it] && thickness[it] < BRIDGE_MAX_MM }
         val body = IntArray(n)
         val bodyArea = ArrayList<Int>()
         val bodyAnchored = ArrayList<Boolean>()
@@ -211,12 +224,7 @@ object StencilInspection {
         for (k in bodyArea.indices) {
             if (bodyAnchored[k]) continue
             val widths = support[k]
-            val good = widths.filter { it >= minimumStockMm }.sum()
-            val dangerous = widths.count { it < minimumStockMm }
-            val effective = maxOf(0.0, good - dangerous * minimumStockMm * DANGEROUS_BRIDGE_PENALTY)
-            val areaMm2 = bodyArea[k] * mmPerPixel * mmPerPixel
-            val required = minimumStockMm * maxOf(1.0, areaMm2 / AREA_PER_MIN_BRIDGE_MM2)
-            val safety = effective / required
+            val safety = islandSecurity(bridgeCapacityMm(widths), bodyArea[k] * mmPerPixel * mmPerPixel)
             islandDanger[k] = ((SAFETY_OK - safety) / (SAFETY_OK - SAFETY_HOPELESS)).toFloat().coerceIn(0f, 1f)
             if (widths.isNotEmpty() && islandDanger[k] >= 0.5f) weak++
         }

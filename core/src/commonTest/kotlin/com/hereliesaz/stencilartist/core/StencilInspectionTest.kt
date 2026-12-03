@@ -94,16 +94,23 @@ class StencilInspectionTest {
     }
 
     @Test
-    fun islandSecurityAddsBridgeWidthsAndPenalisesDangerousOnes() {
+    fun islandSecurityGrowsSmoothlyWithEveryBridge() {
         val centre = 14 * 30 + 14
         val one = heldIsland(listOf(13..14 to 8))
         val two = heldIsland(listOf(13..14 to 8, 13..14 to 21))
         val twoPlusThin = heldIsland(listOf(13..14 to 8, 14..14 to 21))
+        assertEquals(1, one.weakIslands)
         assertEquals(StencilInspection.SAFE, two.image.pixels[centre])
-        assertTrue(one.image.pixels[centre] != StencilInspection.SAFE)
-        // A 1 mm bridge adds nothing and costs a minimum width, so it leaves the island worse off than the 2 mm bridge alone.
-        assertEquals(1, twoPlusThin.weakIslands)
-        assertTrue(twoPlusThin.image.pixels[centre] != one.image.pixels[centre])
+        // A thin extra bridge still helps; it is never a penalty.
+        assertEquals(0, twoPlusThin.weakIslands)
+    }
+
+    @Test
+    fun capacityHasNoCutoffAndTwoWeakBridgesBeatOneBorderlineBridge() {
+        assertTrue(StencilInspection.bridgeCapacityMm(listOf(1.0, 1.0)) > StencilInspection.bridgeCapacityMm(listOf(1.5)))
+        assertEquals(0.0, StencilInspection.bridgeCapacityMm(listOf(0.3)))
+        assertTrue(StencilInspection.bridgeCapacityMm(listOf(1.01)) > StencilInspection.bridgeCapacityMm(listOf(1.0)))
+        assertTrue(StencilInspection.islandSecurity(2.0, 400.0) < StencilInspection.islandSecurity(2.0, 100.0))
     }
 
     @Test
