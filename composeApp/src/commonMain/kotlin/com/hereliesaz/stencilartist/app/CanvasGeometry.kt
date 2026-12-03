@@ -1,0 +1,56 @@
+package com.hereliesaz.stencilartist.app
+
+import com.hereliesaz.stencilartist.core.ViewTransform
+
+/** Where the picture lands on the canvas, in canvas pixels. */
+internal data class ImageRect(val left: Float, val top: Float, val width: Float, val height: Float) {
+    val right: Float get() = left + width
+    val bottom: Float get() = top + height
+
+    /** The image pixel under canvas point ([x], [y]) for an image of [imageW] x [imageH]; may lie outside the image. */
+    fun toImage(x: Float, y: Float, imageW: Int, imageH: Int): Pair<Float, Float> =
+        if (width <= 0f || height <= 0f) 0f to 0f
+        else (x - left) * imageW / width to (y - top) * imageH / height
+
+    /** The canvas point of image pixel ([x], [y]). */
+    fun toCanvas(x: Float, y: Float, imageW: Int, imageH: Int): Pair<Float, Float> =
+        if (imageW <= 0 || imageH <= 0) left to top
+        else left + x * width / imageW to top + y * height / imageH
+}
+
+/**
+ * The one canvas's geometry, shared by every tool: the picture is fitted into the view, scaled about the
+ * view centre and moved by the [ViewTransform]; the before/after wipe divides the picture at a fraction of
+ * its width. Pure, so it is unit tested and the brush, light and colour picker all map points the same way.
+ */
+internal object CanvasGeometry {
+    /** The picture's size at 1x: as large as fits the view, aspect kept. */
+    fun fitted(imageW: Int, imageH: Int, viewW: Float, viewH: Float): Pair<Float, Float> {
+        if (imageW <= 0 || imageH <= 0 || viewW <= 0f || viewH <= 0f) return 0f to 0f
+        val f = minOf(viewW / imageW, viewH / imageH)
+        return imageW * f to imageH * f
+    }
+
+    /** The picture's rectangle under [view], after clamping so it never leaves the canvas. */
+    fun imageRect(imageW: Int, imageH: Int, viewW: Float, viewH: Float, view: ViewTransform): ImageRect {
+        val (cw, ch) = fitted(imageW, imageH, viewW, viewH)
+        val t = view.clamped(cw, ch, viewW, viewH)
+        val w = cw * t.scale
+        val h = ch * t.scale
+        return ImageRect((viewW - w) / 2f + t.panX, (viewH - h) / 2f + t.panY, w, h)
+    }
+
+    /** The canvas x of the wipe divider at [fraction] (0 shows only the result, 1 only the original). */
+    fun wipeX(rect: ImageRect, fraction: Float): Float = rect.left + rect.width * fraction.coerceIn(0f, 1f)
+
+    /** The wipe fraction for a divider dragged to canvas x [x]. */
+    fun wipeFraction(x: Float, rect: ImageRect): Float =
+        if (rect.width <= 0f) 0f else ((x - rect.left) / rect.width).coerceIn(0f, 1f)
+
+    /** Whether canvas x [x] is close enough to the divider at [fraction] to grab it. */
+    fun nearWipe(x: Float, rect: ImageRect, fraction: Float, slop: Float): Boolean =
+        kotlin.math.abs(x - wipeX(rect, fraction)) <= slop
+
+    /** Whether image point ([x], [y]) lies on an [imageW] x [imageH] image. */
+    fun inside(x: Float, y: Float, imageW: Int, imageH: Int): Boolean = x >= 0f && y >= 0f && x < imageW && y < imageH
+}

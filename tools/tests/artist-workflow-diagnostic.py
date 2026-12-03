@@ -1,8 +1,9 @@
 """Browser regression against the actual Wasm distribution, not a mock of Compose.
 
 Use the browser's accessibility tree and native file chooser/download events.
-An opaque NASA photograph exercises automatic subject isolation, the guided studio,
-and real export downloads. Physical-device and physical-material checks remain separate. Save screenshots even on failure.
+An opaque NASA photograph exercises automatic subject isolation, every studio tool
+(brush, light placement, looks, cut risks), one global undo, and every format in the
+Export sheet, at a desktop and a phone viewport. Physical-device and physical-material checks remain separate. Save screenshots even on failure.
 """
 import argparse
 import io
@@ -162,24 +163,41 @@ def validate_dxf(content):
 CUTTER_VALIDATORS = {"DXF": validate_dxf, "HPGL": validate_hpgl, "G-code": validate_gcode}
 
 
-def export_png(page, wait_ms=300000):
-    """Click the enabled export and return its download. Without a modal, the panel can still be
-    rebuilding when the stencil lands (the node is replaced, or the click arrives just before the
-    gate opens), so retry until the live node takes the click."""
+def click(page, name, timeout=30000):
+    """Click a control that Compose may rebuild under the pointer: retry until the live node takes it."""
     from playwright.sync_api import Error as PlaywrightError
-    for attempt in range(4):
-        target = control(page, "Export composite PNG")
+    for attempt in range(6):
+        node = control(page, name)
         try:
-            target.wait_for(state="visible", timeout=30000)
-            expect(target).to_be_enabled(timeout=wait_ms)
-            with page.expect_download(timeout=20000) as pending:
-                target.click(force=True, timeout=5000)
-            return pending.value
-        except (PlaywrightError, AssertionError) as problem:
-            if attempt == 3:
+            node.wait_for(state="visible", timeout=timeout)
+            node.click(force=True, timeout=5000)
+            return
+        except PlaywrightError:
+            if attempt == 5:
                 raise
-            print(f"RETRY export: {str(problem).splitlines()[0]}", flush=True)
             page.wait_for_timeout(500)
+
+
+def wait_ready(page, timeout=300000):
+    """The Export Hero is gated on a finished stencil; its enabled state says when the work has settled."""
+    expect(control(page, "Export")).to_be_enabled(timeout=timeout)
+
+
+def canvas_point(width, height, fx, fy):
+    """A point inside the picture area: left of the tool column on wide screens, above the tray on phones."""
+    if width >= 720:
+        left, top, right, bottom = 0, 64, width - 360, height
+    else:
+        left, top, right, bottom = 0, 64, width, int(height * .48)
+    return left + (right - left) * fx, top + (bottom - top) * fy
+
+
+def drag(page, start, end, steps=12):
+    """A real pointer drag on the Compose canvas."""
+    page.mouse.move(*start)
+    page.mouse.down()
+    page.mouse.move(*end, steps=steps)
+    page.mouse.up()
 
 
 def smoke(browser, url, width, height, directory, profile=False):
@@ -221,21 +239,115 @@ def smoke(browser, url, width, height, directory, profile=False):
             control(page, "Open image").click(force=True)
         chooser.value.set_files({"name": "smoke.png", "mimeType": "image/png",
                                  "buffer": buffer.getvalue()})
-        # Processing shows its progress in place; nothing blocks the studio. No dialog may appear,
-        # and Subject's controls stay usable while the stencil is made.
-        control(page, "Next: Palette").wait_for(state="visible")
+        # Processing shows its progress in place on the canvas; nothing blocks the studio and no dialog appears.
+        control(page, "Subject tool").wait_for(state="visible")
         assert page.locator("dialog").count() == 0, "A modal dialog appeared during processing"
         page.screenshot(path=directory / f"{label}-subject.png")
+        wait_ready(page)
+        print("STENCIL ready", flush=True)
 
-        for stage in ("Palette", "Light", "Adjust", "Edges", "Check cuts", "Export"):
-            target = control(page, f"Next: {stage}")
-            expect(target).to_be_enabled(timeout=120000)
-            target.click(force=True)
-            page.screenshot(path=directory / f"{label}-{stage.lower()}.png")
-            print(f"ENTERED {stage}", flush=True)
-        # The export waits behind the stencil; its accessible state says when it is ready.
-        output = directory / f"{label}-composite.png"
-        export_png(page).save_as(output)
+        # Subject: an erase stroke on the canvas lands in history and one Undo takes it back.
+        click(page, "Subject tool")
+        click(page, "Erase")
+        drag(page, canvas_point(width, height, .2, .3), canvas_point(width, height, .35, .45))
+        page.screenshot(path=directory / f"{label}-erase.png")
+        expect(control(page, "Undo")).to_be_enabled(timeout=30000)
+        wait_ready(page)
+        page.wait_for_timeout(1000)  # the history records a change once it has settled
+        click(page, "Undo")
+        wait_ready(page)
+        page.screenshot(path=directory / f"{label}-erase-undone.png")
+        print("SUBJECT erase stroke and undo", flush=True)
+
+        # Light: drag on the picture to place the light.
+        click(page, "Light tool")
+        drag(page, canvas_point(width, height, .5, .5), canvas_point(width, height, .8, .2))
+        wait_ready(page)
+        page.screenshot(path=directory / f"{label}-light.png")
+        print("LIGHT placed by dragging", flush=True)
+
+        # Colour: one look.
+        click(page, "Colour tool")
+        click(page, "Bold")
+        wait_ready(page)
+        page.screenshot(path=directory / f"{label}-colour.png")
+        print("COLOUR look applied", flush=True)
+
+        # Edges, then Check with its cut-risk view.
+        click(page, "Edges tool")
+        wait_ready(page)
+        page.screenshot(path=directory / f"{label}-edges.png")
+        click(page, "Check tool")
+        click(page, "Cut risks")
+        page.wait_for_timeout(1500)
+        page.screenshot(path=directory / f"{label}-cut-risks.png")
+        click(page, "Sheets")
+        wait_ready(page)
+        print("CHECK cut risks shown", flush=True)
+
+        # Export sheet: every format through the one sheet.
+        for attempt in range(6):
+            # A tap while Export waits escorts to the reason instead of opening the sheet; retry until it opens.
+            wait_ready(page)
+            click(page, "Export")
+            try:
+                control(page, "Close export").wait_for(state="attached", timeout=5000)
+                break
+            except Exception:
+                if attempt == 5:
+                    raise
+        page.screenshot(path=directory / f"{label}-export-sheet.png")
+
+        def reveal(label):
+            """Bring a control inside the Export sheet into view by wheeling over the sheet itself. Compose only
+            exposes controls inside the visible part of a scrolling column, so an absent one is searched for by
+            scrolling down to the end and then back up."""
+            target = control(page, label)
+            direction = 300
+            for step in range(60):
+                bounds = target.bounding_box(timeout=1000) if target.count() else None
+                if bounds is not None and bounds["height"] > 0:
+                    y = bounds["y"] + bounds["height"] / 2
+                    if 40 < y < height - 20:
+                        return target
+                    direction = 300 if y >= height - 20 else -300
+                elif step == 25:
+                    direction = -300
+                page.mouse.move(width / 2, height - 160)
+                page.mouse.wheel(0, direction)
+                page.wait_for_timeout(200)
+            raise AssertionError(f"Unable to reveal {label!r}")
+
+        def press(label):
+            """Reveal and click a sheet control; Compose may replace the node between the two, so retry."""
+            from playwright.sync_api import Error as PlaywrightError
+            for attempt in range(5):
+                try:
+                    reveal(label).click(force=True, timeout=3000)
+                    return
+                except PlaywrightError:
+                    if attempt == 4:
+                        raise
+                    page.wait_for_timeout(300)
+
+        # Download the actual exports from the remaining stages, without calling the pipeline directly.
+        import zipfile
+        import xml.etree.ElementTree as ET
+        def save(chip, button, name, wait_ms=300000):
+            press(chip)
+            target = reveal(button)
+            expect(target).to_be_enabled(timeout=wait_ms)
+            with page.expect_download(timeout=90000) as pending:
+                target.click(force=True)
+            path = directory / f"{width}x{height}-{name}"
+            pending.value.save_as(path)
+            assert path.stat().st_size > 0
+            print(f"EXPORTED {name} {path.stat().st_size} bytes", flush=True)
+            # The button reads "Exporting…" until the file is written; wait for it to come back.
+            control(page, button).wait_for(state="attached", timeout=60000)
+            return path
+
+        output = save("PNG", "Save PNG", "composite.png")
         with Image.open(output) as decoded:
             assert decoded.size == (256, 256), f"Wrong export dimensions: {decoded.size}"
             rgba = decoded.convert("RGBA")
@@ -244,68 +356,14 @@ def smoke(browser, url, width, height, directory, profile=False):
             colors = {p[:3] for p in rgba.getdata() if p[3] == 255}
             assert len(colors) > 1, "Stencil collapsed into a single paint color"
             print(f"PHOTO stencil colors: {len(colors)}; alpha range: {alpha.getextrema()}", flush=True)
-        page.screenshot(path=directory / f"{label}-images.png")
-
-        def reveal(label):
-            """Use the fixed footer to reach settings or export buttons through real clicks."""
-            setting = label in ("One piece", "SVG", "DXF", "HPGL", "G-code")
-            # Compose Wasm exposes Choice as a button in the actual Chromium AX tree.
-            target = control(page, label)
-            # The footer changes semantics when the scroll reaches the bottom.
-            page.wait_for_timeout(300)
-            bounds = target.bounding_box(timeout=2000) if target.count() else None
-            if bounds is not None and 55 < bounds["y"] + bounds["height"] / 2 < height - 55:
-                expect(target).to_be_enabled(timeout=90000)
-                return target
-            shortcut = control(page, "To settings" if setting else "To export")
-            if shortcut.count() and shortcut.is_visible():
-                from playwright.sync_api import Error
-                try:
-                    shortcut.click(force=True, timeout=2000)
-                except Error:
-                    # Compose can replace the footer during the click. Recheck the target.
-                    pass
-            # The target may be temporarily clipped while Compose updates semantics.
-            for _ in range(40):
-                bounds = target.bounding_box(timeout=2000) if target.count() else None
-                if bounds is not None:
-                    y = bounds["y"] + bounds["height"] / 2
-                    if 55 < y < height - 55 and bounds["height"] > 0:
-                        expect(target).to_be_enabled(timeout=90000)
-                        return target
-                page.wait_for_timeout(150)
-            # Some Images controls are above the bottom of a short panel; use the normal
-            # scroll surface rather than invoking a hidden DOM action.
-            for _ in range(20):
-                bounds = target.bounding_box(timeout=2000) if target.count() else None
-                if bounds is not None and 55 < bounds["y"] + bounds["height"] / 2 < height - 55:
-                    expect(target).to_be_enabled(timeout=90000)
-                    return target
-                page.mouse.move(width - 185, height // 2)
-                page.mouse.wheel(0, -350 if bounds is not None and bounds["y"] < 55 else 350)
-                page.wait_for_timeout(200)
-            raise AssertionError(f"Unable to reveal {label!r}")
-
-        # Download the actual exports from the remaining stages, without calling the pipeline directly.
-        import zipfile
-        import xml.etree.ElementTree as ET
-        def save(label, name):
-            target = reveal(label)
-            with page.expect_download(timeout=90000) as pending:
-                target.click(force=True)
-            path = directory / f"{width}x{height}-{name}"
-            pending.value.save_as(path)
-            assert path.stat().st_size > 0
-            print(f"EXPORTED {name} {path.stat().st_size} bytes", flush=True)
-            return path
-        pack = save("Export all as ZIP", "pngs.zip")
+        pack = save("ZIP", "Save ZIP", "pngs.zip")
         with zipfile.ZipFile(pack) as archive:
             names = [n for n in archive.namelist() if n.endswith(".png")]
             assert len(names) > 2, names
             for n in names:
                 with Image.open(io.BytesIO(archive.read(n))) as png:
                     assert png.size == (256, 256)
-        layered = save("Export StencilPack", "layers.stencilpack")
+        layered = save("StencilPack", "Save StencilPack", "layers.stencilpack")
         with zipfile.ZipFile(layered) as archive:
             assert archive.testzip() is None
             manifest = json.loads(archive.read("manifest.json"))
@@ -322,13 +380,8 @@ def smoke(browser, url, width, height, directory, profile=False):
                     composed = Image.alpha_composite(composed, png.convert("RGBA"))
             with Image.open(output) as standalone:
                 assert composed.tobytes() == standalone.convert("RGBA").tobytes(), "Layer paint order differs from exported composite"
-        advance = control(page, "Next: Print")
-        # The footer is rebuilt as the stage changes; wait for it rather than clicking a hidden node.
-        advance.wait_for(state="visible", timeout=60000)
-        expect(advance).to_be_enabled(timeout=60000)
-        advance.click(force=True)
+        pdf = save("Print PDF", "Save print PDF", "print.pdf")
         page.screenshot(path=directory / f"{width}x{height}-print.png")
-        pdf = save("Export print PDF", "print.pdf")
         from pypdf import PdfReader
         reader = PdfReader(pdf, strict=True)
         assert len(reader.pages) > 1
@@ -338,16 +391,11 @@ def smoke(browser, url, width, height, directory, profile=False):
         assert any(" - assembly map" in label for label in reader.page_labels)
         assert any(" - Row " in label for label in reader.page_labels)
         print(f"PDF pages: {len(reader.pages)}", flush=True)
-        advance = control(page, "Next: Cutter")
-        # The footer is rebuilt as the stage changes; wait for it rather than clicking a hidden node.
-        advance.wait_for(state="visible", timeout=60000)
-        expect(advance).to_be_enabled(timeout=60000)
-        advance.click(force=True)
+        press("Cutter")
         page.screenshot(path=directory / f"{width}x{height}-cutter.png")
-        reveal("One piece").click(force=True)
+        press("One piece")
         for format, extension in (("SVG", "svg"), ("DXF", "dxf"), ("HPGL", "plt"), ("G-code", "gcode")):
-            reveal(format).click(force=True)
-            out = save(f"Export all sheets {format}", f"stencil.{extension}")
+            out = save(format, f"Save {format}", f"stencil.{extension}")
             if format == "SVG":
                 root = ET.parse(out).getroot()
                 assert root.tag.endswith("svg")
@@ -358,10 +406,13 @@ def smoke(browser, url, width, height, directory, profile=False):
                     CUTTER_VALIDATORS[format](content)
                 except AssertionError as problem:
                     raise AssertionError(f"Invalid {format} output: {problem}") from None
+        click(page, "Close")
+        control(page, "Close export").wait_for(state="detached", timeout=10000)
+        control(page, "Export").wait_for(state="visible")
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:
             assert any("status=ok " in record and "total_ms=" in record for record in records)
-        print("PASS: photograph through subject, palette, light, adjust, edges, check cuts, export, print and cutter exports", flush=True)
+        print(f"PASS {label}: photograph through subject brush and undo, light, looks, edges, cut risks, and PNG, ZIP, StencilPack, print and cutter exports", flush=True)
     finally:
         try:
             page.screenshot(path=directory / f"{label}-last.png")
@@ -400,7 +451,7 @@ def main():
             browser = playwright.chromium.launch(executable_path=args.chromium,
                 args=["--force-renderer-accessibility"])
             try:
-                for width, height in ((1280, 900),):
+                for width, height in ((1280, 900), (390, 844)):
                     smoke(browser, url, width, height, args.artifacts, args.profile)
             finally:
                 browser.close()

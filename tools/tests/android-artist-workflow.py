@@ -38,9 +38,19 @@ class Device:
             adb("shell", "uiautomator", "dump", "/sdcard/stencil-ui.xml", check=False)
             raw = adb("shell", "cat", "/sdcard/stencil-ui.xml", check=False)
             try:
-                return ET.fromstring(raw)
+                root = ET.fromstring(raw)
             except ET.ParseError:
                 time.sleep(1)
+                continue
+            # A slow emulator can raise a system "isn't responding" dialog over the app. It says nothing
+            # about the app; tap Wait and look again.
+            if any("isn't responding" in (n.get("text") or "") for n in root.iter("node")):
+                wait = self.match(root, ("Wait",))
+                if wait:
+                    adb("shell", "input", "tap", str(wait[0]), str(wait[1]))
+                    time.sleep(2)
+                    continue
+            return root
         raise AssertionError("Android accessibility hierarchy unavailable")
 
     def shot(self, name):
@@ -70,8 +80,8 @@ class Device:
                 time.sleep(.45)
                 return
             if scroll:
-                # Only swipe inside the lower settings panel, never across the preview.
-                # The "To export" shortcut may have left the panel at the bottom.
+                # Only swipe inside the lower tray or Export sheet, never across the canvas, where a
+                # swipe would paint, pan or move the light. Alternate down and up to find the control.
                 start, end = (.84, .61) if (attempts // 6) % 2 == 0 else (.61, .84)
                 adb("shell", "input", "swipe", str(self.width // 2), str(int(self.height * start)),
                     str(self.width // 2), str(int(self.height * end)), "350")
@@ -122,8 +132,11 @@ class Device:
                 time.sleep(.5)
         raise AssertionError("Seeded photo not visible in native image picker")
 
-    def save(self, label, filename):
-        self.tap(label, seconds=90, scroll=True)
+    def save(self, chip, label, filename):
+        """Choose a format in the Export sheet, then save it through the system document picker."""
+        self.tap(chip, scroll=True)
+        # The Save button can sit below the fold (Print and Cutter settings are long): tap scrolls to find it.
+        self.tap(label, seconds=300, scroll=True)
         self.shot("save-" + filename)
         # The app uses ACTION_CREATE_DOCUMENT; do not inject a result URI.
         if self.optional("Show roots", "Open navigation drawer"):
@@ -168,23 +181,34 @@ def main():
     try:
         device.choose_photo()
         device.shot("02-subject")
-        for stage in ("Palette", "Light", "Adjust", "Edges", "Check cuts", "Export"):
-            device.tap("Next: " + stage)
-            device.shot(stage.lower())
-        # Progress shows in place; the export becomes enabled when the stencil is made.
-        device.wait("Export composite PNG")
-        composite = device.save("Export composite PNG", filenames[0])
+        # Progress shows in place on the canvas; the Export Hero is enabled once the stencil is made.
+        device.wait("Export")
+        for tool in ("Subject", "Colour", "Light", "Edges", "Check"):
+            device.tap(tool + " tool")
+            device.shot("tool-" + tool.lower())
+        # One global history: change the layer count, then undo it from the top bar.
+        device.tap("Colour tool")
+        device.wait("4 layers")  # the import default
+        device.tap("Fewer layers", scroll=True)
+        device.wait("3 layers")
+        device.wait("Export")
+        time.sleep(1.5)  # history records a change once it has settled
+        device.tap("Undo")
+        device.wait("4 layers")
+        device.wait("Export")
+        device.tap("Export")
+        device.shot("export-sheet")
+        composite = device.save("PNG", "Save PNG", filenames[0])
         with Image.open(composite) as image:
             rgba = image.convert("RGBA")
             assert rgba.size == (256, 256)
             assert rgba.getchannel("A").getextrema() == (0, 255), "Subject isolation failed"
             assert len({p[:3] for p in rgba.getdata() if p[3] == 255}) > 1
-        device.optional("To export")
-        archive = device.save("Export all as ZIP", filenames[1])
+        archive = device.save("ZIP", "Save ZIP", filenames[1])
         with zipfile.ZipFile(archive) as pack:
             assert pack.testzip() is None
             assert len([n for n in pack.namelist() if n.endswith(".png")]) > 2
-        layered = device.save("Export StencilPack", filenames[2])
+        layered = device.save("StencilPack", "Save StencilPack", filenames[2])
         with zipfile.ZipFile(layered) as pack:
             manifest = json.loads(pack.read("manifest.json"))
             assert manifest["format"] == "com.hereliesaz.stencilpack"
@@ -195,22 +219,19 @@ def main():
                     result = Image.alpha_composite(result, image.convert("RGBA"))
             with Image.open(composite) as image:
                 assert result.tobytes() == image.convert("RGBA").tobytes()
-        device.tap("Next: Print")
-        device.optional("To export")
-        pdf = device.save("Export print PDF", filenames[3])
+        pdf = device.save("Print PDF", "Save print PDF", filenames[3])
         assert len(PdfReader(pdf, strict=True).pages) > 1
-        device.tap("Next: Cutter")
+        device.tap("Cutter", scroll=True)
+        device.tap("One piece", scroll=True)
         for format, filename in zip(("SVG", "DXF", "HPGL", "G-code"), filenames[4:]):
-            device.optional("To settings")
-            device.tap(format, scroll=True)
-            device.optional("To export")
-            exported = device.save("Export all sheets " + format, filename)
+            exported = device.save(format, "Save " + format, filename)
             if format == "SVG":
                 assert ET.parse(exported).getroot().tag.endswith("svg")
             else:
                 markers = {"DXF": ("SECTION", "EOF"), "HPGL": ("IN;", "PU"), "G-code": ("G0", "G1")}
                 assert all(marker in exported.read_text() for marker in markers[format])
-        print("PASS: Android photo import, isolation, stages and all native saves", flush=True)
+        device.tap("Close")
+        print("PASS: Android photo import, isolation, every tool, undo, and every Export sheet format saved natively", flush=True)
     finally:
         try:
             device.shot("last")

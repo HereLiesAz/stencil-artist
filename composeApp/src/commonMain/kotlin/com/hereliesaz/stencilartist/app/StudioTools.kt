@@ -1,0 +1,42 @@
+package com.hereliesaz.stencilartist.app
+
+import com.hereliesaz.stencilartist.core.MaskPoint
+import com.hereliesaz.stencilartist.core.MaskStroke
+
+/**
+ * The studio's five tools. The canvas always shows the work; the tray under (or beside) it holds only the
+ * active tool's controls. [step] is what is saved with the workspace, so older saves (which recorded one of
+ * ten stages) still open on the matching tool.
+ */
+internal enum class StudioTool(val label: String, val step: Int) {
+    SUBJECT("Subject", 1), COLOUR("Colour", 2), LIGHT("Light", 3), EDGES("Edges", 5), CHECK("Check", 6);
+
+    companion object {
+        /** The tool a saved stage belongs to: Image and Subject open Subject, Adjust opens Light, Export to Cutter open Check. */
+        fun ofStep(step: Int): StudioTool = when (step) {
+            0, 1 -> SUBJECT
+            2 -> COLOUR
+            3, 4 -> LIGHT
+            5 -> EDGES
+            else -> CHECK
+        }
+    }
+}
+
+/**
+ * The four ways to correct the subject mask, replacing six separate chips: what a stroke does (erase or
+ * restore) and whether it paints with the brush or selects a whole connected area.
+ */
+internal enum class MaskBrush(val label: String, val restore: Boolean, val region: Boolean) {
+    ERASE("Erase", restore = false, region = false),
+    RESTORE("Restore", restore = true, region = false),
+    ERASE_AREA("Erase area", restore = false, region = true),
+    RESTORE_AREA("Restore area", restore = true, region = true);
+
+    /** A finished stroke of this brush, as a mask correction. */
+    fun stroke(points: List<MaskPoint>, radius: Float) = MaskStroke(points, radius, restore, region = region)
+
+    companion object {
+        fun of(restore: Boolean, region: Boolean): MaskBrush = entries.first { it.restore == restore && it.region == region }
+    }
+}

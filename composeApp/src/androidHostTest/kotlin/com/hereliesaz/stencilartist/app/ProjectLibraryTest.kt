@@ -1,0 +1,106 @@
+package com.hereliesaz.stencilartist.app
+
+import com.hereliesaz.stencilartist.core.*
+import com.hereliesaz.stencilartist.core.export.Paper
+import com.hereliesaz.stencilartist.core.paint.PaintMode
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private class LibraryTestStore : WorkspaceStore {
+    val entries = LinkedHashMap<String, String>()
+    override suspend fun read(name: String) = entries[name]
+    override suspend fun write(name: String, value: String) { entries[name] = value }
+    override suspend fun delete(name: String) { entries.remove(name) }
+    override suspend fun names() = entries.keys.filter { it.startsWith(WorkspaceNames.SOURCE_PREFIX) }
+}
+
+class ProjectLibraryTest {
+    private fun image(seed: Int) = RgbaImage(4, 4, IntArray(16) { 0xFF000000.toInt() or (seed * 64 + it) })
+
+    private fun snapshot(source: RgbaImage, sheets: Int = 3) = WorkspaceSnapshot(
+        StencilSnapshot(
+            source, SeparationMode.TONE, TonalParams(sheets = sheets), ColorParams(), true, false, LightingParams(),
+            LightingParams(), OriginalLightCompensation(), ImageAdjustments(), ImageAdjustments(), emptyList(), DepthEdits(),
+            false, StrokeEngine.PROCEDURAL, 4, PaintMode.FREE, 3, "", "", null, false, emptyList(), false, emptyList(),
+        ),
+        StudioUiSnapshot(
+            1, WorkspaceView.PREVIEW, emptyList(), DepthEdits(), false, true, 1f, true, DepthBrush.RAISE, 1f, .25f, .75f, .5f,
+            35f, 20f, 203.2f, 1.5f, CutterFormat.SVG, -1, 304.8, 304.8, 304.8, 6.35, 10.0, true, true, 1200.0, 6000.0, 1000.0,
+            1, 5.0, -1.0, Paper.A4, 210.0, 297.0, false, 0, 24.0, 36.0, 0.0,
+        ),
+    )
+
+    @Test fun savedVersionsListNewestFirstAndOpenAsSaved() = runBlocking<Unit> {
+        val store = LibraryTestStore()
+        val library = ProjectLibrary(store)
+        val source = image(1)
+        val first = library.save(snapshot(source, 2), "Wall", source)
+        val second = library.save(snapshot(source, 5), "Wall 2", source)
+        assertEquals(listOf(second.id, first.id), library.entries().map { it.id })
+        val opened = library.load(first.id).snapshot.stencil
+        assertEquals(2, opened.toneParams.sheets)
+        assertTrue(opened.source.pixels.contentEquals(source.pixels))
+        assertEquals(1, store.names().size, "two versions of one image store the image once")
+        assertNotNull(library.thumbnail(first.id))
+    }
+
+    @Test fun renameAndDelete() = runBlocking<Unit> {
+        val store = LibraryTestStore()
+        val library = ProjectLibrary(store)
+        val entry = library.save(snapshot(image(2)), "Draft", image(2))
+        library.rename(entry.id, "  Final  ")
+        assertEquals("Final", library.entries().single().name)
+        library.rename(entry.id, "   ")
+        assertEquals("Final", library.entries().single().name, "a blank name is refused")
+        library.delete(entry.id)
+        assertTrue(library.entries().isEmpty())
+        assertNull(store.read(WorkspaceNames.version(entry.id)))
+        assertNull(library.thumbnail(entry.id))
+        assertFailsWith<CorruptWorkspace> { library.load(entry.id) }
+    }
+
+    @Test fun freeNamesCountUp() = runBlocking<Unit> {
+        val library = ProjectLibrary(LibraryTestStore())
+        assertEquals("Untitled", library.freeName("Untitled"))
+        library.save(snapshot(image(3)), "Untitled", image(3))
+        library.save(snapshot(image(3)), "Untitled 2", image(3))
+        assertEquals("Untitled 3", library.freeName("Untitled"))
+    }
+
+    @Test fun theAutosaveKeepsImagesThatSavedVersionsUse() = runBlocking<Unit> {
+        val store = LibraryTestStore()
+        val library = ProjectLibrary(store)
+        val kept = image(4)
+        library.save(snapshot(kept, 2), "Old", kept)
+        val saver = WorkspaceSaver(store)
+        saver.save(snapshot(image(5)))
+        saver.save(snapshot(image(6)))
+        assertNotNull(store.read(WorkspaceNames.source(WorkspaceCodec.sourceKey(kept))), "a version's image survived pruning")
+        assertNull(store.read(WorkspaceNames.source(WorkspaceCodec.sourceKey(image(5)))), "an unreferenced image was pruned")
+        assertEquals(2, library.load(library.entries().single().id).snapshot.stencil.toneParams.sheets)
+    }
+
+    @Test fun anUnreadableIndexStopsPruning() = runBlocking<Unit> {
+        val store = LibraryTestStore()
+        val library = ProjectLibrary(store)
+        val kept = image(7)
+        library.save(snapshot(kept), "Old", kept)
+        store.entries[WorkspaceNames.LIBRARY] = "garbage"
+        assertTrue(library.entries().isEmpty())
+        val saver = WorkspaceSaver(store)
+        saver.save(snapshot(image(8)))
+        saver.save(snapshot(image(9)))
+        assertNotNull(store.read(WorkspaceNames.source(WorkspaceCodec.sourceKey(kept))))
+    }
+
+    @Test fun theIndexRoundTrips() {
+        val entries = listOf(ProjectEntry("v1", "A: b, c", "1x1-ff", 1), ProjectEntry("v9", "", "2x2-0", 9))
+        assertEquals(entries, WorkspaceCodec.decodeLibrary(WorkspaceCodec.encodeLibrary(entries)))
+        assertFailsWith<CorruptWorkspace> { WorkspaceCodec.decodeLibrary("5:other") }
+    }
+}

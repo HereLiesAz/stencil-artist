@@ -116,6 +116,32 @@ internal object WorkspaceCodec {
     /** The standalone source-image blob stored under [sourceKey]. */
     fun encodeSource(image: RgbaImage): String = Writer().apply { writeRgbaImage(image) }.finish()
 
+    /** Reads a blob written by [encodeSource] (a source image or a gallery thumbnail). */
+    fun decodeImage(blob: String): RgbaImage = Reader(blob).run {
+        val image = readRgbaImage()
+        if (!done()) throw CorruptWorkspace("Trailing image data")
+        image
+    }
+
+    private const val LIBRARY = "stencil-library/1"
+
+    /** The projects gallery's index: one line per saved version, newest last. */
+    fun encodeLibrary(entries: List<ProjectEntry>): String = Writer().apply {
+        string(LIBRARY)
+        list(entries) { e -> string(e.id); string(e.name); string(e.sourceKey); string(e.order.toString()) }
+    }.finish()
+
+    /** Reads [encodeLibrary]; an unreadable index is [CorruptWorkspace] (the caller keeps the versions themselves). */
+    fun decodeLibrary(encoded: String): List<ProjectEntry> = Reader(encoded).run {
+        if (string() != LIBRARY) throw CorruptWorkspace("Unsupported library version")
+        val entries = list {
+            ProjectEntry(id = string(), name = string(), sourceKey = string(),
+                order = string().toLongOrNull() ?: throw CorruptWorkspace("Bad library order"))
+        }
+        if (!done()) throw CorruptWorkspace("Trailing library data")
+        entries
+    }
+
     fun encode(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
         string(VERSION)
         string(sourceKey)

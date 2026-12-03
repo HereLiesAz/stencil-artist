@@ -502,7 +502,13 @@ class StencilState(
 
     private var depthAttempted = false
     private var depthError: String? = null
-    private var processed: RgbaImage? = null
+
+    /** The prepared image (masked, adjusted and lit) the current stencil was separated from; null while pending. */
+    var prepared: RgbaImage? by mutableStateOf(null)
+        private set
+    private var processed: RgbaImage?
+        get() = prepared
+        set(value) { prepared = value }
 
     /** [source] with its background removed, once that has been done and found a subject. */
     private var cutOut: RgbaImage? = null
@@ -633,6 +639,84 @@ class StencilState(
         remake(settle = false, requestDepth = depthRequested, restoring = true, blocking = true)
     }
 
+    /**
+     * Undo and redo land here: every authored setting of [saved] becomes current and one new stencil is
+     * made, keeping the picture on screen meanwhile. A snapshot of another image reopens that image.
+     * Which sheet is shown, and whether depth was loaded, are views, not edits, and are kept.
+     */
+    internal fun applyEdit(saved: StencilSnapshot) {
+        if (saved.source !== source) {
+            restoreCheckpoint(saved.copy(shownSheet = null, viewProcessedImage = viewProcessedImage))
+            return
+        }
+        if (saved.depthAssistedBackground != depthAssistedBackground) {
+            cutOut = null
+            isolationTried = false
+        }
+        mode = saved.mode
+        toneParams = saved.toneParams
+        colorParams = saved.colorParams
+        removeBackground = saved.removeBackground
+        depthAssistedBackground = saved.depthAssistedBackground
+        lighting = saved.lighting
+        flatLighting = saved.flatLighting
+        originalLightCompensation = saved.originalLightCompensation
+        sourceAdjustments = saved.sourceAdjustments
+        preparedAdjustments = saved.preparedAdjustments
+        maskStrokes = saved.maskStrokes
+        depthEdits = saved.depthEdits
+        strokeBased = saved.strokeBased
+        strokeEngine = saved.strokeEngine
+        strokeWidthPixels = saved.strokeWidthPixels
+        keptUnused = saved.keptUnused.toSet()
+        lateColours = saved.lateColours
+        if (saved.paintMode != paintMode) {
+            paintMode = saved.paintMode
+            store.put(KEY_MODE, paintMode.name)
+        }
+        pickCount = saved.pickCount
+        if (saved.savedCans != savedCans || saved.savedAllowed != savedAllowed) {
+            savedCans = saved.savedCans
+            savedAllowed = saved.savedAllowed
+            store.put(KEY_CANS, savedCans)
+            store.put(KEY_ALLOWED, savedAllowed)
+            catalogue?.let { cat ->
+                selected = PaintPersistence.decodeCans(savedCans, cat).filter { it.rgb != null }
+                allowed = PaintPersistence.decodeAllowed(savedAllowed, cat)
+                pickMax = pickLimit(cat, allowed)
+            }
+        }
+        shownSheet = shownSheet?.takeIf { it < sheetCount }
+        remake(settle = false, restoring = true)
+    }
+
+    /** The settings a [Look] decides, as they are now. */
+    internal val lookSettings: LookSettings
+        get() = LookSettings(mode, sheetCount, sourceAdjustments, strokeBased)
+
+    /** Applies [look] in one step: one new stencil, not one per setting it changes. */
+    internal fun applyLook(look: Look) {
+        val next = look.applyTo(lookSettings)
+        mode = next.mode
+        val colors = customPalette?.let { PaletteColor.resize(it, next.sheets) }
+        when (next.mode) {
+            SeparationMode.TONE -> toneParams = toneParams.copy(sheets = next.sheets, colors = colors)
+            SeparationMode.COLOUR -> colorParams = colorParams.copy(sheets = next.sheets, colors = colors)
+        }
+        sourceAdjustments = next.adjustments
+        strokeBased = next.strokeBased
+        if (snapped) ensureCatalogue()
+        changedParams(next.sheets)
+    }
+
+    /** The colour (opaque RGB) of the prepared image, or failing that the source, at image pixel ([x], [y]). */
+    fun colourAt(x: Int, y: Int): Int? {
+        val image = prepared ?: source ?: return null
+        if (x !in 0 until image.width || y !in 0 until image.height) return null
+        val p = image.pixels[y * image.width + x]
+        return if (p ushr 24 == 0) null else p or 0xFF000000.toInt()
+    }
+
     private var run: Job? = null
     private var generation = 0L
 
@@ -657,12 +741,26 @@ class StencilState(
         // Restored workspaces go through restoreCheckpoint and keep exactly what was saved.
         flatLighting = flatLighting.copy(enabled = true)
         lighting = lighting.copy(enabled = false)
+        // Sensible defaults from the image itself: as many layers as a flat image has colours (up to four)
+        // and auto levels for a photograph. A locked palette or cans keep their own count.
+        val plan = ImportDefaults.forImage(image)
+        if (customPalette == null && !snapped) when (mode) {
+            SeparationMode.TONE -> toneParams = toneParams.copy(sheets = plan.sheets)
+            SeparationMode.COLOUR -> colorParams = colorParams.copy(sheets = plan.sheets)
+        }
+        sourceAdjustments = ImageAdjustments(autoLevels = plan.autoLevels)
+        preparedAdjustments = ImageAdjustments()
         preview = argbToImageBitmap(image.pixels, image.width, image.height)
         remake(settle = false, blocking = true)
     }
 
     fun fail(text: String) {
         message = text
+    }
+
+    /** The person has read the message line; it goes until something new needs saying. */
+    fun dismissMessage() {
+        message = null
     }
 
     fun update(next: TonalParams) {
@@ -1096,16 +1194,16 @@ class StencilState(
                         if (valid.size != restoredColours.size) notes += "Some saved paint assignments no longer match the regenerated cuts."
                     }
                     if (bridgePlan.sourceGuidedIslands > 0) {
-                        notes += "${bridgePlan.sourceGuidedIslands} stencil island(s) were reconstructed with source-matched corrective paint marks; inspect each layer before cutting."
+                        notes += islands(bridgePlan.sourceGuidedIslands) + " rebuilt with matching paint marks. Check each layer before cutting."
                     }
                     if (bridgePlan.unresolved > 0) {
-                        notes += "${bridgePlan.unresolved} stencil island(s) still need bridge or later-layer reconstruction; see the print notes."
+                        notes += islands(bridgePlan.unresolved) + " still need a bridge. Check shows where."
                     }
                     if (bridgePlan.skipped) {
-                        notes += "Automatic island repair and gradient-lift hints are not available above 16 layers; check print notes for cut hazards."
+                        notes += "Above 16 layers, islands are not repaired. Check shows cut risks."
                     }
                     if (wantedStrokes && output.sheets.size > 16) {
-                        notes += "Brushstroke styling is unavailable above 16 layers; the original masks were preserved."
+                        notes += "Brush styling stops above 16 layers. The plain cuts are kept."
                     }
                     paintLayers = layers
                     if (output.sheets.size < asked) {
@@ -1191,3 +1289,6 @@ internal fun describeFailure(error: Throwable): String {
         else -> "Unknown processing error."
     }
 }
+
+/** "1 loose island" or "3 loose islands", for notes about cuts. */
+private fun islands(count: Int): String = if (count == 1) "1 loose island" else "$count loose islands"

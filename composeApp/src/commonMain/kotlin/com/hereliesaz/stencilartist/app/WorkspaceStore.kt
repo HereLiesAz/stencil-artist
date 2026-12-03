@@ -10,6 +10,10 @@ internal object WorkspaceNames {
     const val UNREADABLE = "main-unreadable"
     const val SOURCE_PREFIX = "source-"
     fun source(key: String) = SOURCE_PREFIX + key
+    /** The projects gallery's index, and per saved version its checkpoint and thumbnail (see [ProjectLibrary]). */
+    const val LIBRARY = "library-index"
+    fun version(id: String) = "version-$id"
+    fun thumb(id: String) = "thumb-$id"
 }
 
 /**

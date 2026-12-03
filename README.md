@@ -15,16 +15,31 @@ with `-PpaintsLicenceCleared=false`.
 
 ## What it does today
 
-- A single local editing checkpoint resumes the working image, current stage, palette, lighting,
+- A single local editing checkpoint resumes the working image, current tool, palette, lighting,
   image adjustments, committed and draft mask/depth corrections, selected sheet, and valid print/cutter
   settings. Android uses an app-private atomic file; the web app uses IndexedDB, not a server.
   Derived output is regenerated before exports become available. A storage failure
   is reported; browser eviction or app-data clearing can remove local work.
-- Preview, Prepared, Layers and contextual Masking/Depth/Orbit/Occlusion/Cut risks views share the
-  primary workspace. Masking defaults to tapping connected, colour- and edge-bounded regions of
-  the original image. Brush mode allows precise remove/restore corrections. Two fingers zoom or pan
-  without changing the mask; both edit types share undo, reset, persistence and explicit Apply.
-  The region selector is deterministic, not a semantic object-recognition model.
+- **Canvas-first studio.** One canvas fills the screen; five tools sit beside it (wide screens) or
+  under it (phones): **Subject**, **Colour**, **Light**, **Edges** and **Check**. The tray under the
+  tools holds only the active tool's controls; rarely used ones (depth, 3D relief, smoothing, paint
+  order) sit under **Advanced**. The canvas shows a before/after wipe: drag the divider to compare.
+  Pinch or wheel to zoom, drag to pan, double tap to zoom in; the zoom pill resets the view.
+  Subject strokes (Erase, Restore, Erase area, Restore area) and depth strokes draw live on the
+  canvas and apply on their own a moment after the stroke ends. In Light, drag on the picture to
+  place the light. While a paint colour is open in Colour, tap the picture to pick from it.
+  The area selector is deterministic, not a semantic object-recognition model.
+- **Undo and redo** in the top bar cover every tool: mask and depth strokes, looks, layer count,
+  light, edges and paint colours. **Projects** keeps named versions of the work with thumbnails;
+  each can be opened, renamed or deleted, and a delete can be taken back for a moment.
+- **Looks** (Natural, Bold, Two tone, Pop, Brush) set mode, layer count and adjustments in one tap.
+  A new image opens with defaults suited to it, so most pictures need no settings at all.
+- **Export** is one tap from anywhere: a sheet with PNG, ZIP, StencilPack, Print PDF and Cutter, each
+  with its own Save. It waits, with the reason shown, until the stencil is ready.
+- A first run shows one action, **Open image**. Progress shows in place on the canvas.
+- The look is monochrome with a single orange accent, used only for the screen's main action.
+  Screens are checked for exactly one main action ([Convey](https://github.com/HereLiesAz/convey));
+  a debug build fails if a screen shows none or more than one.
 
 - Opens an image, removes its background on the device (U²-Net), and separates the subject into
   sheets, **by tone** (a grey ramp) or **by colour** (the picture's own paint colours).
@@ -33,8 +48,8 @@ with `-PpaintsLicenceCleared=false`.
 - Depth-assisted background removal combines U²-Net saliency and relative depth around uncertain
   subject edges, preserving confident segmentation and falling back if depth is unavailable.
 - Inspect each actual cut sheet at the selected physical width: unsupported-island and fine-opening markers, cut boundaries, and narrow-stock screening against the chosen minimum bridge width. The Inspect view's coloured diagnostic raster and markers are on-screen only: they are never written to any export (PNG, ZIP, StencilPack, print PDF, SVG, DXF, HPGL, G-code) and never applied as cuts. The print PDF is separate: it prints its own text cutting tips (see Print PDF below), found by the same island and fine-opening detector.
-- Explicit RGB/can palettes can be selected before opening an image or choosing a rendering mode. Locked palettes retain their exact colours through rendering; changing count retains existing slots up to the new count and supplies editable suggestions for new slots. Automatic palettes remain optional.
-- Edit inferred depth in Light: paint raise/lower/set/smooth/flatten strokes with zoom/pan, strength and hardness; global edge-preserving smoothing, flattening, clamp and gamma remap; depth, false-colour and shaded previews, undo/reset/discard and explicit Apply. Both flat relighting and the 3D mesh use the corrected field. Subject alpha, original inference and chosen palette remain separate.
+- Explicit RGB/can palettes can be selected before opening an image or choosing a rendering mode. Chosen colours are kept exactly through rendering; changing count retains existing slots up to the new count and supplies editable suggestions for new slots. Automatic palettes remain optional.
+- Edit inferred depth in Light, under Advanced: paint raise/lower/set/smooth/flatten strokes with zoom/pan, strength and hardness; global edge-preserving smoothing, flattening, clamp and gamma remap; depth, false-colour and shaded previews, undo and reset. Strokes apply on their own once drawn. Both flat relighting and the 3D mesh use the corrected field. Subject alpha, original inference and chosen palette remain separate.
 - Two independent, non-destructive adjustment stacks: source/skin and final stencil image. Each provides levels/auto-levels, a draggable monotone value curve, exposure, brightness, contrast, gamma, shadows/highlights, saturation, warmth/tint, grayscale/invert, despeckle, edge-preserving smoothing, blur, sharpening, local contrast and hue-preserving value posterization. All lighting paths use the final adjusted pixels; alpha is preserved.
 - Independent flat depth relight mode: stronger image-relative surface normals, foreground depth contrast, lower ambient defaults, adjustable matte mix, depth reversal and directional controls. No extrusion or cast shadows in this mode.
 - Opt-in 3D relief lighting: closed depth-derived extrusion, up to four independently placed directional, point and spot lights, RGB colour, filtered geometric shadows, key/fill/rim preset, orbit and occlusion inspection, thickness and depth reversal. Choose original-image skinning or a custom solid RGB coating on the entire extrusion. Both materials receive the scene lights and shadows; the fixed frontal combined render creates the stencil. An optional coloured, receive-only backdrop behind the relief catches geometric shadows and deliberately fills the frame. Intrinsic albedo recovery and device validation remain planned. See [design and implementation plan](docs/DEPTH_RELIGHT_DISCUSSION.md).
@@ -77,9 +92,9 @@ with `-PpaintsLicenceCleared=false`.
   [Spray Planet's MTN 94 selection](https://www.sprayplanet.com/collections/mtn-94)) are approximate
   references, not licensed source artwork or automatically imported colour measurements.
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
-- The guided studio begins with Image, then Subject (automatic isolation and manual remove/restore brush), then Palette (layer count, colour or tonal mapping, optional specific RGB/cans), Light and Adjust, followed by Edges, Inspect, Images, Print and Cutter. Choosing paints upfront constrains separation; deciding later lets the artist assign paint to the existing sheets in Inspect without changing cuts.
-- Processing never blocks the studio: progress shows in place, over the picture and as a percentage in the status line, and exports stay disabled (with the reason shown) until the stencil is ready.
-- A persistent source/result comparison (or single-image view) supports pinch-zoom and panning; both panes read one shared view transform (`ViewTransform` state in `App.kt`), so they move together by construction (the on-screen feel has not been measured), plus explicit zoom and reset buttons. The result may show the processed image, finished stencil, or any sheet alone. Visual and touch behavior still require device verification.
+- Tools: **Subject** (automatic isolation and the four brushes), **Colour** (looks, by colour or by tone, layer count, paint: free colours, matched spray cans, or only cans you have), **Light** (original or relit, intensity, image adjustments; depth and 3D relief under Advanced), **Edges** (openings, stroke engines; smoothing, gap closing and tonal bias under Advanced) and **Check** (each sheet, cut risks, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Check without changing cuts.
+- Processing never blocks the studio: progress shows in place on the canvas as a percentage, and Export waits (with the reason shown) until the stencil is ready.
+- Before and after share one canvas and one view transform (`StudioCanvas.kt`), so the wipe always lines up. Visual and touch behaviour still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
   transparent PNG; or every sheet plus the composite in one ZIP. Also exports a versioned
   [StencilPack](docs/STENCILPACK_V1.md) with individually named, aligned PNG sheets for
@@ -134,13 +149,13 @@ a model cannot add loose islands.
 
 ## Cutter files
 
-Set **Physical size**, then in **Cutter files** pick a format and choose **Whole**, a preset mat
+Open **Export**, choose **Cutter**, set the size, then pick a format and choose **One piece**, a preset mat
 or sheet, **Custom mat**, or **Roll**. Custom mats accept width, height, edge margin and tile
 overlap in millimetres. Rolls accept width, edge and overlap; length is unlimited, so tiled
 roll exports produce full-length strips. The panel reports the number of tiles and disables
-downloads if a size/overlap is invalid or the plan exceeds its tile limit. Disconnected
+Save if a size/overlap is invalid or the plan exceeds its tile limit. Disconnected
 pieces of concave shapes and clipped holes use independent closed cutter paths, not retraced
-tile-border edges. Download the shown sheet or all sheets.
+tile-border edges. Save the shown sheet or all sheets.
 
 For **G-code**, select **Laser** or **Router** and set cutting feed, travel feed (mm/min),
 controller-specific power/spindle S value, and passes. Router mode also exposes safe and
@@ -156,7 +171,7 @@ directly by the app.
 | HPGL (`.plt`) | Roll plotters and vinyl cutters |
 | G-code | GRBL lasers and routers (outline only; configurable feed, power, passes and router Z) |
 
-Printing on paper is the separate **Print PDF** section (see below), not a cutter format.
+Printing on paper is the separate **Print PDF** format in the Export sheet (see below), not a cutter format.
 
 The formats are checked by parsing them back and with outside readers (ezdxf, pypdf, a browser).
 **None has been loaded into the cutter applications named above or run on a machine.** Cut a test

@@ -25,33 +25,69 @@ def control(page, name):
     return page.get_by_role("button", name=name, exact=True).first
 
 
-def advance(page, name):
-    """Click a stage control that is rebuilt as the stage changes: retry until the live node takes the click."""
+def click(page, name, timeout=30000):
+    """Click a control that Compose may rebuild under the pointer: retry until the live node takes it."""
+    from playwright.sync_api import Error as PlaywrightError
     for attempt in range(6):
         node = control(page, name)
         try:
-            node.wait_for(state="visible", timeout=30000)
+            node.wait_for(state="visible", timeout=timeout)
             node.click(force=True, timeout=5000)
             return
-        except Exception:
+        except PlaywrightError:
             if attempt == 5:
                 raise
             page.wait_for_timeout(500)
 
 
-def export_png(page):
-    """Click the enabled export and return its download. Without a modal, the panel can still be
-    rebuilding when the stencil lands (the node is replaced, or the click arrives just before the
-    gate opens), so retry until the live node takes the click, as `advance` does for stage buttons."""
+def wait_ready(page, timeout=120000):
+    """The Export Hero is gated on a finished stencil; its enabled state says when the work has settled."""
+    expect(control(page, "Export")).to_be_enabled(timeout=timeout)
+
+
+def layers(page, count, timeout=60000):
+    """The Colour tool's layer stepper names its value, so an undo or redo is checked by what it shows."""
+    page.get_by_label(f"{count} layers", exact=True).first.wait_for(state="visible", timeout=timeout)
+
+
+def close_sheet(page):
+    """Close the Export sheet and wait for its scrim to go, so the next click reaches the studio, not the scrim."""
+    click(page, "Close")
+    control(page, "Close export").wait_for(state="detached", timeout=10000)
+
+
+def open_sheet(page):
+    """Open the Export sheet. Restoring regenerates the stencil, so Export can be ready for a moment and then wait
+    again; a tap while it waits escorts to the reason instead of opening the sheet. Retry until the sheet is up."""
     from playwright.sync_api import Error as PlaywrightError
+    for attempt in range(6):
+        wait_ready(page)
+        click(page, "Export")
+        try:
+            control(page, "Close export").wait_for(state="attached", timeout=5000)
+            return
+        except PlaywrightError:
+            if attempt == 5:
+                raise
+            page.wait_for_timeout(1000)
+
+
+def export_png(page):
+    """Open the Export sheet, keep PNG and save it. The sheet is rebuilt as the stencil lands, so retry
+    until the live Save node takes the click."""
+    from playwright.sync_api import Error as PlaywrightError
+    open_sheet(page)
+    click(page, "PNG")
     for attempt in range(4):
-        target = control(page, "Export composite PNG")
+        target = control(page, "Save PNG")
         try:
             target.wait_for(state="visible", timeout=30000)
             expect(target).to_be_enabled(timeout=120000)
             with page.expect_download(timeout=20000) as pending:
                 target.click(force=True, timeout=5000)
-            return pending.value
+            download = pending.value
+            close_sheet(page)
+            return download
         except (PlaywrightError, AssertionError) as problem:
             if attempt == 3:
                 raise
@@ -98,15 +134,35 @@ def smoke(browser, url, width, height, directory, profile=False):
             control(page, "Open image").click(force=True)
         chooser.value.set_files({"name": "smoke.png", "mimeType": "image/png",
                                  "buffer": buffer.getvalue()})
-        # Processing shows its progress in place; nothing blocks the studio. No dialog may appear,
-        # and Subject's controls stay usable while the stencil is made.
-        control(page, "Next: Palette").wait_for(state="visible")
+        # Processing shows its progress in place on the canvas; nothing blocks the studio and no dialog appears.
+        control(page, "Subject tool").wait_for(state="visible")
         assert page.locator("dialog").count() == 0, "A modal dialog appeared during processing"
         page.screenshot(path=directory / f"{label}-subject.png")
+        wait_ready(page)
 
-        for stage in ("Palette", "Light", "Adjust", "Edges", "Check cuts", "Export"):
-            advance(page, f"Next: {stage}")
-        # The export waits behind the stencil; its accessible state says when it is ready.
+        # One global history: a change in one tool is undone and redone from the top bar.
+        click(page, "Colour tool")
+        layers(page, 2)
+        click(page, "More layers")
+        layers(page, 3)
+        wait_ready(page)
+        page.wait_for_timeout(1000)  # the history records a change once it has settled
+        click(page, "Undo")
+        layers(page, 2)
+        wait_ready(page)
+        click(page, "Redo")
+        layers(page, 3)
+        wait_ready(page)
+        page.wait_for_timeout(1000)
+        click(page, "Undo")
+        layers(page, 2)
+        wait_ready(page)
+        print(f"HISTORY {label}: undo and redo restored the layer count", flush=True)
+
+        for tool in ("Subject", "Colour", "Light", "Edges", "Check"):
+            click(page, f"{tool} tool")
+            page.wait_for_timeout(500)
+            page.screenshot(path=directory / f"{label}-tool-{tool.lower()}.png")
         output = directory / f"{label}-composite.png"
         export_png(page).save_as(output)
         with Image.open(output) as decoded:
@@ -123,20 +179,30 @@ def smoke(browser, url, width, height, directory, profile=False):
         page.reload(wait_until="load", timeout=90000)
         page.locator("#loading").wait_for(state="detached", timeout=90000)
         page.keyboard.press("Tab")
-        control(page, "Export composite PNG").wait_for(state="visible")
+        control(page, "Export").wait_for(state="visible", timeout=60000)
         assert page.locator("dialog").count() == 0, "A modal dialog appeared after restoring"
-        expect(control(page, "Export composite PNG")).to_be_enabled(timeout=120000)
         restored = directory / f"{label}-restored.png"
         export_png(page).save_as(restored)
         with Image.open(output) as before, Image.open(restored) as after:
             assert before.size == after.size
             assert before.convert("RGBA").tobytes() == after.convert("RGBA").tobytes(), "Restored stencil changed"
+
+        # Projects: save a named version, delete it, and take the delete back before it lands.
+        click(page, "Projects")
+        click(page, "Save this version")
+        control(page, "Open Untitled").wait_for(state="visible", timeout=30000)
+        page.screenshot(path=directory / f"{label}-projects.png")
+        click(page, "Delete Untitled")
+        click(page, "Undo delete", timeout=5000)
+        control(page, "Open Untitled").wait_for(state="visible", timeout=10000)
+        click(page, "Back to studio")
+        control(page, "Export").wait_for(state="visible")
         page.screenshot(path=directory / f"{label}-restored-screen.png")
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:
             assert any("status=ok " in record and "total_ms=" in record for record in records), (
                 "No successful processing timing record")
-        print(f"PASS {label}: startup, transparent image import, in-place progress, stages, PNG export")
+        print(f"PASS {label}: startup, transparent image import, in-place progress, undo and redo, tools, PNG export, restore, projects")
     finally:
         try:
             page.screenshot(path=directory / f"{label}-last.png")
