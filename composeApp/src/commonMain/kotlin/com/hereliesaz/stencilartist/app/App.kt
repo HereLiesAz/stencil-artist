@@ -373,12 +373,13 @@ private fun Studio(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     // No Hero here: the studio is editing, and Export lives in the menu. The Export sheet carries its own.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= WIDE_LAYOUT
         val trayMax = maxHeight * .42f
         Column(Modifier.fillMaxSize()) {
-            TopBar(state, ui, history, exports, wide, onProjects, onAbout, onUndo, onRedo, onExport = { ui.exportOpen = true })
+            TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
@@ -395,6 +396,10 @@ private fun Studio(
                 }
             }
         }
+        if (menuOpen) MenuSheet(
+            onClose = { menuOpen = false }, onProjects = onProjects,
+            onExport = { ui.exportOpen = true }, onAbout = onAbout,
+        )
         if (ui.exportOpen) ExportSheet(state, ui, exports) { ui.exportOpen = false }
     }
 }
@@ -406,11 +411,9 @@ private fun TopBar(
     history: EditHistory<StencilSnapshot>,
     exports: ExportController,
     wide: Boolean,
-    onProjects: () -> Unit,
-    onAbout: () -> Unit,
+    onMenu: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
-    onExport: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val warning = state.workspaceWarning
@@ -421,7 +424,7 @@ private fun TopBar(
     }
     val sheets = state.editablePalette.map(::Sheet)
     val gap = Arrangement.spacedBy(Space.xs)
-    @Composable fun RowScope.Menu() = MenuButton(onProjects, onExport, onAbout)
+    @Composable fun RowScope.Menu() = MenuButton(onMenu)
     @Composable fun RowScope.Swatches() = LayerSwatches(
         state, sheets, ui.editingLayer, { ui.editingLayer = it },
         Modifier.weight(1f), size = TOUCH_MIN_DP.dp,
@@ -448,30 +451,46 @@ private fun TopBar(
     }
 }
 
-/** The menu, as three bars: Projects, Export, and About with the licences. */
+/** The menu button, as three bars. The menu itself is [MenuSheet], drawn over the studio. */
 @Composable
-private fun RowScope.MenuButton(onProjects: () -> Unit, onExport: () -> Unit, onAbout: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun RowScope.MenuButton(onOpen: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
-    Box {
-        Box(
-            Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)
-                .clickable(role = Role.Button) { open = true }
-                .semantics { contentDescription = "Menu" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.size(20.dp)) {
-                val w = 2.dp.toPx()
-                for (i in 0..2) {
-                    val y = size.height * (.2f + .3f * i)
-                    drawLine(ink, Offset(0f, y), Offset(size.width, y), strokeWidth = w, cap = StrokeCap.Round)
-                }
+    Box(
+        Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { contentDescription = "Menu" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            val w = 2.dp.toPx()
+            for (i in 0..2) {
+                val y = size.height * (.2f + .3f * i)
+                drawLine(ink, Offset(0f, y), Offset(size.width, y), strokeWidth = w, cap = StrokeCap.Round)
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Projects") }, onClick = { open = false; onProjects() })
-            DropdownMenuItem(text = { Text("Export") }, onClick = { open = false; onExport() })
-            DropdownMenuItem(text = { Text("About") }, onClick = { open = false; onAbout() })
+    }
+}
+
+/**
+ * The menu: Projects, Export, and About with the licences. It is drawn in the studio, not in a popup, so
+ * it is part of the same screen and the same accessibility tree. A tap outside closes it.
+ */
+@Composable
+private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () -> Unit, onAbout: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Close menu", onClick = onClose)
+        .semantics { contentDescription = "Close menu" })
+    Column(
+        Modifier.padding(start = Space.s, top = TOUCH_MIN_DP.dp + Space.m).width(200.dp)
+            .clip(MaterialTheme.shapes.medium).background(scheme.surfaceVariant),
+    ) {
+        for ((name, act) in listOf("Projects" to onProjects, "Export" to onExport, "About" to onAbout)) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = TOUCH_MIN_DP.dp)
+                    .clickable(role = Role.Button) { onClose(); act() }
+                    .padding(horizontal = Space.m),
+                contentAlignment = Alignment.CenterStart,
+            ) { Text(name, color = scheme.onSurface) }
         }
     }
 }
