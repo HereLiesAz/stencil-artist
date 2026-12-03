@@ -334,8 +334,9 @@ The same app, in a window: Compose Desktop on the JVM, with the platform code in
 - **Install.** Each GitHub release carries `StencilArtist-<version>-windows-x64.msi`,
   `StencilArtist-<version>-macos-arm64.dmg` and `StencilArtist-<version>-linux-amd64.deb`
   (Linux: `sudo apt install ./StencilArtist-*-linux-amd64.deb`). They include their own Java runtime; nothing
-  else needs installing. The desktop workflow (`.github/workflows/desktop-release.yml`)
-  builds them and attaches them to the release.
+  else needs installing. The central Multi-Platform App Release workflow
+  (bound by `.github/workflows/desktop-release.yml`) builds them and publishes them under the tag
+  `desktop-v<major.minor.patch>`, apart from the Android release.
 - **The installers are unsigned.** Windows SmartScreen says "Windows protected your PC" (choose More info, then
   Run anyway); macOS Gatekeeper says the app "can't be opened" (right-click the app and choose Open, or allow it
   under System Settings, Privacy & Security). The macOS build is for the architecture of the runner that built it
@@ -358,8 +359,8 @@ The same app, in a window: Compose Desktop on the JVM, with the platform code in
 ## Automation
 
 Workflows come from the central [`HereLiesAz/workflows`](https://github.com/HereLiesAz/workflows)
-catalog; see `.github/WORKFLOW_POLICY.md`. The desktop release workflow is the exception: it lives here until a
-central equivalent (`desktop-package`) is bound.
+catalog; see `.github/WORKFLOW_POLICY.md`. The desktop release is one of them: `desktop-release.yml` here is only a
+hand-off to the central run.
 
 ## Android updates
 
