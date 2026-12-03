@@ -398,6 +398,7 @@ def smoke(browser, url, width, height, directory, profile=False):
                 except AssertionError as problem:
                     raise AssertionError(f"Invalid {format} output: {problem}") from None
         click(page, "Close")
+        control(page, "Close export").wait_for(state="detached", timeout=10000)
         control(page, "Export").wait_for(state="visible")
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:

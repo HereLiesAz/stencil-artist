@@ -2,6 +2,8 @@
 
 Status: **entire implementation plan approved by the artist (2026-11-24); continue through all implementation and verification items without additional phase approval.** The user explicitly requires the depth model to produce a 3D extrusion, lights placed in a 3D scene, and the resulting rendered image to generate the stencil. The 3D MVP is now connected to the opt-in Light stage; the original-lighting path remains available.
 
+UI note (design overhaul, 2026-12-02): the stages below are now tools in a canvas-first studio. The Light stage is the **Light** tool; depth editing, 3D relief, scene lights and the orbit/occlusion views sit under its **Advanced** section. Depth strokes draw live and apply on their own a moment after each stroke, so the separate Apply and Discard buttons this plan mentions are replaced by the global Undo and Redo. The light is placed by dragging on the canvas.
+
 ## Accepted architecture
 
 **Source image → subject mask + estimated depth → closed textured relief mesh → 3D scene with lights → frontal rendered RGBA image → existing tonal/colour separation → stencil sheets and exports.**

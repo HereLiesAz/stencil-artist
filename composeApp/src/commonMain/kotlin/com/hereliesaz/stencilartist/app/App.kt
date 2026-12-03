@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -369,7 +370,6 @@ private fun Studio(
         val trayMax = maxHeight * .42f
         Column(Modifier.fillMaxSize()) {
             TopBar(state, history, exports, onProjects, onUndo, onRedo, onExport = { ui.exportOpen = true })
-            MessageLine(state)
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     CanvasHost(state, ui, Modifier.weight(1f).fillMaxHeight())
@@ -453,15 +453,20 @@ private fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onC
     }
 }
 
-/** The one place a message appears: the latest problem or result, until it is dismissed or replaced. */
+/**
+ * The one place a message appears: a note floating on the canvas, not a banner across the studio. It shows the
+ * latest problem or result until it is dismissed or replaced.
+ */
 @Composable
-private fun MessageLine(state: StencilState) {
+private fun MessageNote(state: StencilState) {
     val text = state.message ?: return
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = Space.m),
+        Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .92f))
+            .padding(start = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(vertical = Space.s))
+        Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false).padding(vertical = Space.s))
         TextButton(onClick = state::dismissMessage, modifier = Modifier.touchTarget()) {
             Text("Dismiss", color = MaterialTheme.colorScheme.onSurface)
         }
@@ -686,7 +691,9 @@ private fun CanvasStatus(state: StencilState, modifier: Modifier) {
         state.separation == null -> "Making the stencil…"
         else -> null
     }
-    Box(modifier.conveyGateLocation(conveyGateOf(EXPORT_GATE, false))) {
+    Column(modifier.conveyGateLocation(conveyGateOf(EXPORT_GATE, false)),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        MessageNote(state)
         if (text != null) Text(
             text,
             style = MaterialTheme.typography.labelMedium,

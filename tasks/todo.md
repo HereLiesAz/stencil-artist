@@ -476,14 +476,25 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] E10 Print/Cutter copy; "Minimum bridge width"
 
 ### F. Design overhaul
-- [ ] F1 Canvas-first studio, 5 tools, tray
-- [ ] F2 Single before/after canvas with wipe
-- [ ] F3 Global undo/redo + versions; live mask/depth strokes
-- [ ] F4 Direct manipulation gestures
-- [ ] F5 Defaults on import + Looks; depth/3D under Advanced
-- [ ] F6 First run: empty state, in-place progress
-- [ ] F7 Export sheet (one tap)
-- [ ] F8 Convey: Hero=Export, reversal for undo, violations fail in debug
-- [ ] F9 Monochrome visual direction
-- [ ] F10 Projects gallery
-- [ ] F11 Delete list (Image stage, dropdown, banners, Compare/Single, six mask chips, four-way paint choice)
+- [x] F1 Canvas-first studio, 5 tools, tray
+- [x] F2 Single before/after canvas with wipe
+- [x] F3 Global undo/redo + versions; live mask/depth strokes
+- [x] F4 Direct manipulation gestures
+- [x] F5 Defaults on import + Looks; depth/3D under Advanced
+- [x] F6 First run: empty state, in-place progress
+- [x] F7 Export sheet (one tap)
+- [x] F8 Convey: Hero=Export, reversal for undo, violations fail in debug
+- [x] F9 Monochrome visual direction
+- [x] F10 Projects gallery
+- [x] F11 Delete list (Image stage, dropdown, banners, Compare/Single, six mask chips, four-way paint choice)
+
+Notes on F (2026-12-02):
+- Decision: mask and depth strokes apply on their own 250 ms after a stroke ends (and once the stencil is
+  idle). The explicit Apply/Discard buttons are gone; the global Undo and Redo take any stroke back.
+- Strict Convey: debug Android builds (FLAG_DEBUGGABLE) and the web app on localhost, 127.0.0.1 or `?debug=1`
+  throw on a screen with no Hero or more than one (`HeroAudit`) and on any library violation; release builds log.
+  Hero is Export in the studio and Open image on the start and Projects screens. Deleting a version uses
+  ConveyReversal ("Undo delete"); a blocked Export escorts to the reason on the canvas (EXPORT_GATE).
+- Cut-risk overlay colours (teal, red, yellow, orange) stay: they are diagnostic data, not UI accent.
+- Not verified here: android-artist-workflow.py was updated but not run (no emulator in this environment);
+  physical touch, pinch and drag-to-light feel need a device.

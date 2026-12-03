@@ -50,6 +50,12 @@ def layers(page, count, timeout=60000):
     page.get_by_label(f"{count} layers", exact=True).first.wait_for(state="visible", timeout=timeout)
 
 
+def close_sheet(page):
+    """Close the Export sheet and wait for its scrim to go, so the next click reaches the studio, not the scrim."""
+    click(page, "Close")
+    control(page, "Close export").wait_for(state="detached", timeout=10000)
+
+
 def export_png(page):
     """Open the Export sheet, keep PNG and save it. The sheet is rebuilt as the stencil lands, so retry
     until the live Save node takes the click."""
@@ -65,7 +71,7 @@ def export_png(page):
             with page.expect_download(timeout=20000) as pending:
                 target.click(force=True, timeout=5000)
             download = pending.value
-            click(page, "Close")
+            close_sheet(page)
             return download
         except (PlaywrightError, AssertionError) as problem:
             if attempt == 3:

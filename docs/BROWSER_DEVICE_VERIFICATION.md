@@ -11,7 +11,7 @@ python3 -m playwright install --with-deps chromium
 python3 tools/tests/browser-smoke.py --distribution composeApp/build/dist --artifacts build/browser-smoke
 ```
 
-Use `--url https://hereliesaz.com/stencil-artist/` instead of `--distribution` to check a published build. Use `--chromium /path/to/chromium` for a locally installed browser. The baseline uses a transparent synthetic image so no model download is needed. A missing semantic control, failed file chooser, a modal dialog during processing, incorrect export, or uncaught page exception fails the test. Screenshots and downloaded PNGs are written to the artifact directory. A narrow browser viewport with touch enabled is not a physical Android device.
+Use `--url https://hereliesaz.com/stencil-artist/` instead of `--distribution` to check a published build. Use `--chromium /path/to/chromium` for a locally installed browser. The baseline uses a transparent synthetic image so no model download is needed. It runs at 1280 × 900 and 390 × 844. It changes the layer count in Colour, then checks that Undo and Redo in the top bar restore it, visits every tool, saves a PNG from the Export sheet, reloads and compares the restored export, and saves, deletes and undeletes a version in Projects. A missing semantic control, failed file chooser, a modal dialog during processing, incorrect export, or uncaught page exception fails the test. Debug and loopback builds audit Convey strictly, so a screen with no main action or more than one fails too. Screenshots and downloaded PNGs are written to the artifact directory. A narrow browser viewport with touch enabled is not a physical Android device.
 
 ## Photograph-to-stencil browser acceptance
 
@@ -24,11 +24,11 @@ python3 -m playwright install --with-deps chromium
 python3 tools/tests/artist-workflow-diagnostic.py --distribution composeApp/build/dist --artifacts build/artist-workflow
 ```
 
-The opaque photograph must produce an isolated multicolour stencil, and the real download controls must produce a PNG archive, StencilPack with independently recomposited sheets, PDF and whole-piece SVG/DXF/HPGL/G-code. Captures are digital evidence only, not proof of physical cutting or painting. The job uploads screenshots and exports on failure as well as success.
+It runs at 1280 × 900 and 390 × 844. On each it draws an erase stroke on the canvas and undoes it, drags the light, applies a look, shows cut risks, then saves every format from the Export sheet. The opaque photograph must produce an isolated multicolour stencil, and the real Save controls must produce a PNG archive, StencilPack with independently recomposited sheets, PDF and whole-piece SVG/DXF/HPGL/G-code. Captures are digital evidence only, not proof of physical cutting or painting. The job uploads screenshots and exports on failure as well as success.
 
 ## Native Android acceptance
 
-The Android artist workflow CI job builds a debug APK (including the emulator's x86_64 ABI), boots API 35 at phone dimensions, imports an opaque photograph using the native image chooser, waits for the export to become enabled and navigates the actual Compose controls. It exercises the fixed To export/To settings shortcut (jumps between the beginning and end of the existing panel) and system Save As dialogs, pulls the PNG, ZIP, StencilPack, PDF and cutter files from Downloads, and checks them with independent readers. Screenshots, accessibility XML, exported files and logcat are retained even on failure. Cutter saves must retain the exact `.plt` and `.gcode` extensions: Android requests the platform MIME associated with those suffixes (or an opaque document), rather than allowing DocumentsUI to append a second extension. On save failure the test records the Downloads directory listing without accepting a renamed file.
+The Android artist workflow CI job builds a debug APK (including the emulator's x86_64 ABI), boots API 35 at phone dimensions, imports an opaque photograph using the native image chooser, waits for Export to become enabled and taps the actual Compose controls: every tool, a layer change and its undo, then each format and its Save in the Export sheet, through the system Save As dialogs. It pulls the PNG, ZIP, StencilPack, PDF and cutter files from Downloads, and checks them with independent readers. Screenshots, accessibility XML, exported files and logcat are retained even on failure. Cutter saves must retain the exact `.plt` and `.gcode` extensions: Android requests the platform MIME associated with those suffixes (or an opaque document), rather than allowing DocumentsUI to append a second extension. On save failure the test records the Downloads directory listing without accepting a renamed file.
 
 On a disposable emulator with adb connected, run:
 
@@ -50,14 +50,14 @@ Record commit, browser/OS/device, viewport, input image, result, and screenshot 
 
 | Area | Exercise and expected result |
 | --- | --- |
-| Image and subject | Import an opaque photo; use automatic isolation with and without depth assistance, then remove and restore missed regions. Draft changes do not reach committed sheets until Apply; discard and undo work. |
-| Palette | Choose non-grey paints before separation; change layer count and retain existing slots. Assign different colours after separation; cut geometry and ordering remain unchanged. |
+| Image and subject | Import an opaque photo; use automatic isolation with and without depth assistance, then remove and restore missed regions. Strokes draw live and apply a moment after they end; Undo in the top bar takes each back. |
+| Colour | Try each look. Choose non-grey paints before separation; change layer count and retain existing slots. Assign different colours after separation; cut geometry and ordering remain unchanged. |
 | Flat lighting | Load depth, change light direction, reverse depth, test matte mix; transparency and framing remain fixed. |
-| Relief | Edit depth with brush and global controls; apply and discard; compare textured and solid surfaces. Place directional, point and spot lights, reverse light direction, inspect soft and hard occlusion and opt-in backdrop. Orbit never changes the frontal stencil. |
+| Relief | Edit depth with brush and global controls; undo and reset; compare textured and solid surfaces. Place directional, point and spot lights, reverse light direction, inspect soft and hard occlusion and opt-in backdrop. Orbit never changes the frontal stencil. |
 | Adjust and edges | Adjust source and stencil image, including curves; compare classic and brushstroke cuts. Inspect narrow stock and islands on individual sheets. |
-| Loading | Progress shows in place over the picture and as a percentage in the status line. Nothing blocks the studio; exports stay disabled with a reason until the stencil is ready. |
-| Navigation and accessibility | Wide and narrow browser, keyboard, physical Android touch. Check all ten stages, comparison alignment, pinch/drag bounds and keyboard focus. |
-| Exports | Save transparent composite and sheet PNG, ZIP, StencilPack, true-scale PDF and SVG/DXF/HPGL/G-code. Verify dimensions, paint order, transparency and matching cut boundaries with independent readers. |
+| Loading | Progress shows in place on the canvas as a percentage. Nothing blocks the studio; Export waits with a reason until the stencil is ready. |
+| Navigation and accessibility | Wide and narrow browser, keyboard, physical Android touch. Check all five tools, the before/after wipe, pinch/drag bounds, drag-to-light, tap-to-pick and keyboard focus. Undo, Redo and Projects (open, rename, delete and undo delete). |
+| Exports | From the Export sheet, save transparent composite and sheet PNG, ZIP, StencilPack, true-scale PDF and SVG/DXF/HPGL/G-code. Verify dimensions, paint order, transparency and matching cut boundaries with independent readers. |
 | Offline and failure | Fresh and cached launch, missing depth model, failed image import, empty subject, denied file access; original-image workflow remains usable. |
 
 Performance and real cutting/painting require separate measured evidence. Do not substitute headless checks for those results.
