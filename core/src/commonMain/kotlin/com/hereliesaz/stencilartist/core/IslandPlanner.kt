@@ -195,9 +195,33 @@ object IslandPlanner {
             // A bridge is permitted only where *all* of its footprint is hidden by later paint.
             // Squared colour change if this sheet stops painting pixel q: zero when later paint hides it, the
             // distance to the next sheet showing through otherwise, and effectively infinite over bare substrate.
+            // Whether painting pixel q in `color` still looks right: no worse against its neighbours' finished colours
+            // than the paint there now (plus the allowed shift), and, with a source image, no further from the
+            // source than the paint there now by more than half the allowed shift.
+            fun fits(q: Int, color: Int): Boolean {
+                var r = 0; var g = 0; var b = 0; var count = 0
+                val x = q % w
+                val y = q / w
+                for (dy in -1..1) for (dx in -1..1) {
+                    if (dx == 0 && dy == 0 || x + dx !in 0 until w || y + dy !in 0 until h) continue
+                    val v = renderedBefore[(y + dy) * w + x + dx]
+                    if (v ushr 24 == 0) continue
+                    r += v shr 16 and 255; g += v shr 8 and 255; b += v and 255; count++
+                }
+                val now = renderedBefore[q]
+                if (count > 0 && now ushr 24 != 0) {
+                    val mean = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+                    if (colourError(color, mean) > colourError(now, mean) + maxColourShift) return false
+                }
+                val truth = source?.pixels?.get(q)
+                if (truth != null && now ushr 24 != 0 && colourError(truth, color) > colourError(truth, now) + maxColourShift / 2) return false
+                return true
+            }
             fun lossError(q: Int): Int {
                 if ((sheet + 1 until cuts.size).any { cuts[it][q] }) return 0
-                for (s in sheet - 1 downTo 0) if (cuts[s][q]) return colourError(original.sheets[sheet].color, original.sheets[s].color)
+                for (s in sheet - 1 downTo 0) if (cuts[s][q]) {
+                    return if (fits(q, original.sheets[s].color)) colourError(original.sheets[sheet].color, original.sheets[s].color) else Int.MAX_VALUE
+                }
                 return Int.MAX_VALUE
             }
             // A later sheet whose colour is close enough to this one's to paint pixel q instead, or -1.
@@ -207,7 +231,7 @@ object IslandPlanner {
                 for (t in sheet + 1 until cuts.size) {
                     if (cuts[t][q]) continue
                     val e = colourError(original.sheets[sheet].color, original.sheets[t].color)
-                    if (e <= bestError) { best = t; bestError = e }
+                    if (e <= bestError && fits(q, original.sheets[t].color)) { best = t; bestError = e }
                 }
                 return best
             }
