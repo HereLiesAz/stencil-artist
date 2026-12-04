@@ -86,3 +86,30 @@ class IslandWideningTest {
         assertTrue(after.islands[after.body[centre]].safety > before.islands[before.body[centre]].safety)
     }
 }
+
+class IslandAdaptationTest {
+    /** A base sheet underlies a ring cut in sheet 1; nothing repaints the ring, so any bridge shows the base. */
+    private fun separation(base: Int): Separation {
+        val ring = BooleanArray(900) { i ->
+            val x = i % 30; val y = i / 30
+            x in 8..21 && y in 8..21 && !(x in 9..20 && y in 9..20) && !(y == 8 && x in 14..15)
+        }
+        return Separation.fromMasks(30, 30, listOf(Sheet(base), Sheet(0xFF111111.toInt())), listOf(BooleanArray(900) { true }, ring))
+    }
+
+    @Test
+    fun layersAdaptWhenTheColourShiftIsSmall() {
+        val s = separation(0xFF1A1A1A.toInt())
+        val strict = IslandPlanner.repair(s, minimumBridgePixels = 2, physicalWidthMm = 30.0, maxColourShift = 0)
+        assertEquals(0, strict.reinforcedBridges + strict.widenedBridges)
+        val plan = IslandPlanner.repair(s, minimumBridgePixels = 2, physicalWidthMm = 30.0)
+        assertTrue(plan.reinforcedBridges + plan.widenedBridges > 0)
+        assertTrue(plan.separation.render().indices.any { plan.separation.render()[it] != s.render()[it] })
+    }
+
+    @Test
+    fun layersDoNotAdaptWhenTheColourShiftIsLarge() {
+        val plan = IslandPlanner.repair(separation(0xFFFFFFFF.toInt()), minimumBridgePixels = 2, physicalWidthMm = 30.0)
+        assertEquals(0, plan.reinforcedBridges + plan.widenedBridges)
+    }
+}

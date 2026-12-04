@@ -29,7 +29,9 @@ data class IslandPlan(
  * a later sheet. Black may therefore be sprayed beneath a white detail, or beneath a
  * detail reconstructed jointly by grey and white. Otherwise, a negative brushstroke
  * bridge is allowed only where its entire footprint is concealed by later paint.
- * Both strategies keep the finished composite exactly unchanged. When a processed
+ * Both strategies keep the finished composite exactly unchanged. The strength pass is the exception:
+ * layers adapt to one another, so it may cut a bridge through pixels no later sheet repaints when the
+ * next sheet below shows through with a small colour shift ([ADAPT_SHIFT], or `maxColourShift`). When a processed
  * source is available, a small remaining gap may instead be filled with later-layer
  * paint that is strongly supported by the source, if the new opening does not create
  * a detached stock island in any later sheet. All other exposed details remain intact.
@@ -51,6 +53,9 @@ object IslandPlanner {
     const val MAX_PIXELS = 1600 * 1600
 
     private const val REINFORCE_ROUNDS = 2
+
+    /** Default squared RGB distance a strength-pass bridge may shift the finished colour of a pixel (about 40 per channel). */
+    const val ADAPT_SHIFT = 3 * 40 * 40
 
     /**
      * Border-supported retained stencil stock. The same four-connected rule is used
@@ -132,6 +137,12 @@ object IslandPlanner {
         /** Printed width of the image; when set, weakly held islands are reinforced with extra concealed bridges. */
         physicalWidthMm: Double? = null,
         board: Posterboard = Posterboard(),
+        /**
+         * Layers adapt to each other: the strength pass may cut a bridge through pixels no later sheet repaints
+         * if the finished colour there changes by no more than this squared RGB distance (the colour of the
+         * next sheet below shows through). Zero keeps the finished image exactly unchanged.
+         */
+        maxColourShift: Int = ADAPT_SHIFT,
     ): IslandPlan {
         require(minimumBridgePixels >= 1 && maxPathPixels >= 1 && maxCorrectivePaintPixels >= 0)
         require(physicalWidthMm == null || (physicalWidthMm.isFinite() && physicalWidthMm > 0.0))
@@ -154,6 +165,7 @@ object IslandPlanner {
         var widened = 0
         val n = w * h
         val correctedPixels = BooleanArray(n)
+        val adaptedPixels = BooleanArray(n)
         // Limit the work spent validating geometry for source-guided corrections.
         val maxSourceGuidedValidations = 16
         val maxSourceErrorSquared = 3 * 36 * 36
@@ -180,7 +192,14 @@ object IslandPlanner {
             var generation = 0
 
             // A bridge is permitted only where *all* of its footprint is hidden by later paint.
-            fun canBridge(pixel: Int, reach: Int = radius): Boolean {
+            // Squared colour change if this sheet stops painting pixel q: zero when later paint hides it, the
+            // distance to the next sheet showing through otherwise, and effectively infinite over bare substrate.
+            fun lossError(q: Int): Int {
+                if ((sheet + 1 until cuts.size).any { cuts[it][q] }) return 0
+                for (s in sheet - 1 downTo 0) if (cuts[s][q]) return colourError(original.sheets[sheet].color, original.sheets[s].color)
+                return Int.MAX_VALUE
+            }
+            fun canBridge(pixel: Int, reach: Int = radius, adapt: Boolean = false): Boolean {
                 val x = pixel % w
                 val y = pixel / w
                 for (dy in -reach..reach) for (dx in -reach..reach) {
@@ -188,7 +207,8 @@ object IslandPlanner {
                     val yy = y + dy
                     if (xx !in 0 until w || yy !in 0 until h) return false
                     val q = yy * w + xx
-                    if (cut[q] && (sheet + 1 until cuts.size).none { cuts[it][q] }) return false
+                    if (cut[q] && (sheet + 1 until cuts.size).none { cuts[it][q] } &&
+                        !(adapt && lossError(q) <= maxColourShift)) return false
                 }
                 return true
             }
@@ -445,6 +465,8 @@ object IslandPlanner {
 
                     fun widen(island: IslandInfo, neededN: Double): Boolean {
                         var changed = false
+                        for (adapt in listOf(false, true)) {
+                            if (changed) break
                         val share = neededN / island.bridges.size
                         for (bridge in island.bridges) {
                             if (bridge.pixels.isEmpty()) continue
@@ -459,9 +481,16 @@ object IslandPlanner {
                                     val yy = y + dy
                                     if (xx !in 0 until w || yy !in 0 until h) continue
                                     val q = yy * w + xx
-                                    if (hidden(q)) { cut[q] = false; changed = true }
+                                    if (!cut[q]) continue
+                                    val hiddenNow = hidden(q)
+                                    if (hiddenNow || (adapt && lossError(q) <= maxColourShift)) {
+                                        if (!hiddenNow) adaptedPixels[q] = true
+                                        cut[q] = false
+                                        changed = true
+                                    }
                                 }
                             }
+                        }
                         }
                         return changed
                     }
@@ -479,14 +508,14 @@ object IslandPlanner {
                         val lopsided = kotlin.math.sqrt(pullX * pullX + pullY * pullY) > 1e-9
                         val wideReach = (kotlin.math.ceil(widthFor(neededN) / mmPerPixel).toInt() / 2)
                             .coerceIn(radius, maxOf(radius, minOf(w, h) / 4))
-                        for (preferOpposite in if (lopsided) listOf(true, false) else listOf(false)) {
+                        for (adapt in listOf(false, true)) for (preferOpposite in if (lopsided) listOf(true, false) else listOf(false)) {
                             for (reach in wideReach downTo radius) {
                                 generation++
                                 var searchHead = 0
                                 var searchTail = 0
                                 for (pixel in pixels) {
                                     neighbours(pixel) { q ->
-                                        if (cut[q] && visitedPath[q] != generation && canBridge(q, reach)) {
+                                        if (cut[q] && visitedPath[q] != generation && canBridge(q, reach, adapt)) {
                                             val away = ((q % w) - island.centreX) * pullX + ((q / w) - island.centreY) * pullY
                                             if (!preferOpposite || away < 0.0) {
                                                 visitedPath[q] = generation
@@ -505,7 +534,7 @@ object IslandPlanner {
                                         if (target < 0) {
                                             val other = assessment.body[q]
                                             if (!cut[q] && other >= 0 && other != island.id) target = p
-                                            else if (cut[q] && visitedPath[q] != generation && depth[p] < maxPathPixels && canBridge(q, reach)) {
+                                            else if (cut[q] && visitedPath[q] != generation && depth[p] < maxPathPixels && canBridge(q, reach, adapt)) {
                                                 visitedPath[q] = generation
                                                 parent[q] = p
                                                 depth[q] = depth[p] + 1
@@ -519,7 +548,11 @@ object IslandPlanner {
                                     while (p >= 0) {
                                         val x = p % w
                                         val y = p / w
-                                        for (dy in -reach..reach) for (dx in -reach..reach) cut[(y + dy) * w + x + dx] = false
+                                        for (dy in -reach..reach) for (dx in -reach..reach) {
+                                            val q = (y + dy) * w + x + dx
+                                            if (cut[q] && !hidden(q)) adaptedPixels[q] = true
+                                            cut[q] = false
+                                        }
                                         p = parent[p]
                                     }
                                     return true
@@ -551,6 +584,7 @@ object IslandPlanner {
         val renderedAfter = after.render()
         for (pixel in 0 until n) {
             if (renderedBefore[pixel] == renderedAfter[pixel]) continue
+            if (adaptedPixels[pixel] && colourError(renderedBefore[pixel], renderedAfter[pixel]) <= maxColourShift) continue
             check(correctedPixels[pixel] && source != null &&
                 colourError(source.pixels[pixel], renderedAfter[pixel]) <= maxSourceErrorSquared) {
                 "Island planning changed an unapproved detail; refusing the repair"
