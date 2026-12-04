@@ -17,6 +17,8 @@ data class IslandPlan(
     val sourceGuidedIslands: Int = 0,
     /** Number of expensive corrective-geometry validations, including rejected attempts. */
     val sourceGuidedAttempts: Int = 0,
+    /** Extra concealed bridges cut in to bring weakly held islands up to a safe holding strength. */
+    val reinforcedBridges: Int = 0,
 )
 
 /**
@@ -45,6 +47,11 @@ object IslandPlanner {
      * separation unchanged, the same answer as for a palette of more than 16 sheets.
      */
     const val MAX_PIXELS = 1600 * 1600
+
+    /** Width the strength pass tries first for an extra bridge, falling back to the minimum when later paint cannot hide it. */
+    private const val REINFORCE_BRIDGE_MM = 3.0
+    private const val MAX_REINFORCE_REACH = 6
+    private const val REINFORCE_ROUNDS = 2
 
     /**
      * Border-supported retained stencil stock. The same four-connected rule is used
@@ -123,8 +130,12 @@ object IslandPlanner {
         minimumBridgePixels: Int = 1,
         maxPathPixels: Int = 128,
         maxCorrectivePaintPixels: Int = 64,
+        /** Printed width of the image; when set, weakly held islands are reinforced with extra concealed bridges. */
+        physicalWidthMm: Double? = null,
+        board: Posterboard = Posterboard(),
     ): IslandPlan {
         require(minimumBridgePixels >= 1 && maxPathPixels >= 1 && maxCorrectivePaintPixels >= 0)
+        require(physicalWidthMm == null || (physicalWidthMm.isFinite() && physicalWidthMm > 0.0))
         require(source == null || (source.width == original.width && source.height == original.height))
         val w = original.width
         val h = original.height
@@ -140,6 +151,7 @@ object IslandPlanner {
         var sourceGuided = 0
         var sourceGuidedAttempts = 0
         var unresolved = 0
+        var reinforced = 0
         val n = w * h
         val correctedPixels = BooleanArray(n)
         // Limit the work spent validating geometry for source-guided corrections.
@@ -168,10 +180,10 @@ object IslandPlanner {
             var generation = 0
 
             // A bridge is permitted only where *all* of its footprint is hidden by later paint.
-            fun canBridge(pixel: Int): Boolean {
+            fun canBridge(pixel: Int, reach: Int = radius): Boolean {
                 val x = pixel % w
                 val y = pixel / w
-                for (dy in -radius..radius) for (dx in -radius..radius) {
+                for (dy in -reach..reach) for (dx in -reach..reach) {
                     val xx = x + dx
                     val yy = y + dy
                     if (xx !in 0 until w || yy !in 0 until h) return false
@@ -405,6 +417,92 @@ object IslandPlanner {
                 }
                 repaired++
             }
+
+            // Strength pass: an island that is bridged but held too weakly for the posterboard gets more
+            // concealed bridges, each cut on the side that best balances the ones it already has, as wide as
+            // later paint can hide. Only pixels every later sheet repaints are touched, so the finished image
+            // cannot change.
+            if (physicalWidthMm != null) {
+                val mmPerPixel = physicalWidthMm / w
+                val wideReach = ((REINFORCE_BRIDGE_MM / mmPerPixel).toInt() / 2).coerceIn(radius, MAX_REINFORCE_REACH)
+                var round = 0
+                var progressed = true
+                while (round++ < REINFORCE_ROUNDS && progressed) {
+                    progressed = false
+                    val assessment = StencilInspection.assessIslands(cut, w, h, physicalWidthMm, board)
+                    val weakIslands = assessment.islands.filter {
+                        !it.anchored && it.bridges.isNotEmpty() && it.safety < StencilInspection.SAFETY_OK
+                    }.sortedBy { it.safety }
+                    if (weakIslands.isEmpty()) break
+                    val members = HashMap<Int, ArrayList<Int>>()
+                    for (island in weakIslands) members[island.id] = ArrayList()
+                    for (pixel in 0 until n) members[assessment.body[pixel]]?.add(pixel)
+                    for (island in weakIslands) {
+                        val pixels = members.getValue(island.id)
+                        // Existing bridges pull toward one side; look for the opposite one first.
+                        var pullX = 0.0
+                        var pullY = 0.0
+                        for (bridge in island.bridges) {
+                            val force = StencilInspection.bridgeForceN(bridge.widthMm, board)
+                            pullX += force * bridge.offsetXMm
+                            pullY += force * bridge.offsetYMm
+                        }
+                        val lopsided = kotlin.math.sqrt(pullX * pullX + pullY * pullY) > 1e-9
+                        var done = false
+                        for (preferOpposite in if (lopsided) listOf(true, false) else listOf(false)) {
+                            for (reach in wideReach downTo radius) {
+                                generation++
+                                var searchHead = 0
+                                var searchTail = 0
+                                for (pixel in pixels) {
+                                    neighbours(pixel) { q ->
+                                        if (cut[q] && visitedPath[q] != generation && canBridge(q, reach)) {
+                                            val away = ((q % w) - island.centreX) * pullX + ((q / w) - island.centreY) * pullY
+                                            if (!preferOpposite || away < 0.0) {
+                                                visitedPath[q] = generation
+                                                parent[q] = -1
+                                                depth[q] = 1
+                                                pathQueue[searchTail++] = q
+                                            }
+                                        }
+                                    }
+                                }
+                                var target = -1
+                                while (searchHead < searchTail && target < 0) {
+                                    val p = pathQueue[searchHead++]
+                                    if (depth[p] > maxPathPixels) break
+                                    neighbours(p) { q ->
+                                        if (target < 0) {
+                                            val other = assessment.body[q]
+                                            if (!cut[q] && other >= 0 && other != island.id) target = p
+                                            else if (cut[q] && visitedPath[q] != generation && depth[p] < maxPathPixels && canBridge(q, reach)) {
+                                                visitedPath[q] = generation
+                                                parent[q] = p
+                                                depth[q] = depth[p] + 1
+                                                pathQueue[searchTail++] = q
+                                            }
+                                        }
+                                    }
+                                }
+                                if (target >= 0) {
+                                    var p = target
+                                    while (p >= 0) {
+                                        val x = p % w
+                                        val y = p / w
+                                        for (dy in -reach..reach) for (dx in -reach..reach) cut[(y + dy) * w + x + dx] = false
+                                        p = parent[p]
+                                    }
+                                    reinforced++
+                                    progressed = true
+                                    done = true
+                                }
+                                if (done) break
+                            }
+                            if (done) break
+                        }
+                    }
+                }
+            }
         }
 
         val after = Separation.fromMasks(w, h, original.sheets, cuts, original.liftZones)
@@ -418,6 +516,6 @@ object IslandPlanner {
         }
         return IslandPlan(after, repaired, unresolved,
             reconstructedIslands = reconstructed, sourceGuidedIslands = sourceGuided,
-            sourceGuidedAttempts = sourceGuidedAttempts)
+            sourceGuidedAttempts = sourceGuidedAttempts, reinforcedBridges = reinforced)
     }
 }

@@ -507,7 +507,6 @@ private fun CutLegend(inspection: CutInspection) {
             StencilInspection.DANGER to "${inspection.islands} loose islands",
             StencilInspection.heat(.75f) to "${inspection.weakIslands} weakly held islands",
             StencilInspection.heat(StencilInspection.FINE_DANGER) to "${inspection.fineCuts} openings under 1.5 mm",
-            StencilInspection.heat(.5f) to "${inspection.narrowStockPixels} px of thin sheet",
         )) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Box(Modifier.size(12.dp).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outline))
@@ -515,7 +514,7 @@ private fun CutLegend(inspection: CutInspection) {
             }
         }
     }
-    Hint("Thin sheet is an estimate, not a strength guarantee.")
+    Hint("${inspection.narrowStockPixels} px are narrower than your minimum bridge width. Colours come from a posterboard model, not a measurement.")
 }
 
 internal val DEPTH_VIEWS = listOf(WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED)

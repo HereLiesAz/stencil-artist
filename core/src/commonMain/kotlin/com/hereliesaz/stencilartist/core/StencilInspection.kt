@@ -38,7 +38,31 @@ data class Posterboard(
 }
 
 /** A bridge as seen from the island it holds: its width, and where it attaches relative to the island's centre (mm, image axes). */
-data class BridgeSupport(val widthMm: Double, val offsetXMm: Double, val offsetYMm: Double)
+data class BridgeSupport(
+    val widthMm: Double,
+    val offsetXMm: Double,
+    val offsetYMm: Double,
+    /** Body on the far side of the bridge, or -1 when unknown. */
+    val neighbour: Int = -1,
+    /** Most load, in N, the far side can pass on; a bridge to an island is only as good as that island's spare strength. */
+    val forceLimitN: Double = Double.POSITIVE_INFINITY,
+)
+
+/** One stock body found by [StencilInspection.assessIslands]. [safety] is 3 or more when safe, 1 or less when it fails; anchored bodies are held by the sheet. */
+data class IslandInfo(
+    val id: Int,
+    val areaMm2: Double,
+    val centreX: Double,
+    val centreY: Double,
+    val anchored: Boolean,
+    val bridges: List<BridgeSupport>,
+    val holdingN: Double,
+    val safety: Double,
+)
+
+/** Result of [StencilInspection.assessIslands]: [body] is the body index of every stock pixel (-1 for openings); [islands] is indexed by body. */
+class IslandAssessment(val body: IntArray, val islands: List<IslandInfo>)
+
 
 /** Inspect actual paint openings, including independent masks created by island repair. */
 object StencilInspection {
@@ -52,9 +76,6 @@ object StencilInspection {
     /** Danger given to an opening narrower than the fine-cut threshold. */
     const val FINE_DANGER = 0.75f
 
-    /** Stock thinner than this many minimum-bridge widths starts to warm up; at one width it is red. */
-    private const val SAFE_AT_MULTIPLE = 4.0
-
     /** A neck wider than this is never a bridge, whatever the minimum setting says. */
     private const val BRIDGE_MAX_MM = 8.0
 
@@ -62,8 +83,8 @@ object StencilInspection {
     private const val NECK_RATIO = 0.6
 
     /** Safety factor (holding force over lift load) that is safe, and the one that is hopeless. */
-    private const val SAFETY_OK = 3.0
-    private const val SAFETY_HOPELESS = 1.0
+    const val SAFETY_OK = 3.0
+    const val SAFETY_HOPELESS = 1.0
 
     private fun effectiveWidthMm(widthMm: Double, board: Posterboard) = maxOf(0.0, widthMm - 2 * board.edgeLossMm)
 
@@ -89,10 +110,12 @@ object StencilInspection {
      * + M·|λ|, whose minimum equals the capacity; nested ternary search finds it.
      */
     fun holdingForceN(bridges: List<BridgeSupport>, board: Posterboard = Posterboard()): Double {
-        val forces = bridges.map { bridgeForceN(it.widthMm, board) }
+        val raw = bridges.map { bridgeForceN(it.widthMm, board) }
+        val forces = bridges.mapIndexed { i, b -> minOf(raw[i], b.forceLimitN) }
         val total = forces.sum()
         if (total <= 0.0) return 0.0
-        val moment = bridges.sumOf { bridgeMomentNmm(it.widthMm, board) }
+        // A bridge whose far side cannot pass on its full force also cannot resist its full root moment.
+        val moment = bridges.indices.sumOf { i -> if (raw[i] > 0.0) bridgeMomentNmm(bridges[i].widthMm, board) * forces[i] / raw[i] else 0.0 }
         fun dual(lx: Double, ly: Double): Double {
             var sum = moment * kotlin.math.sqrt(lx * lx + ly * ly)
             for ((i, b) in bridges.withIndex()) sum += forces[i] * maxOf(0.0, 1.0 - (lx * b.offsetXMm + ly * b.offsetYMm))
@@ -168,96 +191,26 @@ object StencilInspection {
     }
 
     /**
-     * Colour every pixel by how much trouble it is in: the redder, the worse; the greener, the safer.
-     * - Retained stock in a loose island (four-connected, never reaching the sheet edge): full red.
-     * - Retained stock bridged by openings on both sides: warmer the thinner the bridge, red at or
-     *   below [minimumStockMm], green from four times that. Widths are screened along rows,
-     *   columns and both diagonals, and the thinnest one counts. A screening heuristic, not a
-     *   material-strength analysis.
-     * - Bridged island (a stock body not touching the sheet edge): an engineering check against a
-     *   [Posterboard]. Bodies come from flooding the distance-to-opening map;
-     *   a narrow neck between two bodies is a bridge, however short. Each bridge is a strip
-     *   whose strength and root bending follow from its width ([holdingForceN]); the island's
-     *   safety factor is that holding force over the lift pressure on its area ([islandSecurity]),
-     *   green from 3, red at 1 or less. Bridges are judged per island, not through chains of islands.
-     * - Openings under 1.5 mm: [FINE_DANGER]. Every other opening is [OPENING].
-     *
-     * All geometry comes from [Separation.mask], not finished-colour indices. No masks change.
-     * Only one sheet is analysed at a time.
+     * Find every stock body on a sheet and how well each is held. [mask] is true for openings. Bodies are
+     * made by flooding the distance-to-opening map from the thickest stock outward (a merge tree): two
+     * floods meeting at a saddle merge unless the saddle is a neck, under 8 mm across and under 60% of
+     * the smaller body's radius. Necks stay as bridges between bodies, however short they are. Each
+     * island's bridges feed [holdingForceN]; a bridge to another island only passes on what that
+     * island can spare after holding itself, shared among the islands that lean on it, relaxed over a
+     * few rounds so chains of islands are judged through every link.
      */
-    fun inspect(
-        separation: Separation,
-        sheet: Int,
+    fun assessIslands(
+        mask: BooleanArray,
+        w: Int,
+        h: Int,
         physicalWidthMm: Double,
-        minimumStockMm: Double,
         board: Posterboard = Posterboard(),
-    ): CutInspection {
-        val w = separation.width
-        val h = separation.height
-        require(w > 0 && h > 0)
-        require(physicalWidthMm.isFinite() && physicalWidthMm > 0.0)
-        require(minimumStockMm.isFinite() && minimumStockMm > 0.0)
-        val mask = separation.mask(sheet)
+    ): IslandAssessment {
         val n = mask.size
+        require(w > 0 && h > 0 && n == w * h)
+        require(physicalWidthMm.isFinite() && physicalWidthMm > 0.0)
         val mmPerPixel = physicalWidthMm / w
-        val danger = FloatArray(n)
-        val queue = IntArray(n)
-
-        // Thinnest bridged stock run through each pixel, in mm. A run touching the sheet edge is not
-        // bounded by opposing openings, so it stays infinite. Narrow counts the union of all directions.
-        val thickness = DoubleArray(n) { Double.POSITIVE_INFINITY }
-        var narrow = 0
-        fun markRun(first: Int, length: Int, dx: Int, dy: Int, step: Double) {
-            val mm = length * step * mmPerPixel
-            var i = first
-            repeat(length) {
-                if (mm < minimumStockMm && thickness[i] >= minimumStockMm) narrow++
-                if (mm < thickness[i]) thickness[i] = mm
-                i += dy * w + dx
-            }
-        }
-        // Walk every line in direction (dx, dy). A run of stock counts only when an opening stops it at
-        // both ends; its width is its pixel count, times sqrt(2) on a diagonal step.
-        fun measureDirection(dx: Int, dy: Int) {
-            val step = if (dx != 0 && dy != 0) kotlin.math.sqrt(2.0) else 1.0
-            for (start in 0 until n) {
-                val sx = start % w
-                val sy = start / w
-                val px = sx - dx
-                val py = sy - dy
-                if (px in 0 until w && py in 0 until h) continue // not the first cell of its line
-                var x = sx
-                var y = sy
-                var runStart = -1 // index of the first stock cell in the current run, or -1
-                var runLength = 0
-                var bounded = false // an opening precedes the run
-                while (x in 0 until w && y in 0 until h) {
-                    val i = y * w + x
-                    if (!mask[i]) {
-                        if (runStart < 0) { runStart = i; runLength = 0 }
-                        runLength++
-                    } else {
-                        if (runStart >= 0 && bounded) markRun(runStart, runLength, dx, dy, step)
-                        runStart = -1
-                        bounded = true
-                    }
-                    x += dx
-                    y += dy
-                }
-            }
-        }
-        measureDirection(1, 0)
-        measureDirection(0, 1)
-        measureDirection(1, 1)
-        measureDirection(1, -1)
-        for (i in 0 until n) {
-            if (!mask[i] && thickness[i].isFinite()) {
-                danger[i] = ((SAFE_AT_MULTIPLE * minimumStockMm - thickness[i]) /
-                    ((SAFE_AT_MULTIPLE - 1.0) * minimumStockMm)).toFloat().coerceIn(0f, 1f)
-            }
-        }
-
-        // Island security. Segment the stock by flooding its distance-to-opening map from the thickest
+        // Segment the stock by flooding its distance-to-opening map from the thickest
         // pixel outward (a merge tree). Two floods meeting at a saddle merge into one body unless the
         // saddle is a neck: under 8 mm across and under 60% of the smaller body's radius. Necks stay
         // as bridges between bodies, however short they are.
@@ -372,23 +325,134 @@ object StencilInspection {
                 val all = lowSide + highSide
                 val cx = all.sumOf { (it % w).toDouble() } / all.size
                 val cy = all.sumOf { (it / w).toDouble() } / all.size
-                support[lowId] += BridgeSupport(widthMm, (cx - centreX[lowId]) * mmPerPixel, (cy - centreY[lowId]) * mmPerPixel)
-                support[highId] += BridgeSupport(widthMm, (cx - centreX[highId]) * mmPerPixel, (cy - centreY[highId]) * mmPerPixel)
+                support[lowId] += BridgeSupport(widthMm, (cx - centreX[lowId]) * mmPerPixel, (cy - centreY[lowId]) * mmPerPixel, highId)
+                support[highId] += BridgeSupport(widthMm, (cx - centreX[highId]) * mmPerPixel, (cy - centreY[highId]) * mmPerPixel, lowId)
             }
         }
-        val islandDanger = FloatArray(bodies)
-        var weak = 0
+        val load = board.liftPressureKpa / 1000.0
+        val areaMm2 = DoubleArray(bodies) { bodyArea[it] * mmPerPixel * mmPerPixel }
+        val hold = DoubleArray(bodies)
+        val dependents = IntArray(bodies)
+        val chained = BooleanArray(bodies)
         for (k in 0 until bodies) {
             if (bodyAnchored[k]) continue
-            val areaMm2 = bodyArea[k] * mmPerPixel * mmPerPixel
-            val safety = islandSecurity(holdingForceN(support[k], board), areaMm2, board)
-            islandDanger[k] = ((SAFETY_OK - safety) / (SAFETY_OK - SAFETY_HOPELESS)).toFloat().coerceIn(0f, 1f)
-            if (support[k].isNotEmpty() && islandDanger[k] >= 0.5f) weak++
+            for (nb in support[k].map { it.neighbour }.distinct()) if (!bodyAnchored[nb]) { dependents[nb]++; chained[k] = true }
         }
+        fun held(k: Int): Double {
+            val limited = support[k].map { b ->
+                if (bodyAnchored[b.neighbour]) b
+                else b.copy(forceLimitN = maxOf(0.0, hold[b.neighbour] - load * areaMm2[b.neighbour]) / maxOf(1, dependents[b.neighbour]))
+            }
+            return holdingForceN(limited, board)
+        }
+        // Islands held only by the sheet are settled at once; chained ones relax from zero upward.
+        for (k in 0 until bodies) if (!bodyAnchored[k] && !chained[k]) hold[k] = holdingForceN(support[k], board)
+        repeat(6) {
+            val next = hold.copyOf()
+            for (k in 0 until bodies) if (!bodyAnchored[k] && chained[k]) next[k] = held(k)
+            next.copyInto(hold)
+        }
+        val islands = List(bodies) { k ->
+            IslandInfo(
+                k, areaMm2[k], centreX[k], centreY[k], bodyAnchored[k], support[k], hold[k],
+                if (bodyAnchored[k]) Double.POSITIVE_INFINITY else islandSecurity(hold[k], areaMm2[k], board),
+            )
+        }
+        return IslandAssessment(body, islands)
+    }
+
+    /**
+     * Colour every pixel by how much trouble it is in: the redder, the worse; the greener, the safer.
+     * Stock held by the sheet edge is green; the minimum-bridge setting only feeds the thin-sheet count,
+     * screened along rows, columns and both diagonals, and colours nothing.
+     * - Retained stock in a loose island (four-connected, never reaching the sheet edge): full red.
+     * - Bridged island (a stock body not touching the sheet edge): an engineering check against a
+     *   [Posterboard]. Bodies come from flooding the distance-to-opening map;
+     *   a narrow neck between two bodies is a bridge, however short. Each bridge is a strip
+     *   whose strength and root bending follow from its width ([holdingForceN]); the island's
+     *   safety factor is that holding force over the lift pressure on its area ([islandSecurity]),
+     *   green from 3, red at 1 or less. Bridges are judged per island, not through chains of islands.
+     * - Openings under 1.5 mm: [FINE_DANGER]. Every other opening is [OPENING].
+     *
+     * All geometry comes from [Separation.mask], not finished-colour indices. No masks change.
+     * Only one sheet is analysed at a time.
+     */
+    fun inspect(
+        separation: Separation,
+        sheet: Int,
+        physicalWidthMm: Double,
+        minimumStockMm: Double,
+        board: Posterboard = Posterboard(),
+    ): CutInspection {
+        val w = separation.width
+        val h = separation.height
+        require(w > 0 && h > 0)
+        require(physicalWidthMm.isFinite() && physicalWidthMm > 0.0)
+        require(minimumStockMm.isFinite() && minimumStockMm > 0.0)
+        val mask = separation.mask(sheet)
+        val n = mask.size
+        val mmPerPixel = physicalWidthMm / w
+        val danger = FloatArray(n)
+        val queue = IntArray(n)
+
+        // Thinnest bridged stock run through each pixel, in mm. A run touching the sheet edge is not
+        // bounded by opposing openings, so it stays infinite. Narrow counts the union of all directions.
+        val thickness = DoubleArray(n) { Double.POSITIVE_INFINITY }
+        var narrow = 0
+        fun markRun(first: Int, length: Int, dx: Int, dy: Int, step: Double) {
+            val mm = length * step * mmPerPixel
+            var i = first
+            repeat(length) {
+                if (mm < minimumStockMm && thickness[i] >= minimumStockMm) narrow++
+                if (mm < thickness[i]) thickness[i] = mm
+                i += dy * w + dx
+            }
+        }
+        // Walk every line in direction (dx, dy). A run of stock counts only when an opening stops it at
+        // both ends; its width is its pixel count, times sqrt(2) on a diagonal step.
+        fun measureDirection(dx: Int, dy: Int) {
+            val step = if (dx != 0 && dy != 0) kotlin.math.sqrt(2.0) else 1.0
+            for (start in 0 until n) {
+                val sx = start % w
+                val sy = start / w
+                val px = sx - dx
+                val py = sy - dy
+                if (px in 0 until w && py in 0 until h) continue // not the first cell of its line
+                var x = sx
+                var y = sy
+                var runStart = -1 // index of the first stock cell in the current run, or -1
+                var runLength = 0
+                var bounded = false // an opening precedes the run
+                while (x in 0 until w && y in 0 until h) {
+                    val i = y * w + x
+                    if (!mask[i]) {
+                        if (runStart < 0) { runStart = i; runLength = 0 }
+                        runLength++
+                    } else {
+                        if (runStart >= 0 && bounded) markRun(runStart, runLength, dx, dy, step)
+                        runStart = -1
+                        bounded = true
+                    }
+                    x += dx
+                    y += dy
+                }
+            }
+        }
+        measureDirection(1, 0)
+        measureDirection(0, 1)
+        measureDirection(1, 1)
+        measureDirection(1, -1)
+        val assessment = assessIslands(mask, w, h, physicalWidthMm, board)
+        val body = assessment.body
+        // Heat: a body not held by the sheet edge takes its island's danger. Stock in a body held by the
+        // sheet is safe in this model; the minimum-bridge setting no longer colours anything.
         for (i in 0 until n) {
             val id = body[i]
-            if (id >= 0 && !bodyAnchored[id]) danger[i] = maxOf(danger[i], islandDanger[id])
+            if (id < 0) continue
+            val info = assessment.islands[id]
+            if (!info.anchored) danger[i] = ((SAFETY_OK - info.safety) / (SAFETY_OK - SAFETY_HOPELESS)).toFloat().coerceIn(0f, 1f)
         }
+        val weak = assessment.islands.count { !it.anchored && it.bridges.isNotEmpty() && it.safety <= (SAFETY_OK + SAFETY_HOPELESS) / 2 }
 
         // Four-connected components: loose stock islands go fully red, tiny openings turn warm.
         val visited = BooleanArray(n)
