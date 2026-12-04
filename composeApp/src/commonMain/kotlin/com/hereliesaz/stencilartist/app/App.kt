@@ -201,6 +201,9 @@ fun App() {
         var ready by remember { mutableStateOf(false) }
         var gallery by remember { mutableStateOf(false) }
         var about by remember { mutableStateOf(false) }
+        val tutorial = remember(store) { Tutorial(store) }
+        val tutorialScreen = tutorialScreenFor(ready, gallery, state.source != null, ui.exportOpen, ui.tool)
+        LaunchedEffect(tutorialScreen, tutorial.showing) { tutorialScreen?.let(tutorial::visit) }
         var libraryRevision by remember { mutableIntStateOf(0) }
         // The work as it was last kept in the gallery, so replacing it only keeps a copy when it changed.
         var kept by remember { mutableStateOf<StencilSnapshot?>(null) }
@@ -323,11 +326,13 @@ fun App() {
                         library = library, hasWork = state.source != null, revision = libraryRevision,
                         onOpenImage = pick, onSaveVersion = ::saveVersion, onOpenVersion = ::openVersion,
                         onBack = { gallery = false }, onFailure = state::fail,
+                        onHelp = { tutorialScreen?.let(tutorial::open) },
                     )
-                    state.source == null -> EmptyStudio(pick, onProjects = { gallery = true }, onAbout = { about = true })
-                    else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onUndo = { step(true) }, onRedo = { step(false) })
+                    state.source == null -> EmptyStudio(pick, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) })
+                    else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) }, onUndo = { step(true) }, onRedo = { step(false) })
                 }
                 if (about) AboutScreen { about = false }
+                TutorialDialog(tutorial)
             }
         }
     } }
@@ -341,7 +346,7 @@ private const val EDIT_SETTLE_MS = 250L
 
 /** First run, or nothing open: one line and one action. */
 @Composable
-private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () -> Unit) {
+private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () -> Unit, onHelp: () -> Unit) {
     HeroAudit("Start")
     Box(Modifier.fillMaxSize().checkerboard(), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.l)) {
@@ -355,6 +360,9 @@ private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () ->
             ) { Text("Open image") }
             TextButton(onClick = onProjects, modifier = Modifier.touchTarget()) {
                 Text("Saved projects", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onHelp, modifier = Modifier.touchTarget()) {
+                Text("Help", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = onAbout, modifier = Modifier.touchTarget()) {
                 Text("About", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -372,6 +380,7 @@ private fun Studio(
     exports: ExportController,
     onProjects: () -> Unit,
     onAbout: () -> Unit,
+    onHelp: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
 ) {
@@ -400,7 +409,7 @@ private fun Studio(
         }
         if (menuOpen) MenuSheet(
             onClose = { menuOpen = false }, onProjects = onProjects,
-            onExport = { ui.exportOpen = true }, onAbout = onAbout,
+            onExport = { ui.exportOpen = true }, onHelp = onHelp, onAbout = onAbout,
         )
         if (ui.exportOpen) ExportSheet(state, ui, exports) { ui.exportOpen = false }
     }
@@ -478,7 +487,7 @@ private fun RowScope.MenuButton(onOpen: () -> Unit) {
  * it is part of the same screen and the same accessibility tree. A tap outside closes it.
  */
 @Composable
-private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () -> Unit, onAbout: () -> Unit) {
+private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Close menu", onClick = onClose)
         .semantics { contentDescription = "Close menu" })
@@ -486,7 +495,7 @@ private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () 
         Modifier.padding(start = Space.s, top = TOUCH_MIN_DP.dp + Space.m).width(200.dp)
             .clip(MaterialTheme.shapes.medium).background(scheme.surfaceVariant),
     ) {
-        for ((name, act) in listOf("Projects" to onProjects, "Export" to onExport, "About" to onAbout)) {
+        for ((name, act) in listOf("Projects" to onProjects, "Export" to onExport, "Help" to onHelp, "About" to onAbout)) {
             Box(
                 Modifier.fillMaxWidth().heightIn(min = TOUCH_MIN_DP.dp)
                     .clickable(role = Role.Button) { onClose(); act() }
