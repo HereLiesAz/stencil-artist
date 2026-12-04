@@ -31,7 +31,8 @@ data class IslandPlan(
  * bridge is allowed only where its entire footprint is concealed by later paint.
  * Both strategies keep the finished composite exactly unchanged. The strength pass is the exception:
  * layers adapt to one another, so it may cut a bridge through pixels no later sheet repaints when the
- * next sheet below shows through with a small colour shift ([ADAPT_SHIFT], or `maxColourShift`). When a processed
+ * next sheet below shows through with a small colour shift ([ADAPT_SHIFT], or `maxColourShift`), or
+ * when a later sheet of a similar colour can open up and paint it, provided that strands no new island there. When a processed
  * source is available, a small remaining gap may instead be filled with later-layer
  * paint that is strongly supported by the source, if the new opening does not create
  * a detached stock island in any later sheet. All other exposed details remain intact.
@@ -199,7 +200,20 @@ object IslandPlanner {
                 for (s in sheet - 1 downTo 0) if (cuts[s][q]) return colourError(original.sheets[sheet].color, original.sheets[s].color)
                 return Int.MAX_VALUE
             }
-            fun canBridge(pixel: Int, reach: Int = radius, adapt: Boolean = false): Boolean {
+            // A later sheet whose colour is close enough to this one's to paint pixel q instead, or -1.
+            fun lender(q: Int): Int {
+                var best = -1
+                var bestError = maxColourShift
+                for (t in sheet + 1 until cuts.size) {
+                    if (cuts[t][q]) continue
+                    val e = colourError(original.sheets[sheet].color, original.sheets[t].color)
+                    if (e <= bestError) { best = t; bestError = e }
+                }
+                return best
+            }
+            // mode 0: later paint already hides the pixel; 1: the sheet below shows through with a small shift;
+            // 2: a later sheet of a similar colour opens up and paints it.
+            fun canBridge(pixel: Int, reach: Int = radius, mode: Int = 0): Boolean {
                 val x = pixel % w
                 val y = pixel / w
                 for (dy in -reach..reach) for (dx in -reach..reach) {
@@ -208,7 +222,8 @@ object IslandPlanner {
                     if (xx !in 0 until w || yy !in 0 until h) return false
                     val q = yy * w + xx
                     if (cut[q] && (sheet + 1 until cuts.size).none { cuts[it][q] } &&
-                        !(adapt && lossError(q) <= maxColourShift)) return false
+                        !(mode >= 1 && lossError(q) <= maxColourShift) &&
+                        !(mode >= 2 && lender(q) >= 0)) return false
                 }
                 return true
             }
@@ -463,10 +478,52 @@ object IslandPlanner {
                     for (island in weakIslands) members[island.id] = ArrayList()
                     for (pixel in 0 until n) members[assessment.body[pixel]]?.add(pixel)
 
+                    val undoSheet = ArrayList<Int>()
+                    val undoLent = ArrayList<IntArray>()
+                    fun carve(q: Int, mode: Int): Boolean {
+                        if (!cut[q]) return false
+                        if (hidden(q)) { cut[q] = false; undoSheet += q; return true }
+                        if (mode >= 1 && lossError(q) <= maxColourShift) {
+                            adaptedPixels[q] = true; cut[q] = false; undoSheet += q; return true
+                        }
+                        if (mode >= 2) {
+                            val t = lender(q)
+                            if (t >= 0) {
+                                adaptedPixels[q] = true; cut[q] = false; cuts[t][q] = true
+                                undoSheet += q; undoLent += intArrayOf(t, q)
+                                return true
+                            }
+                        }
+                        return false
+                    }
+                    fun unsupportedCount(t: Int): Int {
+                        val sup = supportedStock(cuts[t], w, h)
+                        var c = 0
+                        for (i in 0 until n) if (!cuts[t][i] && !sup[i]) c++
+                        return c
+                    }
+                    fun rollback() {
+                        for (q in undoSheet) cut[q] = true
+                        for ((t, q) in undoLent) cuts[t][q] = false
+                        undoSheet.clear(); undoLent.clear()
+                    }
+                    // A lending sheet loses stock where it paints; keep the change only if that strands no new island.
+                    fun settle(): Boolean {
+                        val lenders = undoLent.map { it[0] }.distinct()
+                        val after = lenders.associateWith { unsupportedCount(it) }
+                        for ((t, q) in undoLent) cuts[t][q] = false
+                        val ok = lenders.all { after.getValue(it) <= unsupportedCount(it) }
+                        for ((t, q) in undoLent) cuts[t][q] = true
+                        if (!ok) rollback()
+                        undoSheet.clear(); undoLent.clear()
+                        return ok
+                    }
+
                     fun widen(island: IslandInfo, neededN: Double): Boolean {
                         var changed = false
-                        for (adapt in listOf(false, true)) {
+                        for (adapt in 0..2) {
                             if (changed) break
+                            undoSheet.clear(); undoLent.clear()
                         val share = neededN / island.bridges.size
                         for (bridge in island.bridges) {
                             if (bridge.pixels.isEmpty()) continue
@@ -481,16 +538,11 @@ object IslandPlanner {
                                     val yy = y + dy
                                     if (xx !in 0 until w || yy !in 0 until h) continue
                                     val q = yy * w + xx
-                                    if (!cut[q]) continue
-                                    val hiddenNow = hidden(q)
-                                    if (hiddenNow || (adapt && lossError(q) <= maxColourShift)) {
-                                        if (!hiddenNow) adaptedPixels[q] = true
-                                        cut[q] = false
-                                        changed = true
-                                    }
+                                    if (carve(q, adapt)) changed = true
                                 }
                             }
                         }
+                        if (changed && !settle()) changed = false
                         }
                         return changed
                     }
@@ -508,7 +560,7 @@ object IslandPlanner {
                         val lopsided = kotlin.math.sqrt(pullX * pullX + pullY * pullY) > 1e-9
                         val wideReach = (kotlin.math.ceil(widthFor(neededN) / mmPerPixel).toInt() / 2)
                             .coerceIn(radius, maxOf(radius, minOf(w, h) / 4))
-                        for (adapt in listOf(false, true)) for (preferOpposite in if (lopsided) listOf(true, false) else listOf(false)) {
+                        for (adapt in 0..2) for (preferOpposite in if (lopsided) listOf(true, false) else listOf(false)) {
                             for (reach in wideReach downTo radius) {
                                 generation++
                                 var searchHead = 0
@@ -544,18 +596,15 @@ object IslandPlanner {
                                     }
                                 }
                                 if (target >= 0) {
+                                    undoSheet.clear(); undoLent.clear()
                                     var p = target
                                     while (p >= 0) {
                                         val x = p % w
                                         val y = p / w
-                                        for (dy in -reach..reach) for (dx in -reach..reach) {
-                                            val q = (y + dy) * w + x + dx
-                                            if (cut[q] && !hidden(q)) adaptedPixels[q] = true
-                                            cut[q] = false
-                                        }
+                                        for (dy in -reach..reach) for (dx in -reach..reach) carve((y + dy) * w + x + dx, adapt)
                                         p = parent[p]
                                     }
-                                    return true
+                                    if (settle()) return true
                                 }
                             }
                         }

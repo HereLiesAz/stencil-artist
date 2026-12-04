@@ -113,3 +113,29 @@ class IslandAdaptationTest {
         assertEquals(0, plan.reinforcedBridges + plan.widenedBridges)
     }
 }
+
+class IslandLendingTest {
+    /** Sheet 0 cuts a ring with one bridge gap over bare substrate; sheet 1 is a similar colour and cuts nothing nearby. */
+    private fun separation(lenderColour: Int): Separation {
+        val ring = BooleanArray(900) { i ->
+            val x = i % 30; val y = i / 30
+            x in 8..21 && y in 8..21 && !(x in 9..20 && y in 9..20) && !(y == 8 && x in 14..15)
+        }
+        val lender = BooleanArray(900) { i -> i % 30 < 2 }
+        return Separation.fromMasks(30, 30, listOf(Sheet(0xFF111111.toInt()), Sheet(lenderColour)), listOf(ring, lender))
+    }
+
+    @Test
+    fun aLaterSheetOfSimilarColourPaintsTheBridge() {
+        val s = separation(0xFF1A1A1A.toInt())
+        val plan = IslandPlanner.repair(s, minimumBridgePixels = 2, physicalWidthMm = 30.0)
+        assertTrue(plan.reinforcedBridges + plan.widenedBridges > 0)
+        assertTrue(plan.separation.mask(1).count { it } > s.mask(1).count { it })
+    }
+
+    @Test
+    fun aSheetOfAnotherColourIsNotAskedToPaint() {
+        val plan = IslandPlanner.repair(separation(0xFFFFFFFF.toInt()), minimumBridgePixels = 2, physicalWidthMm = 30.0)
+        assertEquals(0, plan.reinforcedBridges + plan.widenedBridges)
+    }
+}
