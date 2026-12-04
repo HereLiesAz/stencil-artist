@@ -19,6 +19,8 @@ data class IslandPlan(
     val sourceGuidedAttempts: Int = 0,
     /** Extra concealed bridges cut in to bring weakly held islands up to a safe holding strength. */
     val reinforcedBridges: Int = 0,
+    /** Existing bridges thickened for strength, each counted once per widening of its island. */
+    val widenedBridges: Int = 0,
 )
 
 /**
@@ -48,9 +50,6 @@ object IslandPlanner {
      */
     const val MAX_PIXELS = 1600 * 1600
 
-    /** Width the strength pass tries first for an extra bridge, falling back to the minimum when later paint cannot hide it. */
-    private const val REINFORCE_BRIDGE_MM = 3.0
-    private const val MAX_REINFORCE_REACH = 6
     private const val REINFORCE_ROUNDS = 2
 
     /**
@@ -152,6 +151,7 @@ object IslandPlanner {
         var sourceGuidedAttempts = 0
         var unresolved = 0
         var reinforced = 0
+        var widened = 0
         val n = w * h
         val correctedPixels = BooleanArray(n)
         // Limit the work spent validating geometry for source-guided corrections.
@@ -418,13 +418,18 @@ object IslandPlanner {
                 repaired++
             }
 
-            // Strength pass: an island that is bridged but held too weakly for the posterboard gets more
-            // concealed bridges, each cut on the side that best balances the ones it already has, as wide as
-            // later paint can hide. Only pixels every later sheet repaints are touched, so the finished image
-            // cannot change.
+            // Strength pass: an island that is bridged but held too weakly for the posterboard is helped in
+            // one of two ways. Held lopsidedly (moment-limited), it gets a new bridge on the side opposite
+            // the ones it has; held by too little cross-section (force-limited), its existing bridges are
+            // widened first. Either way each change is sized by inverting the bridge strength formula for
+            // the force still missing, then narrowed only as far as later paint needs to hide it. Only
+            // pixels every later sheet repaints are touched, so the finished image cannot change.
             if (physicalWidthMm != null) {
                 val mmPerPixel = physicalWidthMm / w
-                val wideReach = ((REINFORCE_BRIDGE_MM / mmPerPixel).toInt() / 2).coerceIn(radius, MAX_REINFORCE_REACH)
+                val load = board.liftPressureKpa / 1000.0
+                fun hidden(q: Int) = cut[q] && (sheet + 1 until cuts.size).any { cuts[it][q] }
+                fun widthFor(forceN: Double) =
+                    forceN * board.rootConcentration / (board.tensileMpa * board.thicknessMm) + 2 * board.edgeLossMm
                 var round = 0
                 var progressed = true
                 while (round++ < REINFORCE_ROUNDS && progressed) {
@@ -437,7 +442,31 @@ object IslandPlanner {
                     val members = HashMap<Int, ArrayList<Int>>()
                     for (island in weakIslands) members[island.id] = ArrayList()
                     for (pixel in 0 until n) members[assessment.body[pixel]]?.add(pixel)
-                    for (island in weakIslands) {
+
+                    fun widen(island: IslandInfo, neededN: Double): Boolean {
+                        var changed = false
+                        val share = neededN / island.bridges.size
+                        for (bridge in island.bridges) {
+                            if (bridge.pixels.isEmpty()) continue
+                            // Grow the bridge's footprint outward as far as the force it still owes asks for.
+                            val reach = (kotlin.math.ceil((widthFor(share + StencilInspection.bridgeForceN(bridge.widthMm, board)) - bridge.widthMm) / mmPerPixel / 2).toInt())
+                                .coerceIn(1, maxOf(1, minOf(w, h) / 4))
+                            for (pixel in bridge.pixels) {
+                                val x = pixel % w
+                                val y = pixel / w
+                                for (dy in -reach..reach) for (dx in -reach..reach) {
+                                    val xx = x + dx
+                                    val yy = y + dy
+                                    if (xx !in 0 until w || yy !in 0 until h) continue
+                                    val q = yy * w + xx
+                                    if (hidden(q)) { cut[q] = false; changed = true }
+                                }
+                            }
+                        }
+                        return changed
+                    }
+
+                    fun addBridge(island: IslandInfo, neededN: Double): Boolean {
                         val pixels = members.getValue(island.id)
                         // Existing bridges pull toward one side; look for the opposite one first.
                         var pullX = 0.0
@@ -448,7 +477,8 @@ object IslandPlanner {
                             pullY += force * bridge.offsetYMm
                         }
                         val lopsided = kotlin.math.sqrt(pullX * pullX + pullY * pullY) > 1e-9
-                        var done = false
+                        val wideReach = (kotlin.math.ceil(widthFor(neededN) / mmPerPixel).toInt() / 2)
+                            .coerceIn(radius, maxOf(radius, minOf(w, h) / 4))
                         for (preferOpposite in if (lopsided) listOf(true, false) else listOf(false)) {
                             for (reach in wideReach downTo radius) {
                                 generation++
@@ -492,13 +522,25 @@ object IslandPlanner {
                                         for (dy in -reach..reach) for (dx in -reach..reach) cut[(y + dy) * w + x + dx] = false
                                         p = parent[p]
                                     }
-                                    reinforced++
-                                    progressed = true
-                                    done = true
+                                    return true
                                 }
-                                if (done) break
                             }
-                            if (done) break
+                        }
+                        return false
+                    }
+
+                    for (island in weakIslands) {
+                        val neededN = maxOf(0.0, StencilInspection.SAFETY_OK * load * island.areaMm2 - island.holdingN)
+                        val reachableN = island.bridges.sumOf { StencilInspection.bridgeForceN(it.widthMm, board) }
+                        val momentLimited = island.holdingN < 0.9 * reachableN
+                        val order = if (momentLimited) listOf(false, true) else listOf(true, false)
+                        for (widenFirst in order) {
+                            val did = if (widenFirst) widen(island, neededN) else addBridge(island, neededN)
+                            if (did) {
+                                if (widenFirst) widened++ else reinforced++
+                                progressed = true
+                                break
+                            }
                         }
                     }
                 }
@@ -516,6 +558,6 @@ object IslandPlanner {
         }
         return IslandPlan(after, repaired, unresolved,
             reconstructedIslands = reconstructed, sourceGuidedIslands = sourceGuided,
-            sourceGuidedAttempts = sourceGuidedAttempts, reinforcedBridges = reinforced)
+            sourceGuidedAttempts = sourceGuidedAttempts, reinforcedBridges = reinforced, widenedBridges = widened)
     }
 }
