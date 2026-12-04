@@ -109,6 +109,12 @@ class StencilState(
         if (strokeBased) remake(settle = false)
     }
 
+    /**
+     * Printed width the next stencil is planned for. The planner reinforces weakly held islands in
+     * millimetres, so a different width needs a regenerate; the Check view always uses the live width.
+     */
+    var printWidthMm: Double = 203.2
+
     /** The selected pixel width of ribbon marks. Retained when switching back to Classic. */
     var strokeWidthPixels: Int by mutableStateOf(StrokeStyler.DEFAULT_BRUSH_WIDTH_PIXELS)
         private set
@@ -991,6 +997,7 @@ class StencilState(
         val wantedEngine = strokeEngine
         val wantedStrokes = strokeBased
         val wantedStrokeWidth = strokeWidthPixels
+        val wantedPrintWidth = printWidthMm
         val wantedPaint = if (wantedMode == SeparationMode.COLOUR) paintMode else PaintMode.FREE
         val remove = removeBackground
         val assist = depthAssistedBackground
@@ -1200,7 +1207,7 @@ class StencilState(
                             StrokeStyler.stylize(lit, finished, strokeWidthPixels = wantedStrokeWidth)
                         } else finished
                         val correctedCuts = if (excluded == null) composed else composed.excluding(excluded)
-                        val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS)
+                        val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth)
                         val softEdges = SoftGradientZones.locate(lit, bridgePlan.separation)
                         bridgePlan to bridgePlan.separation.withLiftZones(softEdges)
                     }

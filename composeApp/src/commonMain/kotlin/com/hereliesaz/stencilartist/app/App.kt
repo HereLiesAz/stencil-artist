@@ -54,6 +54,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -189,6 +190,7 @@ fun App() {
         val state = remember { StencilState(scope, SubjectIsolator(models), DepthEstimator(models), catalogueLoader, store, models) }
         uncaught.sink = state::fail
         val ui = remember { StudioUi() }
+        SideEffect { state.printWidthMm = ui.printWidthMm.toDouble() }
         val history = remember { EditHistory<StencilSnapshot>() }
         val workspace = rememberWorkspaceStore()
         val saver = remember(workspace) { WorkspaceSaver(workspace) }
