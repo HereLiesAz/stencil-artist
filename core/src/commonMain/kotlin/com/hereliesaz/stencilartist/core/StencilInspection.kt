@@ -46,6 +46,8 @@ data class BridgeSupport(
     val neighbour: Int = -1,
     /** Most load, in N, the far side can pass on; a bridge to an island is only as good as that island's spare strength. */
     val forceLimitN: Double = Double.POSITIVE_INFINITY,
+    /** Stock pixels on both sides of the cut that forms this bridge, for the planner to widen it. */
+    val pixels: IntArray = IntArray(0),
 )
 
 /** One stock body found by [StencilInspection.assessIslands]. [safety] is 3 or more when safe, 1 or less when it fails; anchored bodies are held by the sheet. */
@@ -325,8 +327,8 @@ object StencilInspection {
                 val all = lowSide + highSide
                 val cx = all.sumOf { (it % w).toDouble() } / all.size
                 val cy = all.sumOf { (it / w).toDouble() } / all.size
-                support[lowId] += BridgeSupport(widthMm, (cx - centreX[lowId]) * mmPerPixel, (cy - centreY[lowId]) * mmPerPixel, highId)
-                support[highId] += BridgeSupport(widthMm, (cx - centreX[highId]) * mmPerPixel, (cy - centreY[highId]) * mmPerPixel, lowId)
+                support[lowId] += BridgeSupport(widthMm, (cx - centreX[lowId]) * mmPerPixel, (cy - centreY[lowId]) * mmPerPixel, highId, pixels = all.toIntArray())
+                support[highId] += BridgeSupport(widthMm, (cx - centreX[highId]) * mmPerPixel, (cy - centreY[highId]) * mmPerPixel, lowId, pixels = all.toIntArray())
             }
         }
         val load = board.liftPressureKpa / 1000.0

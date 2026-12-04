@@ -49,3 +49,40 @@ class IslandReinforcementTest {
         assertContentEquals(first, plan.separation.mask(0))
     }
 }
+
+class IslandReinforcementWidthTest {
+    @Test
+    fun aHeavyIslandGetsABridgeWiderThanThreeMillimetres() {
+        // A 30 mm island on a 90 mm sheet, one 2 mm bridge, everything repainted by a later sheet.
+        val first = BooleanArray(8100) { i ->
+            val x = i % 90; val y = i / 90
+            val ring = x in 29..60 && y in 29..60 && !(x in 30..59 && y in 30..59)
+            ring && !(y == 29 && x in 44..45)
+        }
+        val s = Separation.fromMasks(90, 90, listOf(Sheet(0xFF111111.toInt()), Sheet(0xFFEEEEEE.toInt())), listOf(first, BooleanArray(8100) { true }))
+        val plan = IslandPlanner.repair(s, minimumBridgePixels = 2, physicalWidthMm = 90.0)
+        val a = StencilInspection.assessIslands(plan.separation.mask(0), 90, 90, 90.0)
+        val widest = a.islands[a.body[45 * 90 + 45]].bridges.maxOf { it.widthMm }
+        assertTrue(widest > 3.0, "widest bridge was $widest mm")
+    }
+}
+
+class IslandWideningTest {
+    @Test
+    fun forceLimitedIslandHasItsExistingBridgesWidened() {
+        // Two balanced 2 mm bridges hold a 30 mm island too weakly; widening them is enough, and later paint hides it.
+        val first = BooleanArray(8100) { i ->
+            val x = i % 90; val y = i / 90
+            val ring = x in 29..60 && y in 29..60 && !(x in 30..59 && y in 30..59)
+            ring && !(y == 29 && x in 44..45) && !(y == 60 && x in 44..45)
+        }
+        val s = Separation.fromMasks(90, 90, listOf(Sheet(0xFF111111.toInt()), Sheet(0xFFEEEEEE.toInt())), listOf(first, BooleanArray(8100) { true }))
+        val plan = IslandPlanner.repair(s, minimumBridgePixels = 2, physicalWidthMm = 90.0)
+        assertTrue(plan.widenedBridges > 0)
+        assertContentEquals(s.render(), plan.separation.render())
+        val before = StencilInspection.assessIslands(first, 90, 90, 90.0)
+        val after = StencilInspection.assessIslands(plan.separation.mask(0), 90, 90, 90.0)
+        val centre = 45 * 90 + 45
+        assertTrue(after.islands[after.body[centre]].safety > before.islands[before.body[centre]].safety)
+    }
+}
