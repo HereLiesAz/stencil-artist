@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +62,7 @@ internal fun ProjectsGallery(
     onOpenVersion: (ProjectEntry) -> Unit,
     onBack: () -> Unit,
     onFailure: (String) -> Unit,
+    onHelp: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -74,6 +76,7 @@ internal fun ProjectsGallery(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             if (hasWork) OutlinedButton(onClick = onBack, modifier = Modifier.touchTarget()) { Text("Back to studio") }
             Text("Projects", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = onHelp, modifier = Modifier.touchTarget()) { Text("Help") }
             ConveyAction(
                 onClick = onOpenImage, weight = ConveyWeight.Hero,
                 purpose = "Open an image to start a new stencil",
