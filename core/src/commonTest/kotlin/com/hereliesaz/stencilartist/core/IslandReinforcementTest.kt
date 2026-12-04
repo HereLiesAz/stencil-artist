@@ -139,3 +139,24 @@ class IslandLendingTest {
         assertEquals(0, plan.reinforcedBridges + plan.widenedBridges)
     }
 }
+
+class IslandLendingFitTest {
+    private fun separation(lenderColour: Int): Separation {
+        val ring = BooleanArray(900) { i ->
+            val x = i % 30; val y = i / 30
+            x in 8..21 && y in 8..21 && !(x in 9..20 && y in 9..20) && !(y == 8 && x in 14..15)
+        }
+        val lender = BooleanArray(900) { i -> i % 30 < 2 }
+        return Separation.fromMasks(30, 30, listOf(Sheet(0xFF111111.toInt()), Sheet(lenderColour)), listOf(ring, lender))
+    }
+
+    @Test
+    fun aLenderThatLooksWrongAgainstTheSourceIsNotUsed() {
+        // 0x2F is within the allowed shift of 0x11, but the picture there is 0x11: it would look off.
+        val s = separation(0xFF2F2F2F.toInt())
+        assertTrue(IslandPlanner.repair(s, minimumBridgePixels = 2, physicalWidthMm = 30.0).let { it.reinforcedBridges + it.widenedBridges } > 0)
+        val source = RgbaImage(30, 30, IntArray(900) { 0xFF111111.toInt() })
+        val plan = IslandPlanner.repair(s, source, minimumBridgePixels = 2, physicalWidthMm = 30.0)
+        assertEquals(0, plan.reinforcedBridges + plan.widenedBridges)
+    }
+}
