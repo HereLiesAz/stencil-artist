@@ -361,10 +361,6 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
     LabelledSlider("Extrusion thickness", formatLightValue(light.extrusionThickness), light.extrusionThickness, .01f..0.5f) {
         state.updateLighting(light.copy(extrusionThickness = it))
     }
-    LabelledSlider("Detail", (light.detail * 100).roundToInt().toString() + "%", light.detail, 0f..1f) {
-        state.updateLighting(light.copy(detail = it))
-    }
-    Hint("Smooths broad shapes and sharpens fine detail in the relief.")
     ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
     ToggleRow("Cast shadows", light.castShadows) { state.updateLighting(light.copy(castShadows = it)) }
     val shown = shownView(state)

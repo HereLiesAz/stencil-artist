@@ -53,8 +53,14 @@ class DetailTest {
         }
     }
 
-    @Test fun lightingDetailIsBoundedAndOffByDefault() {
-        assertEquals(0f, LightingParams().detail)
+    @Test fun tinyGridsAreLeftAlone() {
+        val m = DepthSmoothing.MIN_DETAIL_GRID - 1
+        val input = FloatArray(m * m) { (it % 7) / 7f }
+        assertContentEquals(input, DepthSmoothing.sharpenDetail(input, BooleanArray(m * m) { true }, m, m, 1f))
+    }
+
+    @Test fun lightingDetailIsBoundedAndOnByDefault() {
+        assertEquals(.5f, LightingParams().detail)
         LightingParams(detail = 1f)
         kotlin.test.assertFailsWith<IllegalArgumentException> { LightingParams(detail = 1.1f) }
     }

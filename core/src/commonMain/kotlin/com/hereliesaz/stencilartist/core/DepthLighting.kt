@@ -59,11 +59,11 @@ data class LightingParams(
      */
     val smoothing: Float = 1f,
     /**
-     * 3D scene only: multi-scale detail. 0 leaves the relief as is. Above 0, broad forms are smoothed with a
+     * 3D scene only, automatic (no control): multi-scale detail. 0 leaves the relief as is. Above 0, broad forms are smoothed with a
      * wide edge-preserving filter and the fine detail left over is boosted, by `1 + 2 * detail`
      * (see [DepthSmoothing.sharpenDetail]).
      */
-    val detail: Float = 0f,
+    val detail: Float = .5f,
 ) {
     init {
         require(azimuth in -180f..180f && elevation in 0f..90f)
@@ -350,9 +350,12 @@ object DepthSmoothing {
      * remains; the detail is boosted by `1 + 2 * detail` and added back. [detail] 0 returns the input.
      * Cells outside [mask] are untouched and never feed the filter. Deterministic.
      */
+    const val MIN_DETAIL_GRID = 16
+
     fun sharpenDetail(samples: FloatArray, mask: BooleanArray, w: Int, h: Int, detail: Float): FloatArray {
         require(samples.size == w * h && mask.size == samples.size)
-        if (detail <= 0f || !mask.any { it }) return samples.copyOf()
+        // Grids under 16 cells a side have no separate large and small scales to work with.
+        if (detail <= 0f || min(w, h) < MIN_DETAIL_GRID || !mask.any { it }) return samples.copyOf()
         val radius = (min(w, h) / 12).coerceAtLeast(2)
         val coarse = smooth(samples, FloatArray(samples.size) { if (mask[it]) 1f else 0f }, w, h, radius, epsilon(1f))
         val gain = 1f + 2f * detail
