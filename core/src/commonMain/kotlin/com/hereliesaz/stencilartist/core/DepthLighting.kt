@@ -3,6 +3,7 @@ package com.hereliesaz.stencilartist.core
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -57,6 +58,12 @@ data class LightingParams(
      * normals and a soft rim; 2 is roughly twice the filter reach. Real depth edges stay sharp.
      */
     val smoothing: Float = 1f,
+    /**
+     * 3D scene only: multi-scale detail. 0 leaves the relief as is. Above 0, broad forms are smoothed with a
+     * wide edge-preserving filter and the fine detail left over is boosted, by `1 + 2 * detail`
+     * (see [DepthSmoothing.sharpenDetail]).
+     */
+    val detail: Float = 0f,
 ) {
     init {
         require(azimuth in -180f..180f && elevation in 0f..90f)
@@ -66,7 +73,7 @@ data class LightingParams(
         require(surfaceColor in 0..0xFFFFFF)
         require(flatMatteMix in 0f..1f)
         require(receiverColor in 0..0xFFFFFF && receiverGap in .01f.. .2f)
-        require(smoothing in 0f..2f)
+        require(smoothing in 0f..2f && detail in 0f..1f)
     }
 
     /** Resolve the legacy key-light controls or the explicitly edited emitter list. */
@@ -335,6 +342,23 @@ object DepthSmoothing {
             cur = next
         }
         return cur
+    }
+
+    /**
+     * Smooth big features, sharpen small ones. [samples] is split into a coarse layer (a wide, masked,
+     * edge-preserving filter, so broad forms come out smooth and real steps stay) and the fine detail that
+     * remains; the detail is boosted by `1 + 2 * detail` and added back. [detail] 0 returns the input.
+     * Cells outside [mask] are untouched and never feed the filter. Deterministic.
+     */
+    fun sharpenDetail(samples: FloatArray, mask: BooleanArray, w: Int, h: Int, detail: Float): FloatArray {
+        require(samples.size == w * h && mask.size == samples.size)
+        if (detail <= 0f || !mask.any { it }) return samples.copyOf()
+        val radius = (min(w, h) / 12).coerceAtLeast(2)
+        val coarse = smooth(samples, FloatArray(samples.size) { if (mask[it]) 1f else 0f }, w, h, radius, epsilon(1f))
+        val gain = 1f + 2f * detail
+        return FloatArray(samples.size) {
+            if (mask[it]) (coarse[it] + (samples[it] - coarse[it]) * gain).coerceIn(0f, 1f) else samples[it]
+        }
     }
 
     /** Chamfer distance, in cells, from each occupied cell to the nearest empty cell or image border. */
