@@ -344,14 +344,14 @@ object DepthSmoothing {
         return cur
     }
 
+    const val MIN_DETAIL_GRID = 16
+
     /**
      * Smooth big features, sharpen small ones. [samples] is split into a coarse layer (a wide, masked,
      * edge-preserving filter, so broad forms come out smooth and real steps stay) and the fine detail that
      * remains; the detail is boosted by `1 + 2 * detail` and added back. [detail] 0 returns the input.
      * Cells outside [mask] are untouched and never feed the filter. Deterministic.
      */
-    const val MIN_DETAIL_GRID = 16
-
     fun sharpenDetail(samples: FloatArray, mask: BooleanArray, w: Int, h: Int, detail: Float): FloatArray {
         require(samples.size == w * h && mask.size == samples.size)
         // Grids under 16 cells a side have no separate large and small scales to work with.
