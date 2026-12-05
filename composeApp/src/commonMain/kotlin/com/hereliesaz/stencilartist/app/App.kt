@@ -37,11 +37,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -154,7 +152,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.disabled
 import kotlinx.coroutines.flow.collectLatest
@@ -357,13 +354,13 @@ private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () ->
                 produces = ConveyOutcome.StateChange("an image is loaded and the studio opens on it"),
                 modifier = Modifier.conveyGateLocation(conveyGateOf(IMAGE_GATE, false)),
             ) { Text("Open image") }
-            TextButton(onClick = onProjects, modifier = Modifier.touchTarget()) {
+            TextAction(onClick = onProjects, modifier = Modifier.touchTarget()) {
                 Text("Saved projects", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = onHelp, modifier = Modifier.touchTarget()) {
+            TextAction(onClick = onHelp, modifier = Modifier.touchTarget()) {
                 Text("Help", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = onAbout, modifier = Modifier.touchTarget()) {
+            TextAction(onClick = onAbout, modifier = Modifier.touchTarget()) {
                 Text("About", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -495,15 +492,22 @@ private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () 
         Modifier.padding(start = Space.s, top = TOUCH_MIN_DP.dp + Space.m).width(200.dp)
             .clip(MaterialTheme.shapes.medium).background(scheme.surfaceVariant),
     ) {
-        for ((name, act) in listOf("Projects" to onProjects, "Export" to onExport, "Help" to onHelp, "About" to onAbout)) {
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = TOUCH_MIN_DP.dp)
-                    .clickable(role = Role.Button) { onClose(); act() }
-                    .padding(horizontal = Space.m),
-                contentAlignment = Alignment.CenterStart,
-            ) { Text(name, color = scheme.onSurface) }
+        for ((name, act) in listOf("Projects" to onProjects, "Help" to onHelp, "About" to onAbout)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                TextAction(onClick = { onClose(); act() }) { Text(name, color = scheme.onSurface) }
+            }
+        }
+        // The studio's one Hero: Export. The menu is where it lives, so it is audited while the menu is open.
+        Box(Modifier.fillMaxWidth().padding(Space.s), contentAlignment = Alignment.Center) {
+            ConveyAction(
+                onClick = { onClose(); onExport() },
+                weight = ConveyWeight.Hero,
+                purpose = "Choose a format and save the stencil",
+                produces = ConveyOutcome.StateChange("the export sheet opens"),
+            ) { Text("Export") }
         }
     }
+    HeroAudit("Menu")
 }
 
 /**
@@ -836,14 +840,14 @@ private fun ZoomControls(ui: StudioUi, imageW: Int, imageH: Int, modifier: Modif
     Box(Modifier.fillMaxSize().onSizeChanged { bounds = it })
     Row(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f)),
         verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { zoomTo(zoom / 1.5f) }, enabled = zoom > 1f,
+        TextAction(onClick = { zoomTo(zoom / 1.5f) }, enabled = zoom > 1f,
             modifier = Modifier.touchTarget().semantics { contentDescription = "Zoom out" }) { Text("−", color = MaterialTheme.colorScheme.onSurface) }
         val percent = "${(zoom * 100).roundToInt()}%"
         // The name starts with the visible percentage, then says what pressing it does.
-        TextButton(onClick = { zoomTo(1f) }, modifier = Modifier.touchTarget().semantics { contentDescription = "$percent, reset zoom" }) {
+        TextAction(onClick = { zoomTo(1f) }, modifier = Modifier.touchTarget().semantics { contentDescription = "$percent, reset zoom" }) {
             Text(percent, color = MaterialTheme.colorScheme.onSurface)
         }
-        TextButton(onClick = { zoomTo(zoom * 1.5f) }, enabled = zoom < 8f,
+        TextAction(onClick = { zoomTo(zoom * 1.5f) }, enabled = zoom < 8f,
             modifier = Modifier.touchTarget().semantics { contentDescription = "Zoom in" }) { Text("+", color = MaterialTheme.colorScheme.onSurface) }
     }
 }

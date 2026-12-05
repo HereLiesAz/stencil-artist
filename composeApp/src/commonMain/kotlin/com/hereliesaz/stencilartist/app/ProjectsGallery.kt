@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,16 +72,16 @@ internal fun ProjectsGallery(
     HeroAudit("Projects")
     Column(Modifier.fillMaxSize().background(scheme.background).padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            if (hasWork) OutlinedButton(onClick = onBack, modifier = Modifier.touchTarget()) { Text("Back to studio") }
+            if (hasWork) SecondaryAction(onClick = onBack, modifier = Modifier.touchTarget()) { Text("Back to studio") }
             Text("Projects", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = onHelp, modifier = Modifier.touchTarget()) { Text("Help") }
+            TextAction(onClick = onHelp, modifier = Modifier.touchTarget()) { Text("Help") }
             ConveyAction(
                 onClick = onOpenImage, weight = ConveyWeight.Hero,
                 purpose = "Open an image to start a new stencil",
                 produces = ConveyOutcome.StateChange("a new image is loaded in the studio"),
             ) { Text("Open image") }
         }
-        if (hasWork) OutlinedButton(onClick = onSaveVersion, modifier = Modifier.touchTarget()) { Text("Save this version") }
+        if (hasWork) SecondaryAction(onClick = onSaveVersion, modifier = Modifier.touchTarget()) { Text("Save this version") }
         val list = entries
         when {
             list == null -> Hint("Loading…")
@@ -134,7 +132,7 @@ private fun VersionRow(
         modifier = Modifier.fillMaxWidth(),
         residueContent = {
             Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.CenterStart) {
-                OutlinedButton(onClick = { reversal.restore() }, modifier = Modifier.touchTarget()) { Text("Undo delete") }
+                SecondaryAction(onClick = { reversal.restore() }, modifier = Modifier.touchTarget()) { Text("Undo delete") }
             }
         },
     ) {
@@ -157,18 +155,18 @@ private fun VersionRow(
                         decorationBox = { inner -> Box(Modifier.padding(horizontal = Space.m), contentAlignment = Alignment.CenterStart) { inner() } },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        OutlinedButton(onClick = { renaming = false }, modifier = Modifier.touchTarget()) { Text("Cancel") }
-                        OutlinedButton(onClick = { onRename(text); renaming = false }, enabled = text.isNotBlank(),
+                        SecondaryAction(onClick = { renaming = false }, modifier = Modifier.touchTarget()) { Text("Cancel") }
+                        SecondaryAction(onClick = { onRename(text); renaming = false }, enabled = text.isNotBlank(),
                             modifier = Modifier.touchTarget()) { Text("Save name") }
                     }
                 } else {
                     Text(entry.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        OutlinedButton(onClick = onOpen, modifier = Modifier.touchTarget()
+                        SecondaryAction(onClick = onOpen, modifier = Modifier.touchTarget()
                             .semantics { contentDescription = "Open ${entry.name}" }) { Text("Open") }
-                        OutlinedButton(onClick = { renaming = true }, modifier = Modifier.touchTarget()
+                        SecondaryAction(onClick = { renaming = true }, modifier = Modifier.touchTarget()
                             .semantics { contentDescription = "Rename ${entry.name}" }) { Text("Rename") }
-                        OutlinedButton(onClick = { reversal.destroy(entry) }, modifier = Modifier.touchTarget()
+                        SecondaryAction(onClick = { reversal.destroy(entry) }, modifier = Modifier.touchTarget()
                             .semantics { contentDescription = "Delete ${entry.name}" }) { Text("Delete") }
                     }
                 }

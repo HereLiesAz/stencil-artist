@@ -407,8 +407,8 @@ Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`,
 
 - [x] Spike: dependency resolves; wasm compile + dist and Android assemble pass
 - [x] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings (`StencilConveySystem` in `ConveyBindings.kt`: seven meanings, `maxPrimaryWeight = 2`; `App.kt` wraps the whole UI in it)
-- [ ] Shell and stage chrome (App.kt): Convey components, one Hero per stage, ConveyEscort for blocked exports, ConveyYield for busy. Partly done: `ConveyAction` with Hero/Primary/Secondary weights, `ConveyYield` for processing, and `ConveyEscorted` in `ConveyBindings.kt`; not yet audited that every stage has exactly one Hero or that every blocked export is escorted
-- [ ] Paint panel and scanner: Convey chips/switches/reversal for removing a can. Paint panel partly done (`ConveyChip`, `ConveyListItem`, `ConveyReversal` in `PaintPanel.kt`); `Scanner.kt` uses no Convey components yet; switches not verified
+- [x] Shell and stage chrome: `ConveyAction` for every button (Hero, Primary, or `SecondaryAction`/`TextAction` at Secondary weight), `ConveyYield` for busy, `ConveyEscorted` for the blocked Export sheet. One Hero per screen: Export in the menu (audited with `HeroAudit("Menu")`), Open image on Start and Projects. `ConveyConventionTest` bans plain Material controls and sliders and requires the audits.
+- [x] Paint panel and scanner: chips are `ConveyChip` (`Choice` and the paint chips), toggles are `ConveySwitch` (`ToggleRow`), removal uses `ConveyReversal`, scanner buttons are `SecondaryAction`.
 - [ ] Verify: core tests, web build, browser-smoke, artist-workflow-diagnostic, CI incl. emulator
 
 ## Audit remediation (six glee audits; everything gets fixed)

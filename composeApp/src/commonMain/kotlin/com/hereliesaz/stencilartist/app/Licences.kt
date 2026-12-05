@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,7 +59,7 @@ internal fun AboutScreen(onClose: () -> Unit) {
                 }
                 Text("Full texts are in the repository (NOTICE, LICENSE) and in the web build under licenses/.",
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = onClose, modifier = Modifier.touchTarget()) { Text("Close") }
+                SecondaryAction(onClick = onClose, modifier = Modifier.touchTarget()) { Text("Close") }
             }
         }
     }

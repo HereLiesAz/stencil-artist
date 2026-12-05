@@ -35,9 +35,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -271,7 +269,7 @@ internal fun PrintSection(
                     }, Modifier.weight(1f))
                 }
             }
-            if (PrintSizing.hasSliver(widthMm, aspect, page, mount)) OutlinedButton(
+            if (PrintSizing.hasSliver(widthMm, aspect, page, mount)) SecondaryAction(
                 onClick = { onWidth(PrintSizing.snapToWholePages(widthMm, aspect, page, mount)) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (mount == null) "Fit to whole pages" else "Fit to whole boards") }
