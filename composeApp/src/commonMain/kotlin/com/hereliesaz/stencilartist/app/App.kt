@@ -42,8 +42,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -441,8 +440,9 @@ private fun TopBar(
         Modifier.weight(1f), size = TOUCH_MIN_DP.dp,
     )
     @Composable fun RowScope.Previews() {
-        PreviewButton("1", "Original picture", ui.wipe >= .5f) { ui.wipe = if (ui.wipe >= .5f) 0f else 1f }
-        PreviewButton("2", "Stencil", ui.wipe < .5f) { ui.wipe = if (ui.wipe < .5f) 1f else 0f }
+        PreviewButton("1", "Original picture", ui.wipe >= 1f) { ui.wipe = if (ui.wipe >= 1f) 0f else 1f }
+        PreviewButton("2", "Stencil", ui.wipe <= 0f) { ui.wipe = if (ui.wipe <= 0f) 1f else 0f }
+        PreviewButton("1/2", "Original and stencil side by side", ui.wipe > 0f && ui.wipe < 1f) { ui.wipe = .5f }
     }
     @Composable fun RowScope.Status() = Text(saved, modifier = Modifier.semantics { contentDescription = saved },
         style = MaterialTheme.typography.labelSmall, maxLines = 1,
@@ -519,7 +519,8 @@ private fun RowScope.PreviewButton(number: String, name: String, selected: Boole
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$number, $name"; this.selected = selected },
         contentAlignment = Alignment.Center,
-    ) { Text(number, color = if (selected) scheme.primary else scheme.onSurface) }
+    ) { Text(number, color = if (selected) scheme.primary else scheme.onSurface, maxLines = 1,
+        style = if (number.length > 1) MaterialTheme.typography.labelSmall else LocalTextStyle.current) }
 }
 
 /** Undo or redo as a curved arrow; its accessible name is the word. */

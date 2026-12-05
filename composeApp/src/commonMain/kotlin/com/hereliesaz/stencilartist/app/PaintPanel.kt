@@ -60,7 +60,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -268,12 +267,10 @@ internal fun FreePaletteEditor(
                     Text("$label $value", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(74.dp))
                     fun nudge(d: Int) { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, (value + d).coerceIn(0, 255))) }
                     ArrowButton("\u2212", "$label channel decrease", enabled = value > 0) { nudge(-1) }
-                    Slider(
-                        value = value.toFloat(),
-                        onValueChange = { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, it.roundToInt())) },
-                        valueRange = 0f..255f,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "$label channel" },
-                    )
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        ScrubNumber("$label channel", value.toFloat(), 0f..255f,
+                            { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, it.roundToInt())) }, 0, "")
+                    }
                     ArrowButton("+", "$label channel increase", enabled = value < 255) { nudge(1) }
                 }
             }

@@ -91,7 +91,7 @@ internal fun conveyViolation(strict: Boolean, message: String) {
  */
 @Composable
 internal fun HeroAudit(screen: String) {
-    val registry = LocalConveyWeightRegistry.current
+    val registry = LocalConveyWeightRegistry.current ?: return
     val strict = conveyStrictMode()
     LaunchedEffect(screen) {
         delay(1_500)
