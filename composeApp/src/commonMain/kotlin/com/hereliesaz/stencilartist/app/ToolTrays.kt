@@ -38,8 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -222,7 +220,7 @@ private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
                     maskRestore = brush.restore; maskRegion = brush.region
                 }
             }
-            if (!maskRegion) LabelledSlider("Brush size", maskRadius.roundToInt().toString() + " px", maskRadius,
+            if (!maskRegion) ScrubField("Brush size", maskRadius.roundToInt().toString() + " px", maskRadius,
                 1f..maxOf(2f, maxOf(source.width, source.height) / 5f)) { maskRadius = it }
             Hint(if (maskRegion) "Tap an area of the picture." else "Paint on the picture.")
             ToggleRow("Show removed in red", maskOverlay) { maskOverlay = it }
@@ -302,25 +300,25 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
     }
     if (flat.enabled) {
         Hint("Drag on the picture to move the light.")
-        LabelledSlider("Intensity", oneDecimal(flat.intensity), flat.intensity, 0f..2f) {
+        ScrubField("Intensity", oneDecimal(flat.intensity), flat.intensity, 0f..2f) {
             lightPoke++; state.updateFlatLighting(flat.copy(intensity = it))
         }
-        LabelledSlider("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
+        ScrubField("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
     }
     if (light.enabled) Hint("3D relief is on. Drag on the picture to move its main light.")
     Section("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
 
     if (flat.enabled) Section("Relight") {
-        LabelledSlider("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
+        ScrubField("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
             lightPoke++; state.updateFlatLighting(flat.copy(azimuth = it))
         }
-        LabelledSlider("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
+        ScrubField("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
             lightPoke++; state.updateFlatLighting(flat.copy(elevation = it))
         }
-        LabelledSlider("Relief strength", oneDecimal(flat.depthStrength), flat.depthStrength, 0f..10f) {
+        ScrubField("Relief strength", oneDecimal(flat.depthStrength), flat.depthStrength, 0f..10f) {
             state.updateFlatLighting(flat.copy(depthStrength = it))
         }
-        LabelledSlider("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
+        ScrubField("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
             state.updateFlatLighting(flat.copy(flatMatteMix = it))
         }
         Hint("Matte mix swaps image colour for white so the new light shows in dark areas. It shades; it casts no shadows.")
@@ -350,23 +348,23 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
     if (light.receiverEnabled) {
         Hint("The backdrop fills the frame and is cut as part of the stencil.")
         SceneRgbEditor("Backdrop colour", light.receiverColor) { state.updateLighting(light.copy(receiverColor = it)) }
-        LabelledSlider("Backdrop gap", (light.receiverGap * 100).roundToInt().toString() + "% of image edge",
+        ScrubField("Backdrop gap", (light.receiverGap * 100).roundToInt().toString() + "% of image edge",
             light.receiverGap, .01f.. .2f) { state.updateLighting(light.copy(receiverGap = it)) }
     }
     SceneLightsEditor(light, state::updateLighting)
-    LabelledSlider("Ambient light", formatLightValue(light.ambient), light.ambient, 0f..2f) { state.updateLighting(light.copy(ambient = it)) }
-    LabelledSlider("Depth strength", formatLightValue(light.depthStrength), light.depthStrength, 0f..10f) {
+    ScrubField("Ambient light", formatLightValue(light.ambient), light.ambient, 0f..2f) { state.updateLighting(light.copy(ambient = it)) }
+    ScrubField("Depth strength", formatLightValue(light.depthStrength), light.depthStrength, 0f..10f) {
         state.updateLighting(light.copy(depthStrength = it))
     }
-    LabelledSlider("Extrusion thickness", formatLightValue(light.extrusionThickness), light.extrusionThickness, .01f..0.5f) {
+    ScrubField("Extrusion thickness", formatLightValue(light.extrusionThickness), light.extrusionThickness, .01f..0.5f) {
         state.updateLighting(light.copy(extrusionThickness = it))
     }
     ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
     ToggleRow("Cast shadows", light.castShadows) { state.updateLighting(light.copy(castShadows = it)) }
     val shown = shownView(state)
     if (state.reliefScene != null && (shown == WorkspaceView.ORBIT || shown == WorkspaceView.OCCLUSION)) {
-        LabelledSlider("Orbit yaw", yaw.roundToInt().toString() + "°", yaw, -180f..180f) { yaw = it }
-        LabelledSlider("Orbit pitch", pitch.roundToInt().toString() + "°", pitch, -80f..80f) { pitch = it }
+        ScrubField("Orbit yaw", yaw.roundToInt().toString() + "°", yaw, -180f..180f) { yaw = it }
+        ScrubField("Orbit pitch", pitch.roundToInt().toString() + "°", pitch, -80f..80f) { pitch = it }
         Hint("Orbit and occlusion are for checking only. The stencil uses the front view.")
     }
 }
@@ -375,20 +373,20 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
 private fun OriginalLightControls(state: StencilState) = Section("Original light") {
     val original = state.originalLightCompensation
     Hint("Reduces shading from the light in the photo. Cast shadows and blown highlights stay.")
-    LabelledSlider("Reduce original light", (original.amount * 100).roundToInt().toString() + "%", original.amount, 0f..1f) {
+    ScrubField("Reduce original light", (original.amount * 100).roundToInt().toString() + "%", original.amount, 0f..1f) {
         state.updateOriginalLightCompensation(original.copy(amount = it))
     }
     if (original.amount > 0f) {
-        LabelledSlider("Original azimuth", original.azimuth.roundToInt().toString() + "°", original.azimuth, -180f..180f) {
+        ScrubField("Original azimuth", original.azimuth.roundToInt().toString() + "°", original.azimuth, -180f..180f) {
             state.updateOriginalLightCompensation(original.copy(azimuth = it))
         }
-        LabelledSlider("Original elevation", original.elevation.roundToInt().toString() + "°", original.elevation, 0f..90f) {
+        ScrubField("Original elevation", original.elevation.roundToInt().toString() + "°", original.elevation, 0f..90f) {
             state.updateOriginalLightCompensation(original.copy(elevation = it))
         }
-        LabelledSlider("Original ambient", oneDecimal(original.ambient), original.ambient, .15f..1f) {
+        ScrubField("Original ambient", oneDecimal(original.ambient), original.ambient, .15f..1f) {
             state.updateOriginalLightCompensation(original.copy(ambient = it))
         }
-        LabelledSlider("Original depth strength", oneDecimal(original.depthStrength), original.depthStrength, 0f..10f) {
+        ScrubField("Original depth strength", oneDecimal(original.depthStrength), original.depthStrength, 0f..10f) {
             state.updateOriginalLightCompensation(original.copy(depthStrength = it))
         }
         ToggleRow("Reverse original depth", original.reverseDepth) {
@@ -415,30 +413,30 @@ private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
             depthMode = brush; if (view !in DEPTH_VIEWS) view = WorkspaceView.DEPTH
         }
     }
-    LabelledSlider("Brush size", depthRadius.roundToInt().toString() + " px", depthRadius,
+    ScrubField("Brush size", depthRadius.roundToInt().toString() + " px", depthRadius,
         1f..maxOf(2f, maxOf(subject.width, subject.height) / 5f)) { depthRadius = it }
-    LabelledSlider("Brush strength", (depthStrength * 100).roundToInt().toString() + "%", depthStrength, 0f..1f) { depthStrength = it }
-    LabelledSlider("Brush hardness", (depthHardness * 100).roundToInt().toString() + "%", depthHardness, 0f..1f) { depthHardness = it }
-    if (depthMode == DepthBrush.SET) LabelledSlider("Paint height", (depthTarget * 100).roundToInt().toString() + "%", depthTarget, 0f..1f) { depthTarget = it }
+    ScrubField("Brush strength", (depthStrength * 100).roundToInt().toString() + "%", depthStrength, 0f..1f) { depthStrength = it }
+    ScrubField("Brush hardness", (depthHardness * 100).roundToInt().toString() + "%", depthHardness, 0f..1f) { depthHardness = it }
+    if (depthMode == DepthBrush.SET) ScrubField("Paint height", (depthTarget * 100).roundToInt().toString() + "%", depthTarget, 0f..1f) { depthTarget = it }
     if (depthMode == DepthBrush.FLATTEN) Hint("Flatten pulls the painted area towards its average height.")
     Label("Whole depth map")
-    LabelledSlider("Smoothing passes", draft.smoothingPasses.toString(), draft.smoothingPasses.toFloat(), 0f..4f) {
+    ScrubField("Smoothing passes", draft.smoothingPasses.toString(), draft.smoothingPasses.toFloat(), 0f..4f) {
         onEdit(draft.copy(smoothingPasses = it.roundToInt()))
     }
-    if (draft.smoothingPasses > 0) LabelledSlider("Smoothing edge tolerance", (draft.edgeThreshold * 100).roundToInt().toString() + "%", draft.edgeThreshold, .01f..1f) {
+    if (draft.smoothingPasses > 0) ScrubField("Smoothing edge tolerance", (draft.edgeThreshold * 100).roundToInt().toString() + "%", draft.edgeThreshold, .01f..1f) {
         onEdit(draft.copy(edgeThreshold = it))
     }
-    LabelledSlider("Flatten amount", (draft.flatten * 100).roundToInt().toString() + "%", draft.flatten, 0f..1f) { onEdit(draft.copy(flatten = it)) }
-    if (draft.flatten > 0f) LabelledSlider("Flatten height", (draft.flattenTarget * 100).roundToInt().toString() + "%", draft.flattenTarget, 0f..1f) {
+    ScrubField("Flatten amount", (draft.flatten * 100).roundToInt().toString() + "%", draft.flatten, 0f..1f) { onEdit(draft.copy(flatten = it)) }
+    if (draft.flatten > 0f) ScrubField("Flatten height", (draft.flattenTarget * 100).roundToInt().toString() + "%", draft.flattenTarget, 0f..1f) {
         onEdit(draft.copy(flattenTarget = it))
     }
-    LabelledSlider("Far clamp", (draft.low * 100).roundToInt().toString() + "%", draft.low, 0f.. .99f) {
+    ScrubField("Far clamp", (draft.low * 100).roundToInt().toString() + "%", draft.low, 0f.. .99f) {
         onEdit(draft.copy(low = it.coerceAtMost(draft.high - .01f)))
     }
-    LabelledSlider("Near clamp", (draft.high * 100).roundToInt().toString() + "%", draft.high, .01f..1f) {
+    ScrubField("Near clamp", (draft.high * 100).roundToInt().toString() + "%", draft.high, .01f..1f) {
         onEdit(draft.copy(high = it.coerceAtLeast(draft.low + .01f)))
     }
-    LabelledSlider("Depth gamma", oneDecimal(draft.gamma), draft.gamma, .25f..4f) { onEdit(draft.copy(gamma = it)) }
+    ScrubField("Depth gamma", oneDecimal(draft.gamma), draft.gamma, .25f..4f) { onEdit(draft.copy(gamma = it)) }
     OutlinedButton(onClick = { onEdit(DepthEdits()) }, enabled = draft != DepthEdits(), modifier = Modifier.touchTarget()) {
         Text("Reset depth")
     }
@@ -464,7 +462,7 @@ private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
             for (part in parts) OutlinedButton(onClick = { importModel(part) }) { Text("Import ${part.fileName}") }
         }
         if (state.strokeBased && state.strokeEngine == StrokeEngine.PROCEDURAL) {
-            LabelledSlider("Brush size", "${state.strokeWidthPixels} px", state.strokeWidthPixels.toFloat(),
+            ScrubField("Brush size", "${state.strokeWidthPixels} px", state.strokeWidthPixels.toFloat(),
                 StrokeStyler.MIN_BRUSH_WIDTH_PIXELS.toFloat()..StrokeStyler.MAX_BRUSH_WIDTH_PIXELS.toFloat(),
             ) { state.chooseStrokeWidth(it.roundToInt()) }
             Hint("Areas narrower than the brush stay solid.")
@@ -472,10 +470,10 @@ private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
     }
     Advanced(StudioTool.EDGES in advanced, { advanced = if (it) advanced + StudioTool.EDGES else advanced - StudioTool.EDGES }) {
         // Smoothing is a median filter and must be odd: the slider counts in steps of two.
-        LabelledSlider("Smoothing", "${state.smoothing} px", (state.smoothing - 1) / 2f, 0f..15f) { state.setSmoothing(it.roundToInt() * 2 + 1) }
-        LabelledSlider("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
+        ScrubField("Smoothing", "${state.smoothing} px", (state.smoothing - 1) / 2f, 0f..15f) { state.setSmoothing(it.roundToInt() * 2 + 1) }
+        ScrubField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
         if (state.mode == SeparationMode.TONE) {
-            LabelledSlider("Tonal bias", tone.bias.let { if (it > 0) "+$it" else "$it" }, tone.bias.toFloat(), -100f..100f) {
+            ScrubField("Tonal bias", tone.bias.let { if (it > 0) "+$it" else "$it" }, tone.bias.toFloat(), -100f..100f) {
                 state.update(tone.copy(bias = it.roundToInt()))
             }
         }
@@ -497,8 +495,8 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
     SheetStrip(stencil.sheets, state.shownSheet, state::show)
     if (shown == WorkspaceView.CUT_RISKS) {
         if (state.shownSheet == null) Hint("Choose a sheet to check.")
-        LabelledSlider("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { printWidthMm = it }
-        LabelledSlider("Minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
+        ScrubField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { printWidthMm = it }
+        ScrubField("Minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
         inspection?.getOrNull()?.let { CutLegend(it) }
             ?: inspection?.exceptionOrNull()?.let { Text("Couldn't check this sheet. ${it.message.orEmpty()}", color = MaterialTheme.colorScheme.error) }
     }

@@ -153,7 +153,7 @@ internal fun Stepper(value: Int, range: IntRange, label: String, onChange: (Int)
  * 100) to [decimals] places, followed by [unit].
  */
 @Composable
-internal fun LabelledSlider(
+internal fun ScrubField(
     title: String,
     readout: String,
     value: Float,

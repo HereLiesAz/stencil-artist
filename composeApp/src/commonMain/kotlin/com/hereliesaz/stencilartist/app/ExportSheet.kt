@@ -244,7 +244,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
 @Composable
 private fun SizeSection(state: StencilState, ui: StudioUi) = with(ui) {
     Section("Size") {
-        LabelledSlider("Width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { printWidthMm = it }
+        ScrubField("Width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { printWidthMm = it }
         state.separation?.let { stencil ->
             val heightMm = printWidthMm * stencil.height / stencil.width
             Hint("${printWidthMm.roundToInt()} × ${heightMm.roundToInt()} mm · " +
