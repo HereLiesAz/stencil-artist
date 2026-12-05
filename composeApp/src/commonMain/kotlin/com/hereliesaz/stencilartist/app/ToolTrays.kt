@@ -157,12 +157,27 @@ import androidx.compose.ui.semantics.disabled
 import kotlinx.coroutines.flow.collectLatest
 
 /** Which pictures the Light tool can show; the first is its default. */
-internal fun lightViews(state: StencilState): List<WorkspaceView> = buildList {
+internal fun lightViews(state: StencilState): List<WorkspaceView> = lightViews(state.lighting, state.flatLighting)
+
+internal fun lightViews(light: LightingParams, flat: LightingParams): List<WorkspaceView> = buildList {
     add(WorkspaceView.PREPARED)
-    if (state.lighting.enabled || state.flatLighting.enabled) {
+    if (light.enabled || flat.enabled) {
         add(WorkspaceView.DEPTH); add(WorkspaceView.FALSE_COLOUR); add(WorkspaceView.SHADED)
     }
-    if (state.lighting.enabled) { add(WorkspaceView.ORBIT); add(WorkspaceView.OCCLUSION) }
+    if (light.enabled) { add(WorkspaceView.ORBIT); add(WorkspaceView.OCCLUSION) }
+}
+
+/** The three ways the picture is lit. Depth relight and 3D scene are each one tap from the Light tool. */
+internal enum class LightMode(val label: String) {
+    ORIGINAL("Original"), DEPTH_RELIGHT("Depth relight"), SCENE_3D("3D scene");
+
+    companion object {
+        fun of(light: LightingParams, flat: LightingParams): LightMode = when {
+            light.enabled -> SCENE_3D
+            flat.enabled -> DEPTH_RELIGHT
+            else -> ORIGINAL
+        }
+    }
 }
 
 /** The picture [tool] shows: the stored view where the tool offers it, else the tool's own default. */
@@ -259,13 +274,30 @@ private fun ColourTray(state: StencilState, ui: StudioUi) = with(ui) {
 private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
     val light = state.lighting
     val flat = state.flatLighting
+    val mode = LightMode.of(light, flat)
     ChipRow {
-        Choice("Original", !light.enabled && !flat.enabled) {
-            if (flat.enabled) state.updateFlatLighting(flat.copy(enabled = false))
-            if (light.enabled) state.updateLighting(light.copy(enabled = false))
+        for (option in LightMode.entries) Choice(option.label, mode == option) {
+            when (option) {
+                LightMode.ORIGINAL -> {
+                    if (flat.enabled) state.updateFlatLighting(flat.copy(enabled = false))
+                    if (light.enabled) state.updateLighting(light.copy(enabled = false))
+                }
+                LightMode.DEPTH_RELIGHT -> state.updateFlatLighting(flat.copy(enabled = true))
+                LightMode.SCENE_3D -> state.updateLighting(light.copy(enabled = true))
+            }
         }
-        Choice("Relight", flat.enabled || light.enabled) {
-            if (!light.enabled) state.updateFlatLighting(flat.copy(enabled = true))
+    }
+    val views = lightViews(state)
+    if (views.size > 1) Section("Show") {
+        ChipRow {
+            for (option in views) {
+                val name = when (option) {
+                    WorkspaceView.PREPARED -> "Image"
+                    WorkspaceView.DEPTH -> "Depth map"
+                    else -> option.label
+                }
+                Choice(name, shownView(state) == option) { view = option }
+            }
         }
     }
     if (flat.enabled) {
@@ -278,45 +310,27 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
     if (light.enabled) Hint("3D relief is on. Drag on the picture to move its main light.")
     Section("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
 
+    if (flat.enabled) Section("Relight") {
+        LabelledSlider("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
+            lightPoke++; state.updateFlatLighting(flat.copy(azimuth = it))
+        }
+        LabelledSlider("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
+            lightPoke++; state.updateFlatLighting(flat.copy(elevation = it))
+        }
+        LabelledSlider("Relief strength", oneDecimal(flat.depthStrength), flat.depthStrength, 0f..10f) {
+            state.updateFlatLighting(flat.copy(depthStrength = it))
+        }
+        LabelledSlider("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
+            state.updateFlatLighting(flat.copy(flatMatteMix = it))
+        }
+        Hint("Matte mix swaps image colour for white so the new light shows in dark areas. It shades; it casts no shadows.")
+        ToggleRow("Reverse depth", flat.reverseDepth) { state.updateFlatLighting(flat.copy(reverseDepth = it)) }
+    }
+    if (light.enabled) Section("3D scene") { ReliefControls(state, ui) }
+    if (light.enabled || flat.enabled) Section("Depth") { DepthControls(state, ui) }
+
     Advanced(StudioTool.LIGHT in advanced, { advanced = if (it) advanced + StudioTool.LIGHT else advanced - StudioTool.LIGHT }) {
-        val views = lightViews(state)
-        if (views.size > 1) Section("Show") {
-            ChipRow {
-                for (option in views) {
-                    val name = when (option) {
-                        WorkspaceView.PREPARED -> "Image"
-                        WorkspaceView.DEPTH -> "Depth map"
-                        else -> option.label
-                    }
-                    Choice(name, shownView(state) == option) { view = option }
-                }
-            }
-        }
-        if (flat.enabled) Section("Relight") {
-            LabelledSlider("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
-                lightPoke++; state.updateFlatLighting(flat.copy(azimuth = it))
-            }
-            LabelledSlider("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
-                lightPoke++; state.updateFlatLighting(flat.copy(elevation = it))
-            }
-            LabelledSlider("Relief strength", oneDecimal(flat.depthStrength), flat.depthStrength, 0f..10f) {
-                state.updateFlatLighting(flat.copy(depthStrength = it))
-            }
-            LabelledSlider("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
-                state.updateFlatLighting(flat.copy(flatMatteMix = it))
-            }
-            Hint("Matte mix swaps image colour for white so the new light shows in dark areas. It shades; it casts no shadows.")
-            ToggleRow("Reverse depth", flat.reverseDepth) { state.updateFlatLighting(flat.copy(reverseDepth = it)) }
-        }
-        Section("3D relief") {
-            ToggleRow("Use 3D relief", light.enabled) {
-                if (it) state.updateLighting(light.copy(enabled = true))
-                else { state.updateLighting(light.copy(enabled = false)); state.updateFlatLighting(flat.copy(enabled = true)) }
-            }
-            if (light.enabled) ReliefControls(state, ui)
-        }
         if (flat.enabled || (light.enabled && light.useSourceTexture)) OriginalLightControls(state)
-        if (light.enabled || flat.enabled) Section("Depth") { DepthControls(state, ui) }
         Section("After lighting") { ImageAdjustmentEditor(state.preparedAdjustments, state::updatePreparedAdjustments) }
     }
 }
