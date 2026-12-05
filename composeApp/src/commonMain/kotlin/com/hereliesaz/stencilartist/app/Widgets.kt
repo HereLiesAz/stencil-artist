@@ -18,10 +18,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import compose.conveyance.foundation.ConveyScrubColors
+import compose.conveyance.foundation.ConveyScrubField
+import compose.conveyance.foundation.ConveyScrubSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -146,6 +147,11 @@ internal fun Stepper(value: Int, range: IntRange, label: String, onChange: (Int)
     }
 }
 
+/**
+ * A named number you scrub: drag the field sideways, or tap it to type. [readout] is kept for callers that name
+ * the unit they show; the field itself shows [value] scaled by [scale] (a fraction shown as a percentage uses
+ * 100) to [decimals] places, followed by [unit].
+ */
 @Composable
 internal fun LabelledSlider(
     title: String,
@@ -154,26 +160,47 @@ internal fun LabelledSlider(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
 ) {
-    Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(readout, style = MaterialTheme.typography.labelMedium)
-        }
-        val scheme = MaterialTheme.colorScheme
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = range,
-            // Monochrome: the track is ink on grey, never the accent.
-            colors = SliderDefaults.colors(
-                thumbColor = scheme.primary,
-                activeTrackColor = scheme.primary,
-                inactiveTrackColor = scheme.outlineVariant,
-            ),
-            modifier = Modifier.heightIn(min = TOUCH_MIN_DP.dp).semantics { contentDescription = title },
-        )
+    val unit = readout.dropWhile { it.isDigit() || it == '.' || it == '-' || it == ',' }.trim()
+    val percent = unit.startsWith("%")
+    val scale = if (percent) 100f else 1f
+    val point = (if (unit.isEmpty()) readout else readout.substringBefore(unit)).trim()
+    val decimals = if ('.' in point) point.substringAfter('.').length else 0
+    Row(Modifier.fillMaxWidth().heightIn(min = TOUCH_MIN_DP.dp).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        val shownUnit = if (percent) "%" else unit
+        if (shownUnit.isNotEmpty()) Text(shownUnit, style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = Space.s))
+        ScrubNumber(title, value * scale, range.start * scale..range.endInclusive * scale, { onChange(it / scale) }, decimals, "", Modifier)
     }
+}
+
+/** A scrub field in the app's ink: a number held in a circle, never the accent. */
+@Composable
+internal fun ScrubNumber(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    decimals: Int,
+    unit: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val step = if (decimals == 0) 1f else 1f / 10f.pow(decimals)
+    ConveyScrubField(
+        value = value,
+        onValueChange = onChange,
+        label = label,
+        modifier = modifier,
+        valueRange = range,
+        step = step,
+        valuePerDp = ((range.endInclusive - range.start) / 220f).coerceAtLeast(step / 8f),
+        size = ConveyScrubSize.Diameter(60.dp),
+        colors = ConveyScrubColors(text = scheme.onPrimary, fill = scheme.primary, outline = scheme.primary),
+        format = { fixedDecimals(it.toDouble(), decimals) + unit },
+        parse = { it.trim().removeSuffix(unit).replace(',', '.').toFloatOrNull() },
+    )
 }
 
 /**
