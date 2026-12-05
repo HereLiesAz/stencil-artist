@@ -1,5 +1,6 @@
 package com.hereliesaz.stencilartist.app
 
+import com.hereliesaz.stencilartist.core.LightingParams
 import com.hereliesaz.stencilartist.core.MaskPoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,5 +36,36 @@ class StudioToolsTest {
         assertEquals(points, restore.points); assertEquals(5f, restore.radius)
         val area = MaskBrush.ERASE_AREA.stroke(points.take(1), 5f)
         assertFalse(area.restore); assertTrue(area.region)
+    }
+}
+
+class LightModesTest {
+    private val off = LightingParams(enabled = false)
+    private val on = LightingParams(enabled = true)
+
+    @Test fun threeLightModesAreChosenFromTheTwoLightingSettings() {
+        assertEquals(LightMode.ORIGINAL, LightMode.of(off, off))
+        assertEquals(LightMode.DEPTH_RELIGHT, LightMode.of(off, on))
+        assertEquals(LightMode.SCENE_3D, LightMode.of(on, off))
+        assertEquals(listOf("Original", "Depth relight", "3D scene"), LightMode.entries.map { it.label })
+    }
+
+    @Test fun originalLightOffersOnlyTheImage() {
+        assertEquals(listOf(WorkspaceView.PREPARED), lightViews(off, off))
+    }
+
+    @Test fun depthRelightOffersTheThreeDepthPreviews() {
+        assertEquals(
+            listOf(WorkspaceView.PREPARED, WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED),
+            lightViews(off, on),
+        )
+    }
+
+    @Test fun threeDSceneAddsOrbitAndOcclusionPreviews() {
+        assertEquals(
+            listOf(WorkspaceView.PREPARED, WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED,
+                WorkspaceView.ORBIT, WorkspaceView.OCCLUSION),
+            lightViews(on, off),
+        )
     }
 }
