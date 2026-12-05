@@ -35,9 +35,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -149,7 +147,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.disabled
 import kotlinx.coroutines.flow.collectLatest
@@ -224,7 +221,7 @@ private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
                 1f..maxOf(2f, maxOf(source.width, source.height) / 5f)) { maskRadius = it }
             Hint(if (maskRegion) "Tap an area of the picture." else "Paint on the picture.")
             ToggleRow("Show removed in red", maskOverlay) { maskOverlay = it }
-            OutlinedButton(onClick = { maskDraft = emptyList() }, enabled = maskDraft.isNotEmpty() && !state.busy,
+            SecondaryAction(onClick = { maskDraft = emptyList() }, enabled = maskDraft.isNotEmpty() && !state.busy,
                 modifier = Modifier.touchTarget()) { Text("Reset mask") }
         }
     }
@@ -400,7 +397,7 @@ private fun OriginalLightControls(state: StencilState) = Section("Original light
 private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
     val subject = state.depthSubject
     if (subject == null || state.inferredDepth == null) {
-        OutlinedButton(onClick = { view = WorkspaceView.DEPTH; state.requestDepth() }, enabled = !state.busy,
+        SecondaryAction(onClick = { view = WorkspaceView.DEPTH; state.requestDepth() }, enabled = !state.busy,
             modifier = Modifier.touchTarget()) { Text("Load depth") }
         if (state.busy) Hint("Available when the update finishes.")
         return@with
@@ -437,7 +434,7 @@ private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
         onEdit(draft.copy(high = it.coerceAtLeast(draft.low + .01f)))
     }
     ScrubField("Depth gamma", oneDecimal(draft.gamma), draft.gamma, .25f..4f) { onEdit(draft.copy(gamma = it)) }
-    OutlinedButton(onClick = { onEdit(DepthEdits()) }, enabled = draft != DepthEdits(), modifier = Modifier.touchTarget()) {
+    SecondaryAction(onClick = { onEdit(DepthEdits()) }, enabled = draft != DepthEdits(), modifier = Modifier.touchTarget()) {
         Text("Reset depth")
     }
 }
@@ -459,7 +456,7 @@ private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
                 StrokeEngine.PROCEDURAL -> emptyList()
             }
             if (parts.isNotEmpty()) Hint("This engine needs a model file. None is included: import it below first.")
-            for (part in parts) OutlinedButton(onClick = { importModel(part) }) { Text("Import ${part.fileName}") }
+            for (part in parts) SecondaryAction(onClick = { importModel(part) }) { Text("Import ${part.fileName}") }
         }
         if (state.strokeBased && state.strokeEngine == StrokeEngine.PROCEDURAL) {
             ScrubField("Brush size", "${state.strokeWidthPixels} px", state.strokeWidthPixels.toFloat(),

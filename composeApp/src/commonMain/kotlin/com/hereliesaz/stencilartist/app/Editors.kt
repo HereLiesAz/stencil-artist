@@ -35,9 +35,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -158,7 +156,7 @@ internal fun ImageAdjustmentEditor(settings: ImageAdjustments, onChange: (ImageA
         for ((index, name) in listOf("Tone", "Colour", "Detail", "Curve").withIndex()) {
             Choice(name, selected = group == index) { group = index }
         }
-        OutlinedButton(onClick = { onChange(ImageAdjustments()) }, enabled = settings != ImageAdjustments()) {
+        SecondaryAction(onClick = { onChange(ImageAdjustments()) }, enabled = settings != ImageAdjustments()) {
             Text("Reset")
         }
     }
@@ -281,7 +279,7 @@ internal fun ToneCurveEditor(curve: ToneCurve, onChange: (ToneCurve) -> Unit) {
         draft.outputs()[selected].toFloat(), 0f..255f) {
         onChange(curve.withOutput(selected, it.roundToInt()))
     }
-    OutlinedButton(onClick = { onChange(ToneCurve()) }, enabled = curve != ToneCurve()) { Text("Reset curve") }
+    SecondaryAction(onClick = { onChange(ToneCurve()) }, enabled = curve != ToneCurve()) { Text("Reset curve") }
 }
 
 /** Edit the actual emitter list; the null legacy configuration becomes explicit on the first edit. */
@@ -295,12 +293,12 @@ internal fun SceneLightsEditor(lighting: LightingParams, onChange: (LightingPara
     Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Label("Lights")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            OutlinedButton(onClick = { selected = 0; change(SceneLight.studio()) }) { Text("Three-point lighting") }
-            OutlinedButton(onClick = {
+            SecondaryAction(onClick = { selected = 0; change(SceneLight.studio()) }) { Text("Three-point lighting") }
+            SecondaryAction(onClick = {
                 selected = lights.size
                 change(lights + SceneLight(kind = SceneLightKind.POINT, intensity = 1f))
             }, enabled = lights.size < SceneLight.MAX_LIGHTS) { Text("Add light") }
-            OutlinedButton(onClick = {
+            SecondaryAction(onClick = {
                 selected = (index - 1).coerceAtLeast(0)
                 change(lights.filterIndexed { i, _ -> i != index })
             }, enabled = lights.isNotEmpty()) { Text("Remove light") }

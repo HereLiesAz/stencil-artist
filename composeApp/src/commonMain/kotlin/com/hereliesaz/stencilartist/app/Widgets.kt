@@ -17,9 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import compose.conveyance.foundation.ConveyChip
 import compose.conveyance.foundation.ConveyScrubColors
 import compose.conveyance.foundation.ConveyScrubField
 import compose.conveyance.foundation.ConveyScrubSize
@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -113,36 +114,28 @@ internal fun Color.isLight(): Boolean = luminance() > 0.179f
 
 @Composable
 internal fun Choice(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    // One chip that recolours, never a swapped pair: the change of selection carries the "morph" meaning.
-    // The fill is read in the draw phase so the animation repaints without recomposing the panel every frame.
-    val progress by animateFloatAsState(if (selected) 1f else 0f, LocalConveyGrammar.current["morph"], label = "choice")
-    val inkOnFill by remember { derivedStateOf { progress > 0.5f } }
-    val rest = scheme.surfaceVariant
-    val chosen = scheme.primary
-    val ink = if (inkOnFill) scheme.onPrimary else scheme.onSurface
-    Box(
-        modifier
-            .touchTarget()
-            .clip(MaterialTheme.shapes.small)
-            .drawBehind { drawRect(lerp(rest, chosen, progress.coerceIn(0f, 1f))) }
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = Space.l),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = ink, style = MaterialTheme.typography.labelLarge)
-    }
+    // A ConveyChip: the change of selection is one colour morph, never a swapped pair.
+    ConveyChip(
+        label = { Text(text, style = MaterialTheme.typography.labelLarge) },
+        selected = selected,
+        onClick = onClick,
+        selectedColor = MaterialTheme.colorScheme.primary,
+        selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+        unselectedColor = MaterialTheme.colorScheme.surfaceVariant,
+        unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.touchTarget().semantics { role = Role.RadioButton },
+    )
 }
 
 @Composable
 internal fun Stepper(value: Int, range: IntRange, label: String, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-        OutlinedButton(onClick = { onChange(value - 1) }, enabled = value > range.first,
+        SecondaryAction(onClick = { onChange(value - 1) }, enabled = value > range.first,
             modifier = Modifier.touchTarget().semantics { contentDescription = "Fewer $label" }) { Text("−") }
         Text("$value", style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.width(48.dp).semantics { contentDescription = "$value $label" },
             textAlign = TextAlign.Center)
-        OutlinedButton(onClick = { onChange(value + 1) }, enabled = value < range.last,
+        SecondaryAction(onClick = { onChange(value + 1) }, enabled = value < range.last,
             modifier = Modifier.touchTarget().semantics { contentDescription = "More $label" }) { Text("+") }
     }
 }

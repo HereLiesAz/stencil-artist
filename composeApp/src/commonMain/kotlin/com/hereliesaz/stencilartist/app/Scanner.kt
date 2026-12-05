@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -153,7 +152,7 @@ fun ScannerPanel(onGtin: (String) -> Unit, onClose: () -> Unit, modifier: Modifi
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Label("Scan")
         if (!open) {
-            OutlinedButton(
+            SecondaryAction(
                 onClick = { open = true; scanning = true; error = null },
                 modifier = Modifier.fillMaxWidth().touchTarget(),
             ) { Text("Scan a can") }
@@ -185,11 +184,11 @@ fun ScannerPanel(onGtin: (String) -> Unit, onClose: () -> Unit, modifier: Modifi
                 color = if (error != null) scheme.onSurface else subdued,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                SecondaryAction(
                     onClick = { if (scanning) scanning = false else { error = null; scanning = true } },
                     modifier = Modifier.weight(1f).touchTarget(),
                 ) { Text(if (scanning) "Stop" else "Scan again") }
-                OutlinedButton(
+                SecondaryAction(
                     onClick = { scanning = false; open = false; error = null; onClose() },
                     modifier = Modifier.weight(1f).touchTarget(),
                 ) { Text("Close") }
@@ -239,7 +238,7 @@ private fun ManualBarcodeField(onNumber: (String) -> Unit) {
                     }
                 },
             )
-            OutlinedButton(onClick = ::submit, modifier = Modifier.width(72.dp).touchTarget()) { Text("Add") }
+            SecondaryAction(onClick = ::submit, modifier = Modifier.width(72.dp).touchTarget()) { Text("Add") }
         }
         problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.xs)) }
     }

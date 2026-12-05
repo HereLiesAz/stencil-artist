@@ -59,7 +59,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -130,7 +129,7 @@ internal fun PaintSection(state: StencilState, editing: Int?, onEditing: (Int?) 
                 if (state.catalogueLoading) "Loading the paint catalogue…" else state.catalogueError ?: "The paint catalogue isn't loaded.",
                 style = MaterialTheme.typography.bodySmall, color = subdued,
             )
-            if (!state.catalogueLoading) OutlinedButton(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Try again") }
+            if (!state.catalogueLoading) SecondaryAction(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Try again") }
             return@Section
         }
         when (state.paintMode) {
@@ -183,7 +182,7 @@ internal fun FreePaletteEditor(
 
     // Editing a colour locks the palette; this is the one way back to the image's own colours.
     val custom = state.customPalette != null
-    if (!existing && custom) OutlinedButton(onClick = {
+    if (!existing && custom) SecondaryAction(onClick = {
         edit(null)
         state.useCustomPalette(false)
     }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
@@ -235,7 +234,7 @@ internal fun FreePaletteEditor(
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 )
                 if (!state.catalogueLoading) {
-                    OutlinedButton(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Try again") }
+                    SecondaryAction(onClick = state::ensureCatalogue, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Try again") }
                 }
             }
             Label("Custom colour")
@@ -275,8 +274,8 @@ internal fun FreePaletteEditor(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                OutlinedButton(onClick = { edit(null) }, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
-                OutlinedButton(
+                SecondaryAction(onClick = { edit(null) }, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
+                SecondaryAction(
                     onClick = {
                         if (candidate != null && applyColor(index, candidate)) edit(null)
                     },
@@ -348,7 +347,7 @@ private fun MyCans(state: StencilState) {
     var open by remember { mutableStateOf(false) }
     val chosen = state.selected.filter { it.rgb != null }
     val layers = chosen.map { it.rgb }.distinct().size
-    OutlinedButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().touchTarget()) {
+    SecondaryAction(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().touchTarget()) {
         Text(if (open) "Close can picker" else "Choose cans")
     }
     if (open) CanPicker(state)
@@ -709,7 +708,7 @@ private fun CanCarousel(
                                 }
                             },
                         )
-                        OutlinedButton(
+                        SecondaryAction(
                             onClick = { candidate?.let { state.saveCanColour(current, it) } },
                             enabled = candidate != null && candidate != current.rgb,
                             modifier = Modifier.touchTarget(),
@@ -719,7 +718,7 @@ private fun CanCarousel(
                         Text("Use six RGB hex digits.", style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                     if (current.hexSource == HexSource.USER) {
-                        OutlinedButton(onClick = { state.clearCanColour(current) }, modifier = Modifier.touchTarget()) { Text("Clear my colour") }
+                        SecondaryAction(onClick = { state.clearCanColour(current) }, modifier = Modifier.touchTarget()) { Text("Clear my colour") }
                     }
                     Text(
                         "Saved on this device only.",

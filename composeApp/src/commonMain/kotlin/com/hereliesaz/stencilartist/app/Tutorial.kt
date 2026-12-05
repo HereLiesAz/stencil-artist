@@ -3,7 +3,6 @@ package com.hereliesaz.stencilartist.app
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +75,7 @@ internal fun TutorialDialog(tutorial: Tutorial) {
         onDismissRequest = tutorial::dismiss,
         title = { Text(step.title) },
         text = { Text(step.text, style = MaterialTheme.typography.bodyMedium) },
-        confirmButton = { TextButton(onClick = tutorial::dismiss, modifier = Modifier.touchTarget()) { Text("Got it") } },
+        confirmButton = { TextAction(onClick = tutorial::dismiss, modifier = Modifier.touchTarget()) { Text("Got it") } },
     )
 }
 

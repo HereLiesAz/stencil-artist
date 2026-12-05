@@ -66,10 +66,10 @@ import org.jetbrains.compose.resources.Font
  * the grammar, the violation policy, the font and the act/gate vocabulary each live in one place.
  *
  * Hierarchy per screen (the registry is per surface):
- *   Hero    exactly one: "Export" in the studio's top bar; "Open image" on the empty screen and in the
- *           projects gallery. It is the only control drawn in the accent colour.
+ *   Hero    exactly one: "Export" in the studio's menu (audited while the menu is open); "Open image" on the
+ *           empty screen and in the projects gallery. It is the only control drawn in the accent colour.
  *   Primary at most two (ConveySystem is given maxPrimaryWeight = 2): the export sheet's Save.
- *   Everything else is Secondary or Ghost and is left undeclared.
+ *   Everything else is Secondary (SecondaryAction, TextAction) and is left undeclared; chips are ConveyChip.
  * Undoable destruction (deleting a saved version, removing a can) goes through ConveyReversal, and an
  * export that cannot run yet escorts the person to the reason (ConveyEscorted, EXPORT_GATE).
  * In debug builds a violation throws, so a screen with two Heroes fails the moment it is drawn.
@@ -193,11 +193,13 @@ internal fun ConveyAction(
     gate: ConveyGate? = null,
     contentDescription: String? = null,
     fillWidth: Boolean = false,
+    enabled: Boolean = true,
+    bordered: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val resolved = gate ?: OpenGate
-    val satisfied = resolved.isSatisfied()
+    val satisfied = resolved.isSatisfied() && enabled
     // The accent belongs to the Hero alone; everything else is ink on grey. A gated action stays tappable
     // (it escorts to what it waits for) but is drawn at half strength so it reads as waiting.
     val container = when (weight) {
@@ -216,7 +218,7 @@ internal fun ConveyAction(
     val act: @Composable () -> Unit = {
         ConveyEscorted(
             gate = resolved,
-            onClick = onClick,
+            onClick = if (enabled) onClick else ({}),
             modifier = modifier
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .touchTarget()
@@ -237,7 +239,7 @@ internal fun ConveyAction(
                             .widthIn(min = 64.dp)
                             .clip(shape)
                             .background(container)
-                            .then(if (weight == ConveyWeight.Secondary) Modifier.border(BorderStroke(1.dp, scheme.outline), shape) else Modifier)
+                            .then(if (weight == ConveyWeight.Secondary && bordered) Modifier.border(BorderStroke(1.dp, scheme.outline), shape) else Modifier)
                             .padding(horizontal = Space.xl, vertical = Space.s),
                         horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
@@ -249,6 +251,24 @@ internal fun ConveyAction(
     }
     if (declared) ConveyConstruct(purpose = purpose, weight = weight, produces = produces) { act() } else act()
 }
+
+/** A Secondary act with the outline: every button that is not the screen's Hero or a Primary. */
+@Composable
+internal fun SecondaryAction(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) = ConveyAction(onClick, modifier, weight = ConveyWeight.Secondary, enabled = enabled, content = content)
+
+/** A Secondary act with no outline, for text-only buttons in a row or a pill. */
+@Composable
+internal fun TextAction(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) = ConveyAction(onClick, modifier, weight = ConveyWeight.Secondary, enabled = enabled, bordered = false, content = content)
 
 /**
  * A labelled on/off setting: the label and a [ConveySwitch] whose one thumb slides rather than being swapped.
