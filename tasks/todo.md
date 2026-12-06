@@ -498,3 +498,12 @@ Notes on F (2026-12-02):
 - Cut-risk overlay colours (teal, red, yellow, orange) stay: they are diagnostic data, not UI accent.
 - Not verified here: android-artist-workflow.py was updated but not run (no emulator in this environment);
   physical touch, pinch and drag-to-light feel need a device.
+
+## Convey 0.6.0 and review follow-up (#105, #107, #108)
+
+- [x] Convey 0.5.2 -> 0.6.0 in `composeApp/build.gradle.kts`. UNBUILT: JitPack is unreachable from the authoring sandbox, so `gradle/verification-metadata.xml` still lists 0.5.2 only. CI must regenerate the 0.6.0 entries (`convey`, `convey-android`, `convey-desktop`, `convey-wasm-js`: `.jar`/`.aar`/`.klib` and `.module`) with `./gradlew --write-verification-metadata sha256 ...`, then drop the 0.5.2 ones.
+- [x] #105: smoothing shows and takes the real kernel size (odd, step 2); extrusion thickness in hundredths; backdrop gap keeps "% of image edge"; `ScrubField` takes explicit `step` and `decimals`. Integer-readout controls (degrees, mm, px) still snap to whole units by design.
+- [x] #105: 1/2 preview selects the stencil view.
+- [x] #107: workspace format v4 stores relief detail and smoothing (v3 reads with defaults); zero smoothing skips the detail filter; DetailTest checks the whole broad profile.
+- [x] #108: menu rows are full-width targets; Projects header wraps into rows; Hero audit also runs when its screen leaves early; `ConveyConventionTest` strips comments, resolves wildcard/alias imports, allows spaced calls, and ties each audit to one Hero.
+- [ ] Verify in CI (nothing here was compiled or run).

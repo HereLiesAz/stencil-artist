@@ -224,4 +224,15 @@ class ReliefSceneTest {
         assertContentEquals(shadow.pixels, scene.renderSource(light).pixels)
         assertTrue(scene.renderOrbit(light, 35f, 20f).pixels.any { it ushr 24 != 0 })
     }
+
+    @Test
+    fun zeroSmoothingIsRawWhateverTheDetailSetting() {
+        val n = 40
+        val source = RgbaImage(n, n, IntArray(n * n) { 0xFFAAAAAA.toInt() })
+        val depth = FloatArray(n * n) { .3f + .4f * (it % n) / (n - 1) + if ((it % n + it / n) % 2 == 0) .02f else -.02f }
+        val raw = frontal.copy(smoothing = 0f, depthStrength = 8f, elevation = 40f, ambient = .1f)
+        val plain = ReliefScene.prepare(source, depth, raw.copy(detail = 0f)).renderSource(raw.copy(detail = 0f))
+        val detailed = ReliefScene.prepare(source, depth, raw.copy(detail = 1f)).renderSource(raw.copy(detail = 1f))
+        assertContentEquals(plain.pixels, detailed.pixels)
+    }
 }

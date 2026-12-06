@@ -20,7 +20,7 @@ class WorkspaceCodecTest {
             enabled = true, azimuth = -90f, elevation = 33f, intensity = 1.2f, ambient = .4f, depthStrength = 5f,
             extrusionThickness = .2f, reverseDepth = true, castShadows = false, lights = listOf(light, SceneLight()),
             useSourceTexture = false, surfaceColor = 0xABCDEF, flatMatteMix = .5f, receiverEnabled = true,
-            receiverColor = 0x112233, receiverGap = .1f,
+            receiverColor = 0x112233, receiverGap = .1f, smoothing = 0f, detail = .8f,
         )
         val adjustments = ImageAdjustments(
             exposure = .5f, brightness = .1f, contrast = -.2f, gamma = 1.5f, black = .1f, white = .9f, autoLevels = true,
@@ -109,6 +109,21 @@ class WorkspaceCodecTest {
         val main = WorkspaceCodec.encode(value, WorkspaceCodec.sourceKey(image))
         assertTrue(main.length < WorkspaceCodec.encodeSource(image).length + 4000)
         assertTrue(WorkspaceCodec.encodeSource(image) !in main)
+    }
+
+    @Test fun version3ReadsWithDefaultSmoothingAndDetail() {
+        val value = populated()
+        val key = WorkspaceCodec.sourceKeyOf(WorkspaceCodec.encodeV3(value, "k"))
+        assertEquals("k", key)
+        val read = WorkspaceCodec.decode(WorkspaceCodec.encodeV3(value, "k"), WorkspaceCodec.encodeSource(image))
+        assertEquals(value.stencil.lighting.copy(smoothing = 1f, detail = .5f), read.stencil.lighting)
+        assertEquals(value.ui, read.ui)
+    }
+
+    @Test fun reliefDetailAndSmoothingSurviveTheRoundTrip() {
+        val read = WorkspaceCodec.decode(WorkspaceCodec.encode(populated(), "k"), WorkspaceCodec.encodeSource(image))
+        assertEquals(.8f, read.stencil.lighting.detail)
+        assertEquals(0f, read.stencil.lighting.smoothing)
     }
 
     @Test fun version2WithInlineImageStillReads() {

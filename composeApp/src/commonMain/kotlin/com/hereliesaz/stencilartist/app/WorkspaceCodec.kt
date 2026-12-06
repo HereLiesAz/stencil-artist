@@ -93,14 +93,18 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
 /**
  * Versioned, length-prefixed tokens.
  *
- * v3 (current) keeps the source image out of the checkpoint: [encode] writes a [sourceKey] and the image
+ * v4 (current) is v3 plus each lighting block's depth smoothing and relief detail, which v3 dropped (a custom
+ * detail reset on reopen). v3 files still read, with those two at their defaults.
+ *
+ * v3 keeps the source image out of the checkpoint: [encode] writes a [sourceKey] and the image
  * itself is a separate blob ([encodeSource]) rewritten only when the source changes. v1/v2 embedded the
  * image first; they are still readable. Reading is tolerant of *values* (unknown enum names, out-of-range or
  * non-finite numbers fall back to a default or are clamped) and strict only about *structure*
  * ([CorruptWorkspace]); the caller keeps an unreadable file as a backup rather than overwriting it.
  */
 internal object WorkspaceCodec {
-    private const val VERSION = "stencil-workspace/3"
+    private const val VERSION = "stencil-workspace/4"
+    private const val VERSION_3 = "stencil-workspace/3"
     private const val VERSION_2 = "stencil-workspace/2"
     private const val VERSION_1 = "stencil-workspace/1"
 
@@ -149,8 +153,18 @@ internal object WorkspaceCodec {
         writeStudioUiSnapshot(value.ui)
     }.finish()
 
+    /** v3 writer (no smoothing or detail), kept so the previous read path stays testable. */
+    internal fun encodeV3(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
+        lightingExtras = false
+        string(VERSION_3)
+        string(sourceKey)
+        writeStencilSnapshot(value.stencil, includeSource = false)
+        writeStudioUiSnapshot(value.ui)
+    }.finish()
+
     /** v2 writer (image inline), kept so the legacy read path stays testable. */
     internal fun encodeLegacy(value: WorkspaceSnapshot): String = Writer().apply {
+        lightingExtras = false
         string(VERSION_2)
         writeStencilSnapshot(value.stencil, includeSource = true)
         writeStudioUiSnapshot(value.ui)
@@ -158,7 +172,7 @@ internal object WorkspaceCodec {
 
     /** The source blob key a v3 [encoded] checkpoint refers to; null for legacy (inline image) or unreadable input. */
     fun sourceKeyOf(encoded: String): String? = try {
-        Reader(encoded).run { if (string() == VERSION) string() else null }
+        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_3 }) string() else null }
     } catch (_: Exception) { null }
 
     /**
@@ -167,10 +181,11 @@ internal object WorkspaceCodec {
      */
     fun decode(encoded: String, sourceBlob: String? = null): WorkspaceSnapshot = Reader(encoded).run {
         val version = string()
-        if (version != VERSION && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
+        if (version != VERSION && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
         legacy = version == VERSION_1
+        lightingExtras = version == VERSION
         val source: RgbaImage
-        if (version == VERSION) {
+        if (version == VERSION || version == VERSION_3) {
             string() // key
             source = Reader(sourceBlob ?: throw CorruptWorkspace("Saved source image is missing")).readRgbaImage()
         } else source = readRgbaImage()
@@ -195,6 +210,8 @@ internal object WorkspaceCodec {
 }
 
 private class Writer {
+    /** Whether lighting blocks carry smoothing and detail (v4 on). */
+    var lightingExtras = true
     private val out = StringBuilder()
     fun string(value: String) { out.append(value.length).append(':').append(value) }
     fun int(value: Int) = string(value.toString())
@@ -210,6 +227,8 @@ private class Writer {
 private class Reader(private val input: String) {
     private var cursor = 0
     var legacy = false
+    /** Whether lighting blocks carry smoothing and detail (v4 on). */
+    var lightingExtras = false
     private fun corrupt(why: String): Nothing = throw CorruptWorkspace(why)
     fun string(): String {
         val colon = input.indexOf(':', cursor)
@@ -362,6 +381,7 @@ private fun Writer.writeLightingParams(v: LightingParams) {
     bool(v.receiverEnabled)
     int(v.receiverColor)
     float(v.receiverGap)
+    if (lightingExtras) { float(v.smoothing); float(v.detail) }
 }
 private fun Reader.readLightingParams(): LightingParams {
     val enabled = bool()
@@ -380,9 +400,11 @@ private fun Reader.readLightingParams(): LightingParams {
     val receiver = bool()
     val receiverColor = int().coerceIn(0, 0xFFFFFF)
     val gap = float(.01f, .2f, .05f)
+    val smoothing = if (lightingExtras) float(0f, 2f, 1f) else 1f
+    val detail = if (lightingExtras) float(0f, 1f, .5f) else .5f
     return guard({ LightingParams() }) {
         LightingParams(enabled, azimuth, elevation, intensity, ambient, depthStrength, extrusion, reverse, casts,
-            lights, texture, surface, matte, receiver, receiverColor, gap)
+            lights, texture, surface, matte, receiver, receiverColor, gap, smoothing, detail)
     }
 }
 

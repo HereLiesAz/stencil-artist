@@ -21,6 +21,10 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
@@ -93,11 +97,22 @@ internal fun conveyViolation(strict: Boolean, message: String) {
 internal fun HeroAudit(screen: String) {
     val registry = LocalConveyWeightRegistry.current ?: return
     val strict = conveyStrictMode()
+    var audited by remember(screen) { mutableStateOf(false) }
+    val audit = {
+        if (!audited) {
+            audited = true
+            val heroes = registry.heroCount
+            if (heroes != 1) conveyViolation(strict, "$screen has $heroes Hero acts; it needs exactly one. ${registry.snapshot()}")
+        }
+    }
+    val current by rememberUpdatedState(audit)
     LaunchedEffect(screen) {
         delay(1_500)
-        val heroes = registry.heroCount
-        if (heroes != 1) conveyViolation(strict, "$screen has $heroes Hero acts; it needs exactly one. ${registry.snapshot()}")
+        current()
     }
+    // A screen closed before it settles (the menu, dismissed early) is audited as it leaves, not skipped. Declared
+    // after the screen's Hero, so it is disposed first and the Hero is still registered.
+    DisposableEffect(screen) { onDispose { current() } }
 }
 
 /** What the motion in this app means. Eight meanings at most; these are seven and each is used. */

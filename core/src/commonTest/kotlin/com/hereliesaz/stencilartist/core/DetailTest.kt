@@ -35,12 +35,21 @@ class DetailTest {
         assertTrue(ripple(DepthSmoothing.sharpenDetail(input, all, n, n, 1f)) > ripple(input) * 1.5f)
     }
 
+    /** Row-averaged profile, then a 4-cell box average along x: the broad form, with the one-cell ripple gone. */
+    private fun broadProfile(v: FloatArray): FloatArray {
+        val row = FloatArray(n) { x -> (0 until n).map { y -> v[y * n + x] }.average().toFloat() }
+        return FloatArray(n) { x ->
+            val lo = maxOf(0, x - 2); val hi = minOf(n - 1, x + 2)
+            (lo..hi).map { row[it] }.average().toFloat()
+        }
+    }
+
     @Test fun broadFormsKeepTheirShape() {
         val input = rippledRamp()
         val out = DepthSmoothing.sharpenDetail(input, all, n, n, 1f)
-        // The mean left-to-right rise is unchanged to within a few percent.
-        fun rise(v: FloatArray) = (0 until n).sumOf { y -> (v[y * n + n - 6] - v[y * n + 5]).toDouble() } / n
-        assertEquals(rise(input).toFloat(), rise(out).toFloat(), .05f)
+        val before = broadProfile(input); val after = broadProfile(out)
+        // Across the whole interior (the border is edge-affected), the broad profile stays close to the input.
+        for (x in 6 until n - 6) assertEquals(before[x], after[x], .03f, "broad profile drifted at x=$x")
     }
 
     @Test fun maskedCellsAreUntouchedAndStayInRange() {
