@@ -277,8 +277,14 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
                     if (flat.enabled) state.updateFlatLighting(flat.copy(enabled = false))
                     if (light.enabled) state.updateLighting(light.copy(enabled = false))
                 }
-                LightMode.DEPTH_RELIGHT -> state.updateFlatLighting(flat.copy(enabled = true))
-                LightMode.SCENE_3D -> state.updateLighting(light.copy(enabled = true))
+                LightMode.DEPTH_RELIGHT -> {
+                    if (light.enabled) state.updateLighting(light.copy(enabled = false))
+                    state.updateFlatLighting(flat.copy(enabled = true))
+                }
+                LightMode.SCENE_3D -> {
+                    if (flat.enabled) state.updateFlatLighting(flat.copy(enabled = false))
+                    state.updateLighting(light.copy(enabled = true))
+                }
             }
         }
     }
@@ -470,7 +476,7 @@ private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
         ScrubField("Smoothing", "${state.smoothing} px", (state.smoothing - 1) / 2f, 0f..15f) { state.setSmoothing(it.roundToInt() * 2 + 1) }
         ScrubField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
         if (state.mode == SeparationMode.TONE) {
-            ScrubField("Tonal bias", tone.bias.let { if (it > 0) "+$it" else "$it" }, tone.bias.toFloat(), -100f..100f) {
+            ScrubField("Tonal bias", "${tone.bias}", tone.bias.toFloat(), -100f..100f) {
                 state.update(tone.copy(bias = it.roundToInt()))
             }
         }
