@@ -359,7 +359,7 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
     ScrubField("Depth strength", formatLightValue(light.depthStrength), light.depthStrength, 0f..10f) {
         state.updateLighting(light.copy(depthStrength = it))
     }
-    ScrubField("Extrusion thickness", formatLightValue(light.extrusionThickness), light.extrusionThickness, .01f..0.5f) {
+    ScrubField("Extrusion thickness", fixedDecimals(light.extrusionThickness.toDouble(), 2), light.extrusionThickness, .01f..0.5f, step = .01f) {
         state.updateLighting(light.copy(extrusionThickness = it))
     }
     ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
@@ -472,8 +472,10 @@ private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
         }
     }
     Advanced(StudioTool.EDGES in advanced, { advanced = if (it) advanced + StudioTool.EDGES else advanced - StudioTool.EDGES }) {
-        // Smoothing is a median filter and must be odd: the slider counts in steps of two.
-        ScrubField("Smoothing", "${state.smoothing} px", (state.smoothing - 1) / 2f, 0f..15f) { state.setSmoothing(it.roundToInt() * 2 + 1) }
+        // Smoothing is a median filter and must be odd: the field shows and takes the real kernel size, in steps of two.
+        ScrubField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
+            state.setSmoothing(it.roundToInt().let { n -> if (n % 2 == 0) n + 1 else n })
+        }
         ScrubField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
         if (state.mode == SeparationMode.TONE) {
             ScrubField("Tonal bias", "${tone.bias}", tone.bias.toFloat(), -100f..100f) {

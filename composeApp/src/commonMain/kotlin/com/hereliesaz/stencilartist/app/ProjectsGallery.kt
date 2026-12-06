@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,17 +72,22 @@ internal fun ProjectsGallery(
     }
     HeroAudit("Projects")
     Column(Modifier.fillMaxSize().background(scheme.background).padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        // Three short rows rather than one long one: Back and Help on the first, the title, then the Hero and Save,
+        // so nothing runs off a narrow screen and the Hero is always reachable.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             if (hasWork) SecondaryAction(onClick = onBack, modifier = Modifier.touchTarget()) { Text("Back to studio") }
-            Text("Projects", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
             TextAction(onClick = onHelp, modifier = Modifier.touchTarget()) { Text("Help") }
+        }
+        Text("Projects", style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             ConveyAction(
                 onClick = onOpenImage, weight = ConveyWeight.Hero,
                 purpose = "Open an image to start a new stencil",
                 produces = ConveyOutcome.StateChange("a new image is loaded in the studio"),
             ) { Text("Open image") }
+            if (hasWork) SecondaryAction(onClick = onSaveVersion, modifier = Modifier.touchTarget()) { Text("Save this version") }
         }
-        if (hasWork) SecondaryAction(onClick = onSaveVersion, modifier = Modifier.touchTarget()) { Text("Save this version") }
         val list = entries
         when {
             list == null -> Hint("Loading…")

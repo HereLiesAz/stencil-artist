@@ -38,7 +38,7 @@ with `-PpaintsLicenceCleared=false`.
   with its own Save. It waits, with the reason shown, until the stencil is ready.
 - A first run shows one action, **Open image**. Progress shows in place on the canvas.
 - The look is monochrome with a single orange accent, used only for the screen's main action.
-  Every button is a Convey act, every choice a Convey chip, every toggle a Convey switch and every number a scrub field; screens are checked for exactly one main action (Export in the menu, Open image on the start and Projects screens) ([Convey](https://github.com/HereLiesAz/convey));
+  Every labelled button is a Convey act (the menu, preview and history icons and inline text links are plain taps), every choice a Convey chip, every toggle a Convey switch and every number a scrub field; screens are checked for exactly one main action (Export in the menu, Open image on the start and Projects screens) ([Convey](https://github.com/HereLiesAz/convey));
   a debug build fails if a screen shows none or more than one.
 
 - Opens an image, removes its background on the device (U²-Net), and separates the subject into

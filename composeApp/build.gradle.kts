@@ -62,7 +62,7 @@ kotlin {
             implementation(compose.components.resources)
             implementation(libs.compose.material3)
             implementation(libs.kotlinx.coroutines.core)
-            implementation("com.github.HereLiesAz.convey:convey:0.5.2")
+            implementation("com.github.HereLiesAz.convey:convey:0.6.0")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

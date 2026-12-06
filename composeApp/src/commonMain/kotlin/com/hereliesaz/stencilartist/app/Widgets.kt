@@ -142,8 +142,9 @@ internal fun Stepper(value: Int, range: IntRange, label: String, onChange: (Int)
 
 /**
  * A named number you scrub: drag the field sideways, or tap it to type. [readout] is kept for callers that name
- * the unit they show; the field itself shows [value] scaled by [scale] (a fraction shown as a percentage uses
- * 100) to [decimals] places, followed by [unit].
+ * the unit they show; the field shows [value] (a fraction shown as a percentage is scaled by 100) to [decimals]
+ * places, defaulting to those in [readout], followed by the readout's unit text in full. [step] overrides the
+ * drag/typing increment (in the caller's units), defaulting to one unit of the last shown decimal.
  */
 @Composable
 internal fun ScrubField(
@@ -151,20 +152,21 @@ internal fun ScrubField(
     readout: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    step: Float? = null,
+    decimals: Int? = null,
     onChange: (Float) -> Unit,
 ) {
-    val unit = readout.dropWhile { it.isDigit() || it == '.' || it == '-' || it == ',' }.trim()
+    val unit = readout.dropWhile { it.isDigit() || it == '.' || it == '-' || it == '+' || it == ',' }.trim()
     val percent = unit.startsWith("%")
     val scale = if (percent) 100f else 1f
     val point = (if (unit.isEmpty()) readout else readout.substringBefore(unit)).trim()
-    val decimals = if ('.' in point) point.substringAfter('.').length else 0
+    val places = decimals ?: if ('.' in point) point.substringAfter('.').length else 0
     Row(Modifier.fillMaxWidth().heightIn(min = TOUCH_MIN_DP.dp).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f))
-        val shownUnit = if (percent) "%" else unit
-        if (shownUnit.isNotEmpty()) Text(shownUnit, style = MaterialTheme.typography.labelMedium,
+        if (unit.isNotEmpty()) Text(unit, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = Space.s))
-        ScrubNumber(title, value * scale, range.start * scale..range.endInclusive * scale, { onChange(it / scale) }, decimals, "", Modifier)
+        ScrubNumber(title, value * scale, range.start * scale..range.endInclusive * scale, { onChange(it / scale) }, places, "", Modifier, step?.times(scale))
     }
 }
 
@@ -178,9 +180,10 @@ internal fun ScrubNumber(
     decimals: Int,
     unit: String,
     modifier: Modifier = Modifier,
+    stepOverride: Float? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val step = if (decimals == 0) 1f else 1f / 10f.pow(decimals)
+    val step = stepOverride ?: if (decimals == 0) 1f else 1f / 10f.pow(decimals)
     ConveyScrubField(
         value = value,
         onValueChange = onChange,
