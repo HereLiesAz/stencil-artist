@@ -321,8 +321,8 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
                     samples[i] *= 1f - amount * (1f - t * t * (3f - 2f * t))
                 }
             }
-            // Smooth big features, sharpen small ones (off at detail 0).
-            samples = DepthSmoothing.sharpenDetail(samples, mask, w, h, light.detail)
+            // Smooth big features, sharpen small ones (off at detail 0, and with smoothing 0: raw means raw).
+            if (s > 0f) samples = DepthSmoothing.sharpenDetail(samples, mask, w, h, light.detail)
             return ReliefScene(source, ReliefMesh.build(w, h, mask, samples,
                 thickness = light.extrusionThickness, relief = light.depthStrength / 10f, reverseDepth = light.reverseDepth),
                 smoothShading = s > 0f)

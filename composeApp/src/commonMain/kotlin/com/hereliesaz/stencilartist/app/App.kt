@@ -439,7 +439,10 @@ private fun TopBar(
     @Composable fun RowScope.Previews() {
         PreviewButton("1", "Original picture", ui.wipe >= 1f) { ui.wipe = if (ui.wipe >= 1f) 0f else 1f }
         PreviewButton("2", "Stencil", ui.wipe <= 0f) { ui.wipe = if (ui.wipe <= 0f) 1f else 0f }
-        PreviewButton("1/2", "Original and stencil side by side", ui.wipe > 0f && ui.wipe < 1f) { ui.wipe = .5f }
+        PreviewButton("1/2", "Original and stencil side by side", ui.wipe > 0f && ui.wipe < 1f) {
+            ui.view = WorkspaceView.PREVIEW // the split compares the original with the stencil, never another view
+            ui.wipe = .5f
+        }
     }
     @Composable fun RowScope.Status() = Text(saved, modifier = Modifier.semantics { contentDescription = saved },
         style = MaterialTheme.typography.labelSmall, maxLines = 1,
@@ -493,8 +496,11 @@ private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () 
             .clip(MaterialTheme.shapes.medium).background(scheme.surfaceVariant),
     ) {
         for ((name, act) in listOf("Projects" to onProjects, "Help" to onHelp, "About" to onAbout)) {
+            // The whole row is the target, not just the label, so a tap beside the word still navigates.
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                TextAction(onClick = { onClose(); act() }) { Text(name, color = scheme.onSurface) }
+                TextAction(onClick = { onClose(); act() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(name, color = scheme.onSurface, modifier = Modifier.weight(1f))
+                }
             }
         }
         // The studio's one Hero: Export. The menu is where it lives, so it is audited while the menu is open.

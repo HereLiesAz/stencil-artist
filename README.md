@@ -38,7 +38,7 @@ with `-PpaintsLicenceCleared=false`.
   with its own Save. It waits, with the reason shown, until the stencil is ready.
 - A first run shows one action, **Open image**. Progress shows in place on the canvas.
 - The look is monochrome with a single orange accent, used only for the screen's main action.
-  Every button is a Convey act, every choice a Convey chip, every toggle a Convey switch and every number a scrub field; screens are checked for exactly one main action (Export in the menu, Open image on the start and Projects screens) ([Convey](https://github.com/HereLiesAz/convey));
+  Every labelled button is a Convey act (the menu, preview and history icons and inline text links are plain taps), every choice a Convey chip, every toggle a Convey switch and every number a scrub field; screens are checked for exactly one main action (Export in the menu, Open image on the start and Projects screens) ([Convey](https://github.com/HereLiesAz/convey));
   a debug build fails if a screen shows none or more than one.
 
 - Opens an image, removes its background on the device (U²-Net), and separates the subject into
@@ -92,7 +92,7 @@ with `-PpaintsLicenceCleared=false`.
   [Spray Planet's MTN 94 selection](https://www.sprayplanet.com/collections/mtn-94)) are approximate
   references, not licensed source artwork or automatically imported colour measurements.
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
-- Tools: **Subject** (automatic isolation and the four brushes), **Colour** (looks, by colour or by tone, layer count, paint: free colours, matched spray cans, or only cans you have), **Light** (Original, Depth relight or 3D scene in one tap, with the Show previews for depth map, false colour, shaded relief, orbit and occlusion beside them; intensity, image adjustments; depth and 3D relief under Advanced), **Edges** (openings, stroke engines; smoothing, gap closing and tonal bias under Advanced) and **Check** (each sheet, cut risks, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Check without changing cuts.
+- Tools: **Subject** (automatic isolation and the four brushes), **Colour** (looks, by colour or by tone, layer count, paint: free colours, matched spray cans, or only cans you have), **Light** (Original, Depth relight or 3D scene in one tap, with the Show previews for depth map, false colour, shaded relief, orbit and occlusion beside them; intensity, image adjustments; the depth and 3D relief controls appear with the active Light mode), **Edges** (openings, stroke engines; smoothing, gap closing and tonal bias under Advanced) and **Check** (each sheet, cut risks, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Check without changing cuts.
 - Processing never blocks the studio: progress shows in place on the canvas as a percentage, and Export waits (with the reason shown) until the stencil is ready.
 - Before and after share one canvas and one view transform (`StudioCanvas.kt`), so the wipe always lines up. Visual and touch behaviour still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
