@@ -111,6 +111,11 @@ def smoke(browser, url, width, height, directory, profile=False):
     context = browser.new_context(viewport={"width": width, "height": height},
                                   device_scale_factor=1, accept_downloads=True,
                                   has_touch=width < 720)
+    # First-run tutorial steps open as modal dialogs and hide the controls behind them (#103), so the
+    # flow under test starts with every step already marked seen.
+    context.add_init_script(
+        "try { localStorage.setItem('stencil-artist:tutorial.seen', "
+        "'start,projects,subject,colour,light,edges,check,export'); } catch (e) {}")
     page = context.new_page()
     errors = []
     records = []
