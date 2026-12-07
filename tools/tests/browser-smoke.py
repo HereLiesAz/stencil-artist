@@ -23,7 +23,8 @@ def control(page, name):
     # Every control exercised here is a real Compose Button or OutlinedButton.
     # Do not choose a text fallback based on an instantaneous count: modal removal
     # and stage navigation rebuild the accessibility tree asynchronously.
-    return page.get_by_role("button", name=name, exact=True).first
+    # The five studio tools are tabs (Role.Tab), everything else a button.
+    return page.get_by_role("button", name=name, exact=True).or_(page.get_by_role("tab", name=name, exact=True)).first
 
 
 def click(page, name, timeout=30000):
