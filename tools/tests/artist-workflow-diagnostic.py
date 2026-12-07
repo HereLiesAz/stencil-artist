@@ -24,7 +24,8 @@ def control(page, name):
     # Every control exercised here is a real Compose Button or OutlinedButton.
     # Do not choose a text fallback based on an instantaneous count: modal removal
     # and stage navigation rebuild the accessibility tree asynchronously.
-    return page.get_by_role("button", name=name, exact=True).first
+    # The five studio tools are tabs (Role.Tab), everything else a button.
+    return page.get_by_role("button", name=name, exact=True).or_(page.get_by_role("tab", name=name, exact=True)).first
 
 
 def _number(text, what):
@@ -215,6 +216,11 @@ def smoke(browser, url, width, height, directory, profile=False):
     context = browser.new_context(viewport={"width": width, "height": height},
                                   device_scale_factor=1, accept_downloads=True,
                                   has_touch=width < 720)
+    # First-run tutorial steps open as modal dialogs and hide the controls behind them (#103), so the
+    # flow under test starts with every step already marked seen.
+    context.add_init_script(
+        "try { localStorage.setItem('stencil-artist:tutorial.seen', "
+        "'start,projects,subject,colour,light,edges,check,export'); } catch (e) {}")
     page = context.new_page()
     errors = []
     records = []

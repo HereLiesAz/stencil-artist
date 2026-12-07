@@ -69,11 +69,27 @@ class Device:
                 return ((coords[0] + coords[2]) // 2, (coords[1] + coords[3]) // 2)
         return None
 
+    def dismiss_tutorial(self, root, labels):
+        """A tutorial step (#103) opens by itself the first time a screen appears and hides the controls
+        behind it; dismiss it unless the caller is looking for its button."""
+        if "Got it" in labels:
+            return False
+        point = self.match(root, ("Got it",))
+        if not point:
+            return False
+        adb("shell", "input", "tap", str(point[0]), str(point[1]))
+        print("DISMISSED tutorial", flush=True)
+        time.sleep(.45)
+        return True
+
     def tap(self, *labels, seconds=45, scroll=False):
         deadline = time.monotonic() + seconds
         attempts = 0
         while time.monotonic() < deadline:
-            point = self.match(self.tree(), labels)
+            root = self.tree()
+            if self.dismiss_tutorial(root, labels):
+                continue
+            point = self.match(root, labels)
             if point:
                 adb("shell", "input", "tap", str(point[0]), str(point[1]))
                 print("TAPPED", labels, flush=True)
@@ -93,7 +109,10 @@ class Device:
         """Wait until an enabled node with one of [labels] exists, without tapping it."""
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            if self.match(self.tree(), labels):
+            root = self.tree()
+            if self.dismiss_tutorial(root, labels):
+                continue
+            if self.match(root, labels):
                 return
             time.sleep(1)
         raise AssertionError(f"{labels} never became available")

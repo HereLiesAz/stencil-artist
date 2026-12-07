@@ -29,7 +29,8 @@ class ConveyConventionTest {
             val explicit = Regex("""import\s+androidx\.compose\.material3\.$name(\s+as\s+(\w+))?\s*$""", RegexOption.MULTILINE).find(src)
             if (explicit != null) { names += explicit.groupValues[2].ifEmpty { name } }
             else if (wildcard) names += name
-            if (Regex("""material3\.$name\s*\(""").containsMatchIn(src)) names += "material3.$name"
+            // Fully qualified: keep the whole path, so the call match below (which rejects a leading `.`) still finds it.
+            if (Regex("""androidx\.compose\.material3\.$name\s*\(""").containsMatchIn(src)) names += "androidx.compose.material3.$name"
         }
         return names.flatMap { n ->
             Regex("""(?<![\w.])${Regex.escape(n)}\s*\(""").findAll(src).map { "${file.name}: $n(" }.toList()
