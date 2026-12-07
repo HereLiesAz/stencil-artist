@@ -128,7 +128,12 @@ class WorkspaceCodecTest {
 
     @Test fun version2WithInlineImageStillReads() {
         val value = populated()
-        assertSame(value, WorkspaceCodec.decode(WorkspaceCodec.encodeLegacy(value)))
+        // v2 predates lighting smoothing and detail, so they read back as the defaults.
+        val expected = value.copy(stencil = value.stencil.copy(
+            lighting = value.stencil.lighting.copy(smoothing = 1f, detail = .5f),
+            flatLighting = value.stencil.flatLighting.copy(smoothing = 1f, detail = .5f),
+        ))
+        assertSame(expected, WorkspaceCodec.decode(WorkspaceCodec.encodeLegacy(value)))
         assertNull(WorkspaceCodec.sourceKeyOf(WorkspaceCodec.encodeLegacy(value)))
     }
 
