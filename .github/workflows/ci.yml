@@ -182,6 +182,7 @@ jobs:
         id: webpublic
         run: tools/ci/assert-public-artifacts.sh composeApp/build/dist/wasmJs/productionExecutable
       - name: Install browser and photo fixture
+        id: venv
         run: |
           python3 -m venv "$RUNNER_TEMP/stencil-e2e"
           "$RUNNER_TEMP/stencil-e2e/bin/pip" install playwright==1.57.0 Pillow==12.0.0 scikit-image==0.25.2 pypdf==6.4.0
@@ -191,7 +192,9 @@ jobs:
         run: '"$RUNNER_TEMP/stencil-e2e/bin/python" tools/tests/browser-smoke.py --distribution composeApp/build/dist --artifacts build/browser-smoke'
       - name: Photograph to stencil and physical exports
         id: diag
-        if: success() || failure()
+        # Still runs after a failed baseline, but not when an earlier step (the build) stopped the job before the
+        # venv existed: that only produced a misleading "No such file" (exit 127) on top of the real failure.
+        if: (success() || failure()) && steps.venv.outcome == 'success'
         run: '"$RUNNER_TEMP/stencil-e2e/bin/python" tools/tests/artist-workflow-diagnostic.py --distribution composeApp/build/dist --artifacts build/artist-workflow'
       - name: Capture browser screenshots and downloaded stencil files
         if: always()
