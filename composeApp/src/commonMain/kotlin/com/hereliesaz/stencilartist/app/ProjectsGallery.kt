@@ -70,7 +70,6 @@ internal fun ProjectsGallery(
         value = try { library.entries() } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Throwable) { onFailure("Couldn't read saved versions: ${describeFailure(error)}"); emptyList() }
     }
-    HeroAudit("Projects")
     Column(Modifier.fillMaxSize().background(scheme.background).padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
         // Three short rows rather than one long one: Back and Help on the first, the title, then the Hero and Save,
         // so nothing runs off a narrow screen and the Hero is always reachable.
@@ -112,6 +111,8 @@ internal fun ProjectsGallery(
             }
         }
     }
+    // After the Hero, so it is disposed first and the Hero is still registered when it audits on the way out.
+    HeroAudit("Projects")
 }
 
 @Composable
