@@ -51,6 +51,14 @@ class ConveyConventionTest {
         assertEquals(emptyList(), hits, "Use ConveyAction (SecondaryAction, TextAction), ConveyChip or ConveySwitch")
     }
 
+    /** conveyYield resolves the "yield" meaning at draw time; an unregistered one crashes the app on its first frame. */
+    @Test fun theGrammarRegistersYieldWhenConveyYieldIsUsed() {
+        val sources = studioSources().map(::code)
+        val usesYield = sources.any { Regex("""\.conveyYield\s*\(""").containsMatchIn(it) }
+        val registersYield = sources.any { Regex("""meaning\(\s*"yield"""").containsMatchIn(it) }
+        assertTrue(!usesYield || registersYield, "conveyYield is used but the grammar has no \"yield\" meaning")
+    }
+
     /** The scanner itself must catch what it claims to, or the two tests above prove nothing. */
     @Test fun theScannerSeesWildcardAliasAndSpacedCalls() {
         fun scan(text: String): List<String> {
