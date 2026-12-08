@@ -115,7 +115,7 @@ internal fun HeroAudit(screen: String) {
     DisposableEffect(screen) { onDispose { current() } }
 }
 
-/** What the motion in this app means. Eight meanings at most; these are seven and each is used. */
+/** What the motion in this app means. Eight meanings at most; these are eight and each is used. */
 @Composable
 internal fun rememberStencilGrammar(): ConveyGrammar = rememberConveyGrammar {
     meaning("navigate", "The person moved to another stage or place.") {
@@ -138,6 +138,11 @@ internal fun rememberStencilGrammar(): ConveyGrammar = rememberConveyGrammar {
     }
     meaning("error", "Something is wrong. It interrupts instead of animating.") {
         snap()
+    }
+    // conveyYield (the progress fill behind the canvas) resolves this meaning on every draw; a grammar
+    // without it throws on the first frame and the app closes at launch.
+    meaning("yield", "Work is under way and its fill follows the real progress.") {
+        tween(300)
     }
 }
 
