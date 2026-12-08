@@ -51,12 +51,12 @@ class ConveyConventionTest {
         assertEquals(emptyList(), hits, "Use ConveyAction (SecondaryAction, TextAction), ConveyChip or ConveySwitch")
     }
 
-    /** conveyYield resolves the "yield" meaning at draw time; an unregistered one crashes the app on its first frame. */
-    @Test fun theGrammarRegistersYieldWhenConveyYieldIsUsed() {
-        val sources = studioSources().map(::code)
-        val usesYield = sources.any { Regex("""\.conveyYield\s*\(""").containsMatchIn(it) }
-        val registersYield = sources.any { Regex("""meaning\(\s*"yield"""").containsMatchIn(it) }
-        assertTrue(!usesYield || registersYield, "conveyYield is used but the grammar has no \"yield\" meaning")
+    /** The library's own elements look these up by name; a custom grammar missing one throws the first time it is needed. */
+    @Test fun theGrammarRegistersEveryMeaningTheConveyLibraryRequires() {
+        val required = listOf("navigate", "reveal", "confirm", "dismiss", "morph", "delight", "refuse", "yield", "tell")
+        val src = studioSources().map(::code).first { "rememberConveyGrammar" in it && "fun rememberStencilGrammar" in it }
+        val missing = required.filterNot { Regex("""meaning\(\s*"$it"""").containsMatchIn(src) }
+        assertEquals(emptyList(), missing, "rememberStencilGrammar must register these Convey meanings")
     }
 
     /** The scanner itself must catch what it claims to, or the two tests above prove nothing. */

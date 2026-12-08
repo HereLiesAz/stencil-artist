@@ -1,6 +1,8 @@
 package com.hereliesaz.stencilartist.app
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -115,7 +117,7 @@ internal fun HeroAudit(screen: String) {
     DisposableEffect(screen) { onDispose { current() } }
 }
 
-/** What the motion in this app means. Eight meanings at most; these are eight and each is used. */
+/** What the motion in this app means. The nine the Convey library requires, plus load and error; the library warns above eleven. */
 @Composable
 internal fun rememberStencilGrammar(): ConveyGrammar = rememberConveyGrammar {
     meaning("navigate", "The person moved to another stage or place.") {
@@ -139,10 +141,20 @@ internal fun rememberStencilGrammar(): ConveyGrammar = rememberConveyGrammar {
     meaning("error", "Something is wrong. It interrupts instead of animating.") {
         snap()
     }
-    // conveyYield (the progress fill behind the canvas) resolves this meaning on every draw; a grammar
-    // without it throws on the first frame and the app closes at launch.
-    meaning("yield", "Work is under way and its fill follows the real progress.") {
-        tween(300)
+    // The library's own elements resolve these four by name (scrub fields use delight and refuse, the
+    // busy fill yield, teaching pulses tell). A grammar without one throws the first time it is needed,
+    // so all nine the library requires are registered, with its default motion.
+    meaning("delight", "A peak moment: a scrub field settling into its value.") {
+        spring(stiffness = 260f, dampingRatio = 0.38f)
+    }
+    meaning("refuse", "Not now, and here is where to fix it. A short shake in place.") {
+        tween(260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+    }
+    meaning("yield", "Busy, in place, for as long as it takes: one period of the progress fill.") {
+        tween(1100, easing = FastOutSlowInEasing)
+    }
+    meaning("tell", "You can do this: a single pulse that teaches a gesture.") {
+        tween(1400, easing = FastOutSlowInEasing)
     }
 }
 
