@@ -349,7 +349,7 @@ private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () ->
             Text("Stencil Artist", style = MaterialTheme.typography.displaySmall)
             Text("Make spray-paint stencils from an image.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             ConveyAction(
-                onClick = pick, weight = ConveyWeight.Heroic,
+                onClick = pick, weight = ConveyWeight.Hero,
                 purpose = "Open the image to turn into a stencil",
                 produces = ConveyOutcome.StateChange("an image is loaded and the studio opens on it"),
                 modifier = Modifier.conveyGateLocation(conveyGateOf(IMAGE_GATE, false)),
@@ -507,7 +507,7 @@ private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () 
         Box(Modifier.fillMaxWidth().padding(Space.s), contentAlignment = Alignment.Center) {
             ConveyAction(
                 onClick = { onClose(); onExport() },
-                weight = ConveyWeight.Heroic,
+                weight = ConveyWeight.Hero,
                 purpose = "Choose a format and save the stencil",
                 produces = ConveyOutcome.StateChange("the export sheet opens"),
             ) { Text("Export") }
