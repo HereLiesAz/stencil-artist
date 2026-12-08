@@ -82,7 +82,7 @@ internal fun ProjectsGallery(
         Text("Projects", style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             ConveyAction(
-                onClick = onOpenImage, weight = ConveyWeight.Hero,
+                onClick = onOpenImage, weight = ConveyWeight.Heroic,
                 purpose = "Open an image to start a new stencil",
                 produces = ConveyOutcome.StateChange("a new image is loaded in the studio"),
             ) { Text("Open image") }

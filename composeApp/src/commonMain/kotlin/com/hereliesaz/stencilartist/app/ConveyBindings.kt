@@ -235,17 +235,17 @@ internal fun ConveyAction(
     // The accent belongs to the Hero alone; everything else is ink on grey. A gated action stays tappable
     // (it escorts to what it waits for) but is drawn at half strength so it reads as waiting.
     val container = when (weight) {
-        ConveyWeight.Hero -> scheme.tertiary
+        ConveyWeight.Heroic -> scheme.tertiary
         ConveyWeight.Primary -> scheme.primary
         else -> Color.Transparent
     }.let { if (satisfied) it else it.copy(alpha = it.alpha * .5f) }
     val ink = when (weight) {
-        ConveyWeight.Hero -> scheme.onTertiary
+        ConveyWeight.Heroic -> scheme.onTertiary
         ConveyWeight.Primary -> scheme.onPrimary
         else -> scheme.onSurface
     }.let { if (satisfied) it else it.copy(alpha = it.alpha * .5f) }
     val shape = CircleShape
-    val declared = weight == ConveyWeight.Hero || weight == ConveyWeight.Primary
+    val declared = weight == ConveyWeight.Heroic || weight == ConveyWeight.Primary
     val weighted = if (declared) Modifier.conveyWeight(weight) else Modifier
     val act: @Composable () -> Unit = {
         ConveyEscorted(
