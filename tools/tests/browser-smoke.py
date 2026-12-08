@@ -4,6 +4,7 @@ Use the browser's accessibility tree and native file chooser/download events.
 A transparent input deliberately avoids model inference; depth and physical-device
 checks remain separate acceptance gates. Save screenshots even on failure.
 """
+import sys
 import re
 import argparse
 import io
@@ -226,8 +227,13 @@ def smoke(browser, url, width, height, directory, profile=False):
         try:
             page.screenshot(path=directory / f"{label}-last.png")
             # Record which semantic controls remain when a transition fails.
-            (directory / f"{label}-accessibility.txt").write_text(
-                page.locator("body").aria_snapshot())
+            tree = page.locator("body").aria_snapshot()
+            (directory / f"{label}-accessibility.txt").write_text(tree)
+            if sys.exc_info()[0] is not None:
+                # Put the evidence in the job log, not only in the artifact: it says whether the app started,
+                # crashed or is showing a dialog over the control the test is looking for.
+                print(f"FAILED {label}: uncaught browser errors: {errors}", flush=True)
+                print(f"FAILED {label}: accessibility tree:\n{tree[:3000]}", flush=True)
         finally:
             if profile:
                 (directory / f"{label}-timings.json").write_text(json.dumps(records, indent=2) + "\n")
