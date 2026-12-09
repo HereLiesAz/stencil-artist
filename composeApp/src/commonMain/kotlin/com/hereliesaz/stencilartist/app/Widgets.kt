@@ -95,6 +95,14 @@ internal fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** One group of related controls, closed until asked for: a quiet row, with its controls under it when open. */
+@Composable
+internal fun Group(title: String, startOpen: Boolean = false, content: @Composable () -> Unit) {
+    var open by remember { mutableStateOf(startOpen) }
+    ToggleRow(title, open) { open = it }
+    if (open) Column(verticalArrangement = Arrangement.spacedBy(Space.s)) { content() }
+}
+
 /**
  * A collapsed group of rarely needed controls. Closed, it is one quiet row; open, its controls follow it.
  * Each tool keeps its own; the depth map, 3D relief and edge cleanup live here.

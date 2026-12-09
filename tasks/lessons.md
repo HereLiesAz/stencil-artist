@@ -119,3 +119,5 @@ Rules written after corrections. Read at the start of every session on this repo
 ## 2026-12-09 — A scrub needs room to scrub
 
 - A scrub field is changed by dragging its number sideways. Right-aligned at the screen edge it had a few dp to travel rightward, so an increase moved the value by almost nothing (and the system back gesture lives there). Any control operated by a drag needs travel on both sides; check where the finger can go, not only that the gesture is wired.
+- Never measure depth shade against a flat surface's shade: at a high light it only darkens, at a low light it only brightens, and the clamp turns that into black or white. Measure against the subject's own average and squash the swing smoothly (tanh), so there is no hard threshold for the separator to flip into speckle.
+- Never mark a third of the subject as "keep detail" from depth: without smoothing the knit of a sweater becomes speckle. Depth keeps edges only; tones come from the image.

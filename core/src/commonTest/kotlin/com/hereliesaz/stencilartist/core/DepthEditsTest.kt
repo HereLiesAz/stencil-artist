@@ -79,7 +79,7 @@ class DepthEditsTest {
     @Test
     fun editedDepthChangesBothLightingModesWithoutChangingAlpha() {
         val subject = RgbaImage(8, 4, IntArray(32) { 0xFFAAAAAA.toInt() })
-        val base = FloatArray(32) { (it % 8) / 7f }
+        val base = FloatArray(32) { val x = (it % 8) / 7f; x * x }
         val edited = DepthEdits(flatten = 1f).apply(base, subject)
         val light = LightingParams(enabled = true, azimuth = 0f, elevation = 35f, ambient = .1f, intensity = 1f)
         val flatBefore = DepthLighting.relight(subject, base, light)

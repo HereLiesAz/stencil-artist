@@ -563,3 +563,11 @@ Proposed:
 - [x] Depth informs layers and bridges: `ProtectedAreas.nearest` keeps the nearest 35% like a painted area.
 - [x] 3D scene and the Show views moved under Advanced (Light tray).
 - [ ] Verify in CI; on a device, the portrait that blew out. Layer edges follow depth jumps: `ProtectedAreas.depthEdges` joins the keep mask (built after the first pass).
+
+## Beam and a calmer Light tray (2026-12-09)
+User: the light's cone can't be scaled as one; it must grow across and down separately. The Light tray stacked every setting: usability near zero.
+- [x] `LightingParams.beamWidth/beamHeight` (shares of the picture, 2 = open): an elliptical pool centred on the subject; relight multiplies the light, not the ambient.
+- [x] Gizmo draws the footprint with its own radii; `BeamPad` sets both at once (drag the corner).
+- [x] Codec: optional second tail (four floats), nothing before it changes.
+- [x] Light tray: Light (Intensity, Depth range, Detail), Beam; the rest behind Groups (Protect detail, Adjust image, Fine tuning, Depth editor) and Advanced (views, 3D scene, original light).
+- [ ] Verify in CI; on a device, the pad and the tray.

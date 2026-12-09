@@ -37,6 +37,9 @@ internal fun LightGuide(
     spreadDeg: Float?,
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
+    /** The beam's width and height as shares of the picture ([com.hereliesaz.stencilartist.core.LightingParams.BEAM_OPEN] is none). */
+    beamWidth: Float = 2f,
+    beamHeight: Float = 2f,
 ) {
     Canvas(
         modifier = modifier.graphicsLayer { this.alpha = alpha }.semantics { contentDescription = G.describe(azimuthDeg, elevationDeg) },
@@ -67,16 +70,24 @@ internal fun LightGuide(
         val light = G.lightPosition(azimuthDeg, elevationDeg)
         val lp = px(light)
 
-        // Cone of illumination.
-        val half = G.coneHalfAngleDeg(spreadDeg, intensity)
-        val poly = G.conePolygon(light, GuidePoint(0f, 0f), half)
-        if (poly.size > 2) {
-            val path = Path().apply {
-                poly.forEachIndexed { i, p -> val o = px(p); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
-                close()
+        // The beam's footprint: its own width and its own height, never one size scaled. The light reaches its
+        // four edges, so the cone is the shape those lines make.
+        val rx = r * (beamWidth / 2f).coerceIn(.05f, 1f)
+        val ry = r * (beamHeight / 2f).coerceIn(.05f, 1f)
+        val footprint = Path().apply {
+            val n = 48
+            for (i in 0..n) {
+                val a = (i.toFloat() / n) * 6.2831855f
+                val x = c.x + kotlin.math.cos(a) * rx
+                val y = c.y + kotlin.math.sin(a) * ry
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
             }
-            drawPath(path, Ink.copy(alpha = G.coneFillAlpha(intensity, elevationDeg)))
-            halo(path, w, 0.9f)
+            close()
+        }
+        drawPath(footprint, Ink.copy(alpha = G.coneFillAlpha(intensity, elevationDeg)))
+        halo(footprint, w, 0.9f)
+        for (edge in listOf(Offset(c.x - rx, c.y), Offset(c.x + rx, c.y), Offset(c.x, c.y - ry), Offset(c.x, c.y + ry))) {
+            line(lp, edge, w, 0.35f)
         }
 
         // Parallel rays for the directional light.
