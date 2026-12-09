@@ -112,6 +112,7 @@ import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.MaskCorrections
 import com.hereliesaz.stencilartist.core.MaskPoint
 import com.hereliesaz.stencilartist.core.MaskStroke
+import com.hereliesaz.stencilartist.core.ProtectedAreas
 import com.hereliesaz.stencilartist.core.DepthBrush
 import com.hereliesaz.stencilartist.core.DepthStroke
 import com.hereliesaz.stencilartist.core.DepthEdits
@@ -245,6 +246,11 @@ fun App() {
             delay(EDIT_SETTLE_MS)
             state.updateMaskEdits(source, ui.maskDraft)
         }
+        LaunchedEffect(ui.protectDraft, state.busy, state.source) {
+            if (state.source == null || ui.protectDraft == state.protectStrokes || state.busy) return@LaunchedEffect
+            delay(EDIT_SETTLE_MS)
+            state.updateProtect(ui.protectDraft)
+        }
         LaunchedEffect(ui.depthDraft, state.busy, state.source, state.inferredDepth) {
             val source = state.source ?: return@LaunchedEffect
             if (ui.depthDraft == state.depthEdits || state.busy || state.inferredDepth == null) return@LaunchedEffect
@@ -258,6 +264,7 @@ fun App() {
             val target = (if (back) history.undo() else history.redo()) ?: return
             state.applyEdit(target)
             ui.maskDraft = target.maskStrokes
+            ui.protectDraft = target.protectStrokes
             ui.depthDraft = target.depthEdits
         }
         fun startOver(stencil: StencilSnapshot?) {
@@ -739,7 +746,27 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             label = "Prepared image"
             val flat = state.flatLighting
             val relief = state.lighting
-            if (ui.tool == StudioTool.LIGHT && (flat.enabled || relief.enabled)) gesture = CanvasGesture.PlaceLight { x, y, w, h ->
+            if (ui.tool == StudioTool.LIGHT && ui.protecting) {
+                // Marked on the whole source, whose pixels the strokes are measured in, washed where protected.
+                val brush = MaskStroke(emptyList(), ui.protectRadius, restore = !ui.protectErase)
+                val strokes = if (liveStroke.isEmpty()) ui.protectDraft else ui.protectDraft + brush.copy(points = liveStroke)
+                val marked by produceState<ImageBitmap?>(null, source, strokes) {
+                    if (liveStroke.isNotEmpty()) delay(LIVE_PREVIEW_MS)
+                    runCatching {
+                        val image = withContext(Dispatchers.Default) { ProtectedAreas.overlay(source, strokes) }
+                        argbToImageBitmap(image.pixels, image.width, image.height)
+                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
+                }
+                after = marked ?: sourceBitmap
+                label = "Protected detail"
+                gesture = CanvasGesture.Brush(
+                    radius = ui.protectRadius,
+                    ink = if (ui.protectErase) Color(0xAAFF1830) else Color(0xAAFFD070),
+                    region = false,
+                    onLive = { liveStroke = it },
+                    onStroke = { points -> liveStroke = emptyList(); ui.protectDraft = ui.protectDraft + brush.copy(points = points) },
+                )
+            } else if (ui.tool == StudioTool.LIGHT && (flat.enabled || relief.enabled)) gesture = CanvasGesture.PlaceLight { x, y, w, h ->
                 ui.lightPoke++
                 if (relief.enabled) {
                     val current = state.lighting
@@ -961,6 +988,11 @@ internal class StudioUi {
     var wipe: Float by mutableStateOf(0f)
     /** The Subject tool is drawing the crop box rather than painting the mask. */
     var cropping: Boolean by mutableStateOf(false)
+    /** Painting protected areas in the Light tool; [protectErase] unprotects, [protectDraft] is what is painted so far. */
+    var protecting: Boolean by mutableStateOf(false)
+    var protectErase: Boolean by mutableStateOf(false)
+    var protectRadius: Float by mutableStateOf(1f)
+    var protectDraft: List<MaskStroke> by mutableStateOf(emptyList())
     var canvasView: ViewTransform by mutableStateOf(ViewTransform.Identity)
     var exportOpen: Boolean by mutableStateOf(false)
     var exportFormat: ExportFormat by mutableStateOf(ExportFormat.PNG)
@@ -984,7 +1016,8 @@ internal class StudioUi {
 
     fun newImage(image: RgbaImage) {
         step = StudioTool.SUBJECT.step; view = WorkspaceView.MASKING
-        maskDraft = emptyList(); depthDraft = DepthEdits()
+        maskDraft = emptyList(); depthDraft = DepthEdits(); protectDraft = emptyList(); protecting = false; protectErase = false
+        protectRadius = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
         maskRestore = false; maskOverlay = true; maskRegion = true; depthMode = DepthBrush.RAISE

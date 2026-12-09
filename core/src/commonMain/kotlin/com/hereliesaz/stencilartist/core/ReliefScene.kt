@@ -287,14 +287,18 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
          * never leaks in. The outer ~3 cells ease down by up to 30% so the rim is not a cliff, and
          * the front is shaded with interpolated area-weighted vertex normals instead of per-facet
          * normals. Smoothing 0 reproduces the previous raw, faceted behaviour. Deterministic. */
-        fun prepare(source: RgbaImage, depth: FloatArray, light: LightingParams): ReliefScene {
+        fun prepare(source: RgbaImage, depth: FloatArray, light: LightingParams, protect: BooleanArray? = null): ReliefScene {
+            require(protect == null || protect.size == source.pixels.size) { "the protected area is not the picture's size" }
             require(source.width > 0 && source.height > 0 && depth.size == source.pixels.size)
             require(depth.all { it.isFinite() && it in 0f..1f })
             val longest = max(source.width, source.height)
-            val ratio = min(1f, light.meshEdge.toFloat() / longest)
+            // A protected area earns the finest grid: a face cannot be kept in a few coarse cells.
+            val edge = if (protect != null) max(light.meshEdge, LightingParams.MESH_MAX) else light.meshEdge
+            val ratio = min(1f, edge.toFloat() / longest)
             val w = (source.width * ratio).roundToInt().coerceAtLeast(1)
             val h = (source.height * ratio).roundToInt().coerceAtLeast(1)
             val count = IntArray(w * h); val sum = FloatArray(w * h)
+            val guarded = BooleanArray(w * h)
             for (y in 0 until source.height) for (x in 0 until source.width) {
                 val i = y * source.width + x
                 if (source.pixels[i] ushr 24 == 0) continue
@@ -302,9 +306,11 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
                 val gy = ((y + .5) * h / source.height).toInt().coerceAtMost(h - 1)
                 val cell = gy * w + gx
                 count[cell]++; sum[cell] += depth[i]
+                if (protect != null && protect[i]) guarded[cell] = true
             }
             val mask = BooleanArray(count.size) { count[it] > 0 }
             var samples = FloatArray(count.size) { if (mask[it]) (sum[it] / count[it]).coerceIn(0f, 1f) else 0f }
+            val raw = samples.copyOf()
             val s = light.filterStrength
             if (light.smoothing > 0f && mask.any { it }) {
                 // Masked, depth-guided filter on the mesh grid: edges larger than ~sqrt(epsilon) stay
@@ -324,6 +330,11 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
             }
             // Smooth big features, sharpen small ones (off at detail 0, and with smoothing 0: raw means raw).
             if (light.smoothing > 0f) samples = DepthSmoothing.sharpenDetail(samples, mask, w, h, light.detail)
+            // Protected cells are neither smoothed nor eased at the rim: the raw depth, its fine detail at full strength.
+            if (guarded.any { it }) {
+                val fine = if (light.smoothing > 0f) DepthSmoothing.sharpenDetail(raw, mask, w, h, 1f) else raw
+                for (i in samples.indices) if (guarded[i] && mask[i]) samples[i] = fine[i]
+            }
             return ReliefScene(source, ReliefMesh.build(w, h, mask, samples,
                 thickness = light.extrusionThickness, relief = light.depthStrength / 10f, reverseDepth = light.reverseDepth),
                 smoothShading = light.smoothing > 0f)

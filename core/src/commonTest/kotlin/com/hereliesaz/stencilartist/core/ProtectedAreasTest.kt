@@ -1,0 +1,58 @@
+package com.hereliesaz.stencilartist.core
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Protected areas: marked with the brush, then spared by the depth filter, the layer smoothing and the bridges. */
+class ProtectedAreasTest {
+    private fun flat(w: Int, h: Int, argb: Int = 0xFF808080.toInt()) = RgbaImage(w, h, IntArray(w * h) { argb })
+    private fun stroke(x: Float, y: Float, r: Float, protect: Boolean = true) = MaskStroke(listOf(MaskPoint(x, y)), r, restore = protect)
+
+    @Test fun aBrushProtectsAndALaterBrushUnprotects() {
+        val img = flat(20, 20)
+        assertNull(ProtectedAreas.mask(img, emptyList()), "nothing marked, nothing protected")
+        val marked = assertNotNull(ProtectedAreas.mask(img, listOf(stroke(10f, 10f, 3f))))
+        assertTrue(marked[10 * 20 + 10]); assertFalse(marked[0])
+        assertNull(ProtectedAreas.mask(img, listOf(stroke(10f, 10f, 3f), stroke(10f, 10f, 6f, protect = false))), "the last stroke wins")
+    }
+
+    @Test fun protectedDepthIsNotSmoothedOver() {
+        val n = 40
+        val image = flat(n, n)
+        val ripple = FloatArray(n * n) { .5f + if ((it % n + it / n) % 2 == 0) .01f else -.01f }
+        val light = LightingParams(enabled = true, depthStrength = 8f, elevation = 40f)
+        val all = BooleanArray(n * n) { true }
+        val smoothed = DepthLighting.relight(image, ripple, light)
+        val kept = DepthLighting.relight(image, ripple, light, protect = all)
+        assertContentEquals(DepthLighting.relight(image, ripple, light.copy(smoothing = 0f)).pixels, kept.pixels, "protected means raw depth")
+        assertFalse(smoothed.pixels.contentEquals(kept.pixels), "the filter changes unprotected depth")
+        assertContentEquals(smoothed.pixels, DepthLighting.relight(image, ripple, light, protect = BooleanArray(n * n)).pixels, "an empty mask protects nothing")
+    }
+
+    @Test fun aProtectedAreaGetsTheFinestRelief() {
+        val size = 400
+        val depth = FloatArray(size * size) { .5f }
+        val light = LightingParams(enabled = true)
+        val plain = ReliefScene.prepare(flat(size, size), depth, light)
+        val guarded = ReliefScene.prepare(flat(size, size), depth, light, protect = BooleanArray(size * size) { it == 5 })
+        assertTrue(guarded.meshVertexCount > plain.meshVertexCount * 3, "${plain.meshVertexCount} -> ${guarded.meshVertexCount}")
+    }
+
+    @Test fun closingDoesNotFillAProtectedGap() {
+        // A light field with one dark pixel: closing the light sheet fills the gap, unless the gap is protected.
+        val n = 21
+        val centre = 10 * n + 10
+        val image = RgbaImage(n, n, IntArray(n * n) { if (it == centre) 0xFF141414.toInt() else 0xFFC8C8C8.toInt() })
+        val params = TonalParams(sheets = 2, smoothing = 1, closing = 3, bias = 0, base = Base.DARK)
+        val filled = assertNotNull(TonalSeparator.separate(image, params)).separation
+        assertEquals(1, filled.index[centre], "closing fills a one-pixel gap")
+        val spared = assertNotNull(TonalSeparator.separate(image, params, protect = BooleanArray(n * n) { it == centre })).separation
+        assertEquals(0, spared.index[centre], "a protected gap stays open")
+        assertEquals(1, spared.index[centre + 3], "everything else is unchanged")
+    }
+}

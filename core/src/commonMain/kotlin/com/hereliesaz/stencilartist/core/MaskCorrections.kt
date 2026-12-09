@@ -87,12 +87,12 @@ internal fun visitBrushPixels(width: Int, height: Int, points: List<MaskPoint>, 
  * Seed similarity prevents drift across gradual colour changes, while adjacent-pixel similarity
  * stops at hard edges. Source alpha also participates; no automatic mask or prior edit changes
  * the selected region on replay. The queue visits at most one entry per accepted pixel. */
-private class RegionScratch(size: Int) {
+internal class RegionScratch(size: Int) {
     val queued = BooleanArray(size)
     val queue = IntArray(size)
 }
 
-private fun visitRegionPixels(source: RgbaImage, seed: MaskPoint, scratch: RegionScratch, visit: (Int) -> Unit) {
+internal fun visitRegionPixels(source: RgbaImage, seed: MaskPoint, scratch: RegionScratch, visit: (Int) -> Unit) {
     val w = source.width; val h = source.height
     if (seed.x < 0 || seed.y < 0 || seed.x >= w || seed.y >= h) return
     val start = seed.y.toInt() * w + seed.x.toInt()

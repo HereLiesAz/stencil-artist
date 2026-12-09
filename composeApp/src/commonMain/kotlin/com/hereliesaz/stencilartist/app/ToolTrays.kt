@@ -324,6 +324,22 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         }
         Hint("More detail keeps faces and fine texture through the lighting. Less smooths the relief.")
     }
+    val image = state.source
+    if (image != null) Section("Protect detail") {
+        ToggleRow("Paint protected areas", protecting) { protecting = it }
+        if (protecting) {
+            ChipRow {
+                Choice("Protect", !protectErase) { protectErase = false }
+                Choice("Unprotect", protectErase) { protectErase = true }
+            }
+            ScrubField("Brush size", protectRadius.roundToInt().toString() + " px", protectRadius,
+                1f..maxOf(2f, maxOf(image.width, image.height) / 5f)) { protectRadius = it }
+        }
+        Hint(if (protecting) "Paint over a face or lettering. Marked areas are washed on the picture."
+            else "Protected areas keep their detail: no smoothing in the lighting or the layers, and no bridges cut through them.")
+        SecondaryAction(onClick = { protectDraft = emptyList() }, enabled = protectDraft.isNotEmpty() && !state.busy,
+            modifier = Modifier.touchTarget()) { Text("Clear protected areas") }
+    }
     Section("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
 
     if (flat.enabled) Section("Relight") {

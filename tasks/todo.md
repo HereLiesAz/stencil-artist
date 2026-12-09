@@ -523,3 +523,16 @@ Done (UNBUILT and UNRUN: Gradle cannot resolve plugins in the authoring sandbox;
 - [x] 4. Side by side: "1/2" shows two labelled whole panes (Original | result) under one shared view; painting, light and colour tools act on the result pane. Test: `CanvasGeometry.sideBySide`.
 - [ ] Verify in CI. Visual and touch checks need a device: the crop drag, the dimming overlay, two-pane pinch and pan, and a face lit at Detail 100% against 50%.
 - [ ] Not done on purpose: the stencil exports of an old project made before the frame existed are unchanged until the project is reopened (the frame is derived each time the stencil is made).
+
+## Protected areas (2026-12-09)
+
+User: mark areas whose detail must survive; prioritised when bridges and layers are made; never smoothed by depth and extrusion. Chosen: paint with a brush; lighting unsmoothed, layers keep detail, bridges routed around.
+
+Done (UNBUILT and UNRUN; CI is the first compile and test run):
+- [x] `ProtectedAreas` (core): strokes to a mask (`restore` protects, last stroke wins) and an overlay wash.
+- [x] Lighting: `DepthLighting.relight` and `ReliefScene.prepare` keep raw depth under protection; a protected relief uses the finest grid.
+- [x] Layers: `TonalSeparator`, `ColorSeparator` and `PaintPlan.separate` skip layer smoothing and edge closing on protected pixels.
+- [x] Bridges: `IslandPlanner.repair` neither carves nor bridges through protected pixels; an island that needs one is left and reported.
+- [x] App: `StencilState.protectStrokes` and `updateProtect` (undoable, in the snapshot); the mask is cropped to the frame with the picture; Light tray "Protect detail" (brush, size, protect/unprotect, clear) painting on the whole source with a wash; saved in the optional tail (`crop` flag, box, protect strokes).
+- [x] Tests: `ProtectedAreasTest`, codec round trips and tail layout, state test.
+- [ ] Verify in CI. Device only: the Protect brush on a face at Detail 100%, and the bridges around it.

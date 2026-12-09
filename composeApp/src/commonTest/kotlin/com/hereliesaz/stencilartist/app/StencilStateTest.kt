@@ -2,6 +2,8 @@ package com.hereliesaz.stencilartist.app
 
 import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.CropRect
+import com.hereliesaz.stencilartist.core.MaskPoint
+import com.hereliesaz.stencilartist.core.MaskStroke
 import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.TonalParams
 import kotlinx.coroutines.CoroutineScope
@@ -162,5 +164,12 @@ class StencilStateTest {
         s.updateCrop(CropRect(0, 0, 5, 5))
         assertNull(s.crop, "nothing is open to crop")
         assertNull(s.frame)
+    }
+
+    @Test
+    fun protectedAreasNeedAPicture() {
+        val s = state()
+        s.updateProtect(listOf(MaskStroke(listOf(MaskPoint(1f, 1f)), 2f, restore = true)))
+        assertEquals(emptyList(), s.protectStrokes, "nothing is open to protect")
     }
 }

@@ -36,6 +36,8 @@ internal data class StencilSnapshot(
     val lateColours: List<LateColour>,
     /** The crop box in source pixels; null keeps the whole picture. Stored as an optional tail (see [WorkspaceCodec]). */
     val crop: CropRect? = null,
+    /** Areas to protect from smoothing, simplification and bridges, in source pixels. Same optional tail as [crop]. */
+    val protectStrokes: List<MaskStroke> = emptyList(),
 )
 
 internal data class StudioUiSnapshot(
@@ -95,9 +97,10 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
 /**
  * Versioned, length-prefixed tokens.
  *
- * A crop box is an optional tail after the studio block: four integers, written only when a crop is set, so a
- * checkpoint with no crop is byte-for-byte what it was before the crop existed, and one without a tail reads with
- * no crop. (An older build cannot read a checkpoint that has one.)
+ * The crop box and the protected areas are an optional tail after the studio block: a flag and four integers for
+ * the crop, then the protect strokes. It is written only when either is set, so a checkpoint with neither is
+ * byte-for-byte what it was before they existed, and one without a tail reads with neither. (An older build cannot
+ * read a checkpoint that has one.)
  *
  * v4 (current) is v3 plus each lighting block's depth smoothing and relief detail, which v3 dropped (a custom
  * detail reset on reopen). v3 files still read, with those two at their defaults.
@@ -157,7 +160,12 @@ internal object WorkspaceCodec {
         string(sourceKey)
         writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
-        value.stencil.crop?.let { writeCrop(it) }
+        if (value.stencil.crop != null || value.stencil.protectStrokes.isNotEmpty()) {
+            val box = value.stencil.crop
+            bool(box != null)
+            if (box != null) writeCrop(box)
+            list(value.stencil.protectStrokes) { element -> writeMaskStroke(element) }
+        }
     }.finish()
 
     /** v3 writer (no smoothing or detail), kept so the previous read path stays testable. */
@@ -198,11 +206,17 @@ internal object WorkspaceCodec {
         } else source = readRgbaImage()
         val stencil = readStencilSnapshot(source)
         val ui = readStudioUiSnapshot()
-        val crop = if (done()) null else readCrop()?.within(source.width, source.height)
+        var crop: CropRect? = null
+        var protect: List<MaskStroke> = emptyList()
+        if (!done()) {
+            if (bool()) crop = readCrop()?.within(source.width, source.height)
+            protect = list { readMaskStroke() }.filterNotNull()
+        }
         if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
         WorkspaceSnapshot(
             stencil.copy(
                 crop = crop,
+                protectStrokes = protect,
                 shownSheet = stencil.shownSheet?.takeIf { it >= 0 },
                 pickCount = stencil.pickCount.coerceIn(1, ColorParams.MAX_SHEETS),
                 strokeWidthPixels = stencil.strokeWidthPixels.coerceIn(

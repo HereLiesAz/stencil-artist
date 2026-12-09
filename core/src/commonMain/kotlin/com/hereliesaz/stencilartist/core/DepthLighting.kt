@@ -246,7 +246,8 @@ object DepthLighting {
      * Depth is first denoised with [DepthSmoothing] ([LightingParams.smoothing]; 0 disables).
      * Alpha and dimensions are unchanged. The original image is never mutated.
      */
-    fun relight(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {
+    fun relight(image: RgbaImage, depth: FloatArray, params: LightingParams, protect: BooleanArray? = null): RgbaImage {
+        require(protect == null || protect.size == image.pixels.size) { "the protected area is not the picture's size" }
         require(depth.size == image.pixels.size) { "Depth doesn't match the image" }
         if (!params.enabled || params.depthStrength == 0f || depth.isEmpty()) return image
         require(depth.all { it.isFinite() && it in 0f..1f }) { "Depth must be normalized and finite" }
@@ -258,7 +259,9 @@ object DepthLighting {
                 radius = (max(image.width, image.height) / 100f * params.filterStrength).roundToInt().coerceIn(1, 24),
                 epsilon = DepthSmoothing.epsilon(params.filterStrength))
         } else depth
-        return relightPrepared(image, smoothed, params)
+        // Protected detail keeps the raw depth: nothing smooths it over.
+        val kept = if (protect == null || smoothed === depth) smoothed else FloatArray(depth.size) { if (protect[it]) depth[it] else smoothed[it] }
+        return relightPrepared(image, kept, params)
     }
 
     private fun relightPrepared(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {

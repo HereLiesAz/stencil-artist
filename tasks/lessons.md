@@ -109,3 +109,6 @@ Rules written after corrections. Read at the start of every session on this repo
 - Empty space is never print area: derive the frame from the pixels that are drawn, after every edit that can change them, and let every size, tile and export read the framed result. Do not add a second code path for "trimmed" exports.
 - Prefer an optional checkpoint tail to a format version when a field is absent for most files; it keeps old files byte-identical.
 - Before claiming a feature was lost, unshallow the clone (`git fetch --unshallow`): a shallow history hides the earlier implementation.
+
+- A mask that must reach several stages (lighting, separation, bridging) is computed once from authored strokes in source space and cropped with the picture to the frame; pass the same array down rather than re-deriving it per stage.
+- Brush coordinates are in the pixels of the bitmap shown: paint protection on the whole source, not on the framed result.
