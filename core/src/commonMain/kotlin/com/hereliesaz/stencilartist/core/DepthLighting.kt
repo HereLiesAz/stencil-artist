@@ -8,6 +8,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * Artist-assumed original photographic illumination, independent of the new scene lights.
@@ -281,8 +282,14 @@ object DepthLighting {
     }
 
     /** The most a pixel's own light can be dimmed or lifted by depth; nothing clips at the top for an ordinary photo. */
-    private const val MIN_GAIN = .5f
+    private const val MIN_GAIN = .6f
     private const val MAX_GAIN = 1.4f
+
+    /** 1 + [swing] squashed into (MIN_GAIN, MAX_GAIN): near 1 it is the swing itself, and it never reaches the ends. */
+    private fun squash(swing: Float): Float {
+        val room = if (swing >= 0f) MAX_GAIN - 1f else 1f - MIN_GAIN
+        return 1f + room * tanh(swing / room)
+    }
     private const val MIN_REFERENCE_SHADE = .05f
 
     private fun relightPrepared(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {
@@ -327,12 +334,13 @@ object DepthLighting {
                 else -> 0f
             }
         }
-        // Depth adds to the picture's own light; it never replaces it. Each pixel's shade is measured against what
-        // a flat, camera-facing surface would get from the same light, so a flat subject (or depth range 0) changes
-        // nothing, a slope toward the light lifts the picture and a slope away dims it, and the gain is bounded so a
-        // face can't be blown to white or crushed to black.
-        val reference = (params.ambient + params.intensity * lightZ).coerceAtLeast(MIN_REFERENCE_SHADE)
+        // Depth adds to the picture's own light; it never replaces it. The new light's shade is measured against the
+        // subject's own average shade, so the picture keeps its overall brightness: the side the light reaches is
+        // lifted and the side it leaves is dimmed by about as much. A flat subject, or depth range 0, changes
+        // nothing. The swing is squashed smoothly into [MIN_GAIN, MAX_GAIN], so a steep or noisy slope can't clip to
+        // white or black and no hard threshold is left for the separator to flip into speckle.
         val shade = FloatArray(depth.size)
+        var total = 0.0
         for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x
             if (!visible(i)) continue
@@ -340,14 +348,16 @@ object DepthLighting {
             val dy = gradient(i, if (y > 0) i - w else -1, if (y + 1 < h) i + w else -1) * scale
             val diffuse = (-dx * lightX - dy * lightY + lightZ) / sqrt(dx * dx + dy * dy + 1f)
             shade[i] = params.ambient + params.intensity * maxOf(0f, diffuse)
+            total += shade[i]
         }
+        val mean = (total / count).toFloat().coerceAtLeast(MIN_REFERENCE_SHADE)
         for (i in depth.indices) {
             val original = image.pixels[i]
             if (!visible(i)) {
                 output[i] = original
                 continue
             }
-            val gain = (shade[i] / reference).coerceIn(MIN_GAIN, MAX_GAIN)
+            val gain = squash(shade[i] / mean - 1f)
             fun channel(shift: Int): Int {
                 val rgb = (original ushr shift) and 255
                 val material = rgb + (255 - rgb) * params.flatMatteMix

@@ -70,20 +70,6 @@ class ProtectedAreasTest {
         assertTrue(spared.index[centre] != spared.index[0], "protected, the block keeps its own sheet")
     }
 
-    @Test fun depthKeepsTheNearestPartAndIgnoresAFlatSubject() {
-        val n = 20
-        val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })
-        val ramp = FloatArray(n * n) { (it % n) / (n - 1f) }
-        val near = ProtectedAreas.nearest(image, ramp)!!
-        assertTrue(near[n - 1] && !near[0], "the near edge is kept and the far edge is not")
-        assertTrue(near.count { it } in (n * n / 4)..(n * n / 2), "about a third of the subject")
-        assertNull(ProtectedAreas.nearest(image, FloatArray(n * n) { .5f }), "a flat subject has no near part")
-        val hidden = RgbaImage(n, n, IntArray(n * n))
-        assertNull(ProtectedAreas.nearest(hidden, ramp), "nothing visible, nothing kept")
-        assertContentEquals(near, ProtectedAreas.union(near, null))
-        assertContentEquals(near, ProtectedAreas.union(null, near))
-    }
-
     @Test fun aDepthJumpIsAnEdgeTheLayersKeep() {
         val n = 20
         val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })

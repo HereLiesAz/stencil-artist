@@ -1194,11 +1194,10 @@ class StencilState(
                 val drawn = Framing.frame(litFull, cropBox, excludedFull)?.takeUnless { it.isWhole(litFull.width, litFull.height) }
                 val lit = if (drawn != null) Framing.crop(litFull, drawn) else litFull
                 val excluded = if (drawn != null) excludedFull?.let { Framing.crop(it, litFull.width, drawn) } else excludedFull
-                // Depth informs the stencil: where it is in play, its nearest part keeps detail like a painted area does.
-                val nearFull = if (effectiveDepth != null)
-                    ProtectedAreas.nearest(compensated, effectiveDepth) else null
+                // Depth informs the stencil's edges: where depth jumps, the layer edge is kept, not rounded off. The picture's
+                // own tones, never the depth, decide what is light and what is dark.
                 val edgesFull = if (effectiveDepth != null) ProtectedAreas.depthEdges(compensated, effectiveDepth) else null
-                val keepFull = ProtectedAreas.union(ProtectedAreas.union(guard, nearFull), edgesFull)
+                val keepFull = ProtectedAreas.union(guard, edgesFull)
                 val protect = if (drawn != null) keepFull?.let { Framing.crop(it, litFull.width, drawn) } else keepFull
                 profileStage("prepared_adjustments_ms")
                 markStage(0.60f)

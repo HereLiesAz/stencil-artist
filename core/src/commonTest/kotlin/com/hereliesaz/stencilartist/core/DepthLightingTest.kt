@@ -115,16 +115,16 @@ class DepthLightingTest {
     }
 
     @Test
-    fun broadDepthRampRespondsStronglyAtWorkingImageResolution() {
+    fun aTiltedPlaneIsNeutralAtWorkingImageResolution() {
         val source = RgbaImage(1600, 1, IntArray(1600) { 0xFFB4B4B4.toInt() })
         val map = FloatArray(1600) { it / 1599f }
         val light = LightingParams(enabled = true, azimuth = 0f, elevation = 0f, intensity = 1f, ambient = .18f)
         val dark = DepthLighting.relight(source, map, light)
         val bright = DepthLighting.relight(source, map, light.copy(azimuth = 180f))
-        // Depth adds to the photo's own light: facing away leaves 180 as it was, facing the light lifts it, and the
-        // lift is bounded (180 * 1.4 = 252) so nothing is blown out.
+        // A constant slope is a tilted plane: measured against the subject's own average it is neutral, so the
+        // picture keeps its light whichever way the light comes from.
         assertEquals(180, dark.pixels[800] and 255)
-        assertEquals(252, bright.pixels[800] and 255)
+        assertEquals(180, bright.pixels[800] and 255)
         assertContentEquals(bright.pixels, DepthLighting.relight(source, map, light.copy(reverseDepth = true)).pixels)
     }
 
@@ -206,7 +206,7 @@ class DepthServesTheImageTest {
     @Test
     fun depthNeverBlowsAMidGreyToWhiteOrBlack() {
         val out = DepthLighting.relight(photo, bumps, light.withDepthRange(3f))
-        for (p in out.pixels) assertTrue((p and 255) in 70..252, "channel ${p and 255} left the bounded range")
+        for (p in out.pixels) assertTrue((p and 255) in 84..252, "channel ${p and 255} left the bounded range")
     }
 
     @Test
@@ -216,5 +216,22 @@ class DepthServesTheImageTest {
             return v.max() - v.min()
         }
         assertTrue(spread(2f) > spread(.5f))
+    }
+
+    @Test
+    fun theLightComesFromWhereItIsAndTheOverallLightStays() {
+        val n = 41
+        val dome = FloatArray(n * n) { val x = (it % n - 20) / 20f; val y = (it / n - 20) / 20f; kotlin.math.sqrt(maxOf(0f, 1f - x * x - y * y)) }
+        val src = RgbaImage(n, n, IntArray(n * n) { 0xFF8C8C8C.toInt() })
+        fun relit(azimuth: Float) = DepthLighting.relight(src, dome, light.copy(azimuth = azimuth, elevation = 30f))
+        val fromRight = relit(0f)
+        fun left(i: Int) = i % n < 10
+        fun right(i: Int) = i % n > 30
+        val leftSide = fromRight.pixels.indices.filter { left(it) }.map { fromRight.pixels[it] and 255 }.average()
+        val rightSide = fromRight.pixels.indices.filter { right(it) }.map { fromRight.pixels[it] and 255 }.average()
+        assertTrue(rightSide > leftSide, "light from azimuth 0 reaches the right-hand slope")
+        val all = fromRight.pixels.map { it and 255 }
+        assertTrue(all.average() in 126.0..154.0, "overall brightness stays near the photo's 140")
+        assertTrue(all.all { it in 84..196 }, "bounded: nothing clips")
     }
 }
