@@ -38,7 +38,7 @@ class PipelineOrderTest {
         val crop = at("Framing.keepInside(corrected")
         val frame = at("Framing.frame(litFull")
         val firstLayer = at("PaintPlan.layersFor(")
-        assertTrue(crop < at("profileStage(\"mask_edits_ms\")") + 400 && crop < at("profileStage(\"depth_edits_ms\")"), "the crop is applied with the mask")
+        assertTrue(crop in at("profileStage(\"mask_edits_ms\")") until at("profileStage(\"depth_edits_ms\")"), "the crop is applied with the mask, before depth and light")
         assertTrue(frame < firstLayer, "the frame is cut before any layer is made")
         assertTrue(at("Framing.crop(litFull") < firstLayer)
     }
