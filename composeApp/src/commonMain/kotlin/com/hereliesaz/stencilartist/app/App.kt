@@ -90,6 +90,7 @@ import compose.conveyance.foundation.ConveyYield
 import compose.conveyance.foundation.conveyGateLocation
 import compose.conveyance.foundation.conveyYield
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -101,6 +102,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hereliesaz.stencilartist.core.Base
+import com.hereliesaz.stencilartist.core.Framing
 import com.hereliesaz.stencilartist.core.LightPointer
 import com.hereliesaz.stencilartist.core.ViewTransform
 import com.hereliesaz.stencilartist.core.LightingParams
@@ -110,6 +112,7 @@ import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.MaskCorrections
 import com.hereliesaz.stencilartist.core.MaskPoint
 import com.hereliesaz.stencilartist.core.MaskStroke
+import com.hereliesaz.stencilartist.core.ProtectedAreas
 import com.hereliesaz.stencilartist.core.DepthBrush
 import com.hereliesaz.stencilartist.core.DepthStroke
 import com.hereliesaz.stencilartist.core.DepthEdits
@@ -210,6 +213,7 @@ fun App() {
                     loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
                     ui.restore(loaded.snapshot.ui)
                     state.restoreCheckpoint(loaded.snapshot.stencil)
+                    ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Throwable) {
@@ -243,6 +247,11 @@ fun App() {
             delay(EDIT_SETTLE_MS)
             state.updateMaskEdits(source, ui.maskDraft)
         }
+        LaunchedEffect(ui.protectDraft, state.busy, state.source) {
+            if (state.source == null || ui.protectDraft == state.protectStrokes || state.busy) return@LaunchedEffect
+            delay(EDIT_SETTLE_MS)
+            state.updateProtect(ui.protectDraft)
+        }
         LaunchedEffect(ui.depthDraft, state.busy, state.source, state.inferredDepth) {
             val source = state.source ?: return@LaunchedEffect
             if (ui.depthDraft == state.depthEdits || state.busy || state.inferredDepth == null) return@LaunchedEffect
@@ -256,6 +265,7 @@ fun App() {
             val target = (if (back) history.undo() else history.redo()) ?: return
             state.applyEdit(target)
             ui.maskDraft = target.maskStrokes
+            ui.protectDraft = target.protectStrokes
             ui.depthDraft = target.depthEdits
         }
         fun startOver(stencil: StencilSnapshot?) {
@@ -306,6 +316,7 @@ fun App() {
                     loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
                     ui.restore(loaded.snapshot.ui)
                     state.restoreCheckpoint(loaded.snapshot.stencil)
+                    ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                     startOver(loaded.snapshot.stencil)
                     kept = loaded.snapshot.stencil.authored()
                     gallery = false
@@ -454,11 +465,13 @@ private fun TopBar(
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            Menu(); Swatches(); Previews()
-            if (wide) { Status(); Actions() }
+            // Undo and redo sit at the far right of the top row, beside the 1 / 2 / 1/2 buttons, at every width.
+            Menu(); Swatches()
+            if (wide) Status()
+            Previews(); Actions()
         }
         if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.width(Space.s)); Box(Modifier.weight(1f)) { Row { Status() } }; Actions()
+            Spacer(Modifier.width(Space.s)); Box(Modifier.weight(1f)) { Row { Status() } }
         }
     }
 }
@@ -738,7 +751,28 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             label = "Prepared image"
             val flat = state.flatLighting
             val relief = state.lighting
-            if (ui.tool == StudioTool.LIGHT && (flat.enabled || relief.enabled)) gesture = CanvasGesture.PlaceLight { x, y, w, h ->
+            if (ui.tool == StudioTool.LIGHT && ui.protecting) {
+                // Marked on the whole source, whose pixels the strokes are measured in, washed where protected.
+                val protect = !ui.protectErase
+                fun stroke(points: List<MaskPoint>) = MaskStroke(points, ui.protectRadius, restore = protect)
+                val strokes = if (liveStroke.isEmpty()) ui.protectDraft else ui.protectDraft + stroke(liveStroke)
+                val marked by produceState<ImageBitmap?>(null, source, strokes) {
+                    if (liveStroke.isNotEmpty()) delay(LIVE_PREVIEW_MS)
+                    runCatching {
+                        val image = withContext(Dispatchers.Default) { ProtectedAreas.overlay(source, strokes) }
+                        argbToImageBitmap(image.pixels, image.width, image.height)
+                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
+                }
+                after = marked ?: sourceBitmap
+                label = "Protected detail"
+                gesture = CanvasGesture.Brush(
+                    radius = ui.protectRadius,
+                    ink = if (ui.protectErase) Color(0xAAFF1830) else Color(0xAAFFD070),
+                    region = false,
+                    onLive = { liveStroke = it },
+                    onStroke = { points -> liveStroke = emptyList(); ui.protectDraft = ui.protectDraft + stroke(points) },
+                )
+            } else if (ui.tool == StudioTool.LIGHT && (flat.enabled || relief.enabled)) gesture = CanvasGesture.PlaceLight { x, y, w, h ->
                 ui.lightPoke++
                 if (relief.enabled) {
                     val current = state.lighting
@@ -767,7 +801,25 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
         }
     }
-    val before = sourceBitmap.takeIf { after != null && after !== sourceBitmap && width == source.width && height == source.height }
+    // Drawing the crop box is done on the whole source, whose pixels the box is measured in.
+    if (ui.tool == StudioTool.SUBJECT && ui.cropping) {
+        val current = after
+        if (current == null || current.width != source.width || current.height != source.height) { after = sourceBitmap; label = "Crop box" }
+        gesture = CanvasGesture.Crop(state.crop) { state.updateCrop(it) }
+    }
+    // Each picture is as large as its own bitmap: the stencil is the frame (the drawn part), not the whole source.
+    after?.let { width = it.width; height = it.height }
+    // The original to compare with is the same part of the source as the picture beside it.
+    val frame = state.frame
+    val framedSource = remember(source, frame) {
+        frame?.takeIf { it.x1 <= source.width && it.y1 <= source.height }?.let { Framing.crop(source, it) }?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
+    }
+    val before = when {
+        after == null || after === sourceBitmap -> null
+        width == source.width && height == source.height -> sourceBitmap
+        frame != null && width == frame.width && height == frame.height -> framedSource
+        else -> null
+    }
 
     // The light guide shows while the light is being moved.
     var adjusting by remember { mutableStateOf(false) }
@@ -794,7 +846,28 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         if (state.updating) ConveyYield.Determinate(state.processingProgress) else ConveyYield.Idle,
         fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
     )) {
-        StudioCanvas(
+        if (CanvasGeometry.sideBySide(ui.wipe, before != null)) {
+            // 1/2: the original and the result as two whole, labelled pictures under one zoom and pan, so a detail
+            // found on one side is the same detail on the other. Painting, light and colour tools act on the result.
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    StudioCanvas(
+                        after = before, before = null, imageW = width, imageH = height, label = "Original", gesture = CanvasGesture.Pan,
+                        wipe = 0f, onWipe = {}, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PaneLabel("Original", Modifier.align(Alignment.TopStart))
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    StudioCanvas(
+                        after = after, before = null, imageW = width, imageH = height, label = label, gesture = gesture,
+                        wipe = 0f, onWipe = {}, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PaneLabel(label, Modifier.align(Alignment.TopStart))
+                }
+            }
+        } else StudioCanvas(
             after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
             wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
             modifier = Modifier.fillMaxSize(),
@@ -803,6 +876,16 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         CanvasStatus(state, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
+}
+
+/** The name of one picture in the side-by-side comparison. Decorative: the canvas already carries the same label. */
+@Composable
+private fun PaneLabel(text: String, modifier: Modifier) {
+    Text(
+        text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.padding(Space.xs).clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f))
+            .padding(horizontal = Space.s, vertical = 2.dp).clearAndSetSemantics {},
+    )
 }
 
 /** A brief pause before a mid-stroke preview is rendered, so drawing stays smooth on a large image. */
@@ -909,6 +992,13 @@ internal class StudioUi {
     // Not saved: how the canvas is being looked at, and what is open over it.
     /** How much of the original shows to the left of the wipe divider, 0 to 1. */
     var wipe: Float by mutableStateOf(0f)
+    /** The Subject tool is drawing the crop box rather than painting the mask. */
+    var cropping: Boolean by mutableStateOf(false)
+    /** Painting protected areas in the Light tool; [protectErase] unprotects, [protectDraft] is what is painted so far. */
+    var protecting: Boolean by mutableStateOf(false)
+    var protectErase: Boolean by mutableStateOf(false)
+    var protectRadius: Float by mutableStateOf(1f)
+    var protectDraft: List<MaskStroke> by mutableStateOf(emptyList())
     var canvasView: ViewTransform by mutableStateOf(ViewTransform.Identity)
     var exportOpen: Boolean by mutableStateOf(false)
     var exportFormat: ExportFormat by mutableStateOf(ExportFormat.PNG)
@@ -932,7 +1022,8 @@ internal class StudioUi {
 
     fun newImage(image: RgbaImage) {
         step = StudioTool.SUBJECT.step; view = WorkspaceView.MASKING
-        maskDraft = emptyList(); depthDraft = DepthEdits()
+        maskDraft = emptyList(); depthDraft = DepthEdits(); protectDraft = emptyList(); protecting = false; protectErase = false
+        protectRadius = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
         maskRestore = false; maskOverlay = true; maskRegion = true; depthMode = DepthBrush.RAISE

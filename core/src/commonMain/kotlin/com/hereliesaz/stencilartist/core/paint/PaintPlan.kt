@@ -89,8 +89,8 @@ object PaintPlan {
      * which sheets no pixel shows. Null when the image cannot be separated at all (it is too small
      * or has no subject). Layers come back in sheet (paint) order, whatever order they were given in.
      */
-    fun separate(image: RgbaImage, base: ColorParams, layers: List<PaintLayer>): PaintResult? {
-        val result = ColorSeparator.separate(image, paramsFor(base, layers)) ?: return null
+    fun separate(image: RgbaImage, base: ColorParams, layers: List<PaintLayer>, protect: BooleanArray? = null): PaintResult? {
+        val result = ColorSeparator.separate(image, paramsFor(base, layers), protect) ?: return null
         return PaintResult(result.separation, snap(result.separation, layers))
     }
 

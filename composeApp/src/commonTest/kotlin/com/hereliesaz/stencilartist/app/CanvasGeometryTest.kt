@@ -45,4 +45,12 @@ class CanvasGeometryTest {
         assertTrue(CanvasGeometry.inside(0f, 0f, 1, 1))
         assertFalse(CanvasGeometry.inside(1f, 0f, 1, 1))
     }
+
+    @Test fun halfAndHalfIsTwoWholePicturesNotAClippedReveal() {
+        // The 1/2 button parks the wipe at .5; only then, and only with an original to show, are there two panes.
+        assertTrue(CanvasGeometry.sideBySide(.5f, hasOriginal = true))
+        assertFalse(CanvasGeometry.sideBySide(0f, hasOriginal = true), "2 shows the stencil alone")
+        assertFalse(CanvasGeometry.sideBySide(1f, hasOriginal = true), "1 shows the original alone")
+        assertFalse(CanvasGeometry.sideBySide(.5f, hasOriginal = false), "nothing to compare with")
+    }
 }

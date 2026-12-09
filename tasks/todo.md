@@ -507,3 +507,52 @@ Notes on F (2026-12-02):
 - [x] #107: workspace format v4 stores relief detail and smoothing (v3 reads with defaults); zero smoothing skips the detail filter; DetailTest checks the whole broad profile.
 - [x] #108: menu rows are full-width targets; Projects header wraps into rows; Hero audit also runs when its screen leaves early; `ConveyConventionTest` strips comments, resolves wildcard/alias imports, allows spaced calls, and ties each audit to one Hero.
 - [ ] Verify in CI (nothing here was compiled or run).
+
+## Four changes (2026-12-09)
+
+Findings (read-only investigation first):
+- `remake` already lights before it separates (`original_light_ms`, `lighting_ms`, `prepared_adjustments_ms`, then `separation_ms`); the Colour tool comes before Light in the UI because colour is considered first (lessons 2026-11-24). Decision (user): keep the tool order; lighting stays ahead of layer-making. Pinned by `PipelineOrderTest`.
+- Relief detail was lost by design: a fixed 128-cell relief grid, a depth filter at full strength, and a "detail" parameter with no control.
+- Print area was the whole raster's size, so empty margin was paper. No crop existed.
+- "1/2" was a clipped reveal of one picture; before `daffc93` the studio drew two labelled whole panes under one zoom and pan.
+
+Done (UNBUILT and UNRUN: Gradle cannot resolve plugins in the authoring sandbox; CI is the first compile and the first test run):
+- [x] 1. Lighting before layers: no code change needed; `PipelineOrderTest` guards stage order, that the separators and paint plan read the lit picture, and that crop and frame come first.
+- [x] 2. One Detail control (Light tray, 0 to 100%, both renderers). `LightingParams.meshEdge` (64 to 320 cells; 128 at the default 0.5) and `filterStrength` (smoothing softened above 0.5 detail, strengthened below); 0.5 reproduces the previous output exactly, zero smoothing stays raw. `ReliefMesh.MAX_EDGE` follows `MESH_MAX`. Tests: `DetailControlTest`.
+- [x] 3. Crop and frame. `CropRect` and `Framing` in core; `StencilState.crop` (drawn in the Subject tool, undoable, saved as an optional checkpoint tail with no version bump) is applied with the mask; `StencilState.frame` trims everything downstream to the drawn pixels plus a margin wide enough for the silhouette closing (`Subject.GAP_CLOSING`, 5 px), so print size, tiling, vector and PNG exports, and every sheet cover the subject alone. Outside the crop is excluded from every sheet even if closing would fill it. Tests: `FramingTest`, codec crop tests, `PipelineOrderTest`, state test.
+- [x] 4. Side by side: "1/2" shows two labelled whole panes (Original | result) under one shared view; painting, light and colour tools act on the result pane. Test: `CanvasGeometry.sideBySide`.
+- [ ] Verify in CI. Visual and touch checks need a device: the crop drag, the dimming overlay, two-pane pinch and pan, and a face lit at Detail 100% against 50%.
+- [ ] Not done on purpose: the stencil exports of an old project made before the frame existed are unchanged until the project is reopened (the frame is derived each time the stencil is made).
+
+## Protected areas (2026-12-09)
+
+User: mark areas whose detail must survive; prioritised when bridges and layers are made; never smoothed by depth and extrusion. Chosen: paint with a brush; lighting unsmoothed, layers keep detail, bridges routed around.
+
+Done (UNBUILT and UNRUN; CI is the first compile and test run):
+- [x] `ProtectedAreas` (core): strokes to a mask (`restore` protects, last stroke wins) and an overlay wash.
+- [x] Lighting: `DepthLighting.relight` and `ReliefScene.prepare` keep raw depth under protection; a protected relief uses the finest grid.
+- [x] Layers: `TonalSeparator`, `ColorSeparator` and `PaintPlan.separate` skip layer smoothing and edge closing on protected pixels.
+- [x] Bridges: `IslandPlanner.repair` neither carves nor bridges through protected pixels; an island that needs one is left and reported.
+- [x] App: `StencilState.protectStrokes` and `updateProtect` (undoable, in the snapshot); the mask is cropped to the frame with the picture; Light tray "Protect detail" (brush, size, protect/unprotect, clear) painting on the whole source with a wash; saved in the optional tail (`crop` flag, box, protect strokes).
+- [x] Tests: `ProtectedAreasTest`, codec round trips and tail layout, state test.
+- [ ] Verify in CI. Device only: the Protect brush on a face at Detail 100%, and the bridges around it.
+
+- [x] Undo and redo moved to the far right of the top row, beside the 1/2 buttons, at every width (status stays in the row on wide screens, on its own row on narrow). Device check: the swatch strip is narrower on a phone.
+
+## Depth serves the image (2026-12-09) — PLAN, awaiting go
+
+User: depth must ADD to the image's own light and manipulate it; depth must INFORM how the stencil is made from the image, never be its own thing; "3D extrusion" must widen or narrow the gap between nearest and furthest parts of the subject, not stack depth behind it.
+
+Findings (read, not run):
+- `DepthLighting.relightPrepared`: out = rgb * (ambient + intensity * diffuse), slope scale `.35 * depthStrength * max(w,h) / range`. Replaces the photo's light; at strength 3 it clips to white and black, then the separator posterises the clip, and the face goes.
+- `ReliefScene` (3D): re-renders the subject as a solid on a backdrop. `extrusionThickness` is a slab behind a flat cap. It changes nothing about the subject's own near/far spread.
+- Depth reaches the separators only through that re-lit picture. Nothing in `TonalSeparator`/`ColorSeparator` knows depth.
+- UI: "Show" (Depth map, False colour, Shaded relief) and "3D scene" make depth a destination.
+
+Proposed:
+- [ ] Relight becomes a delta on the photo's luminance: gain = shade / flat-shade, mean-preserving, bounded (about 0.5..1.6), blended by intensity. Same params, so saved workspaces load.
+- [ ] "Extrusion thickness" becomes "Depth range": remaps depth about its median by a factor (0 flat, 1 as inferred, up to 3 exaggerated), feeding relight, relief and separation alike. Slab and backdrop removed from the UI.
+- [ ] Separators take an optional per-pixel depth: nearer pixels keep detail (finer tonal bands, less closing), layer edges snap to depth discontinuities. One "Depth" amount, default modest.
+- [ ] Drop "Show" depth views and the separate 3D scene mode from the tray; keep the relief preview only as a lit result of the same pipeline.
+- [ ] Core tests: relight keeps mean luminance, never clips a mid-grey face to white; depth-range 0 equals no relight; separator with depth keeps a near feature a far one loses.
+- [ ] Codec: unchanged layout; old extrusion/receiver values read and ignored.

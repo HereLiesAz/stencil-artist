@@ -78,7 +78,8 @@ class TonalResult(val separation: Separation, val dark: Boolean)
 object TonalSeparator {
 
     /** Returns null when the image is too small or has no visible pixel to separate. */
-    fun separate(image: RgbaImage, params: TonalParams = TonalParams()): TonalResult? {
+    fun separate(image: RgbaImage, params: TonalParams = TonalParams(), protect: BooleanArray? = null): TonalResult? {
+        require(protect == null || protect.size == image.pixels.size) { "the protected area is not the picture's size" }
         val w = image.width
         val h = image.height
         if (w < 2 || h < 2) return null
@@ -99,8 +100,12 @@ object TonalSeparator {
         }
         val smooth = Raster.medianBlur(value, w, h, params.smoothing)
 
+        // Protected detail is split on its own tone, not the median's, and its edges are not closed.
+        val tone = if (protect == null || params.smoothing <= 1) smooth else ByteArray(size) { if (protect[it]) value[it] else smooth[it] }
+
+        // Thresholds come from the same tones that are classified, so protected detail takes part in choosing them.
         val histogram = IntArray(256)
-        for (i in 0 until size) if (observed[i]) histogram[smooth[i].toInt() and 0xFF]++
+        for (i in 0 until size) if (observed[i]) histogram[tone[i].toInt() and 0xFF]++
         val thresholds = Tones.thresholds(histogram, params.sheets) ?: return null
         for (i in thresholds.indices) thresholds[i] = (thresholds[i] + params.bias).coerceIn(0, 255)
 
@@ -121,12 +126,15 @@ object TonalSeparator {
         val index = IntArray(size) { if (silhouette[it]) 0 else Separation.NONE }
         for (s in 1 until params.sheets) {
             val open = BooleanArray(size) { i ->
-                val v = smooth[i].toInt() and 0xFF
+                val v = tone[i].toInt() and 0xFF
                 if (dark) v > thresholds[s - 1] else v <= thresholds[params.sheets - 1 - s]
             }
             val closed = Raster.close(open, w, h, params.closing)
             // A filled-in hole was never seen, so it has no tone of its own: it stays on the base.
-            for (i in 0 until size) if (closed[i] && observed[i] && silhouette[i]) index[i] = s
+            for (i in 0 until size) {
+                val shut = if (protect != null && protect[i]) open[i] else closed[i]
+                if (shut && observed[i] && silhouette[i]) index[i] = s
+            }
         }
 
         val sheets = params.colors?.map { Sheet(it) } ?: Tones.ramp(params.sheets, dark)

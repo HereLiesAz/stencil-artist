@@ -207,7 +207,14 @@ internal fun ToolTray(state: StencilState, ui: StudioUi, modifier: Modifier) {
 private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
     ToggleRow("Cut out subject", state.removeBackground) { state.removeBackground(it) }
     val source = state.source
-    if (state.removeBackground && source != null) {
+    Section("Crop") {
+        ToggleRow("Draw crop box", cropping) { cropping = it }
+        Hint(if (cropping) "Drag on the picture to draw the box. Everything outside it is removed."
+            else "Empty space is never printed: the stencil is trimmed to the subject, inside any box.")
+        SecondaryAction(onClick = { state.updateCrop(null) }, enabled = state.crop != null && !state.busy,
+            modifier = Modifier.touchTarget()) { Text("Reset crop") }
+    }
+    if (state.removeBackground && source != null && !cropping) {
         if (state.automaticMask == null) Hint("Finding the subject…")
         else {
             Label("Brush")
@@ -309,6 +316,33 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         ScrubField("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
     }
     if (light.enabled) Hint("3D relief is on. Drag on the picture to move its main light.")
+    if (light.enabled || flat.enabled) {
+        // One control for both renderers: how much of the depth's fine structure (faces, lettering) survives the lighting.
+        val detail = if (light.enabled) light.detail else flat.detail
+        ScrubField("Detail", (detail * 100).roundToInt().toString() + "%", detail, 0f..1f) {
+            if (light.enabled) state.updateLighting(light.copy(detail = it)) else state.updateFlatLighting(flat.copy(detail = it))
+        }
+        Hint("More detail keeps faces and fine texture through the lighting. Less smooths the relief.")
+    }
+    val image = state.source
+    if (image != null) Section("Protect detail") {
+        ToggleRow("Paint protected areas", protecting) {
+            protecting = it
+            if (it) view = WorkspaceView.PREPARED // the brush paints on the prepared view, never on a depth or orbit view
+        }
+        if (protecting) {
+            ChipRow {
+                Choice("Protect", !protectErase) { protectErase = false }
+                Choice("Unprotect", protectErase) { protectErase = true }
+            }
+            ScrubField("Brush size", protectRadius.roundToInt().toString() + " px", protectRadius,
+                1f..maxOf(2f, maxOf(image.width, image.height) / 5f)) { protectRadius = it }
+        }
+        Hint(if (protecting) "Paint over a face or lettering. Marked areas are washed on the picture."
+            else "Protected areas keep their detail: no smoothing in the lighting or the layers, and no bridges cut through them.")
+        SecondaryAction(onClick = { protectDraft = emptyList() }, enabled = protectDraft.isNotEmpty() && !state.busy,
+            modifier = Modifier.touchTarget()) { Text("Clear protected areas") }
+    }
     Section("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
 
     if (flat.enabled) Section("Relight") {

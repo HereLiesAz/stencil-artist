@@ -221,7 +221,9 @@ def main():
         composite = device.save("PNG", "Save PNG", filenames[0])
         with Image.open(composite) as image:
             rgba = image.convert("RGBA")
-            assert rgba.size == (256, 256)
+            # Empty space is never print area: the stencil is trimmed to the subject, never larger than the picture.
+            assert 0 < rgba.size[0] <= 256 and 0 < rgba.size[1] <= 256
+            framed = rgba.size
             assert rgba.getchannel("A").getextrema() == (0, 255), "Subject isolation failed"
             assert len({p[:3] for p in rgba.getdata() if p[3] == 255}) > 1
         archive = device.save("ZIP", "Save ZIP", filenames[1])
@@ -233,7 +235,7 @@ def main():
             manifest = json.loads(pack.read("manifest.json"))
             assert manifest["format"] == "com.hereliesaz.stencilpack"
             assert manifest["order"] == "bottom-to-top"
-            result = Image.new("RGBA", (256, 256))
+            result = Image.new("RGBA", framed)
             for layer in manifest["layers"]:
                 with Image.open(io.BytesIO(pack.read(layer["file"]))) as image:
                     result = Image.alpha_composite(result, image.convert("RGBA"))

@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.hereliesaz.stencilartist.core.CropRect
 import com.hereliesaz.stencilartist.core.MaskPoint
 import com.hereliesaz.stencilartist.core.ViewTransform
 import kotlin.math.roundToInt
@@ -63,6 +65,12 @@ internal sealed interface CanvasGesture {
 
     /** A tap picks the colour under the finger, in image pixels; a drag pans. */
     class Pick(val onPick: (x: Int, y: Int) -> Unit) : CanvasGesture
+
+    /**
+     * One finger drags out the crop box, in image pixels; [box] is the current one, drawn with everything outside it
+     * dimmed. A tap does nothing, and a second finger cancels the drag.
+     */
+    class Crop(val box: CropRect?, val onCrop: (CropRect) -> Unit) : CanvasGesture
 }
 
 /**
@@ -100,6 +108,7 @@ internal fun StudioCanvas(
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var stroke by remember { mutableStateOf(emptyList<MaskPoint>()) }
+    var liveCrop by remember { mutableStateOf<CropRect?>(null) }
     val currentGesture by rememberUpdatedState(gesture)
     val currentView by rememberUpdatedState(view)
     val changeView by rememberUpdatedState(onView)
@@ -175,6 +184,7 @@ internal fun StudioCanvas(
                                 if (pressed >= 2) {
                                     // A second finger cancels the stroke and owns the rest of the gesture.
                                     if (!multi && stroke.isNotEmpty()) { stroke = emptyList(); (mode as? CanvasGesture.Brush)?.onLive?.invoke(emptyList()) }
+                                    liveCrop = null
                                     multi = true
                                     if (event.changes.count { it.pressed && it.previousPressed } >= 2) {
                                         transform(event.calculateCentroid(useCurrent = false), event.calculateZoom(), event.calculatePan(), bounds)
@@ -190,6 +200,10 @@ internal fun StudioCanvas(
                                         mode is CanvasGesture.PlaceLight -> if (moved) {
                                             mode.onPlace(c.position.x, c.position.y, bounds.width.toFloat(), bounds.height.toFloat())
                                         }
+                                        mode is CanvasGesture.Crop -> if (moved) {
+                                            val to = image(c.position)
+                                            liveCrop = CropRect.spanning(start.x, start.y, to.x, to.y, imageW, imageH)
+                                        }
                                         moved -> transform(c.position, 1f, c.position - c.previousPosition, bounds)
                                     }
                                 }
@@ -203,6 +217,7 @@ internal fun StudioCanvas(
                                     mode.onPlace(down.position.x, down.position.y, bounds.width.toFloat(), bounds.height.toFloat())
                                 }
                                 is CanvasGesture.Pick -> if (!moved && inside(start)) mode.onPick(start.x.toInt(), start.y.toInt())
+                                is CanvasGesture.Crop -> liveCrop?.let { mode.onCrop(it) }
                                 CanvasGesture.Pan -> if (!moved) {
                                     val now = down.uptimeMillis
                                     if (now - lastTapAt < viewConfiguration.doubleTapTimeoutMillis &&
@@ -216,6 +231,7 @@ internal fun StudioCanvas(
                             }
                         } finally {
                             if (stroke.isNotEmpty()) { stroke = emptyList(); (mode as? CanvasGesture.Brush)?.onLive?.invoke(emptyList()) }
+                            liveCrop = null
                         }
                     }
                 },
@@ -244,6 +260,20 @@ internal fun StudioCanvas(
                     drawLine(ink, tip, tip + Offset(-side * a, a), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
                 }
                 }
+            }
+            val cropping = gesture as? CanvasGesture.Crop
+            val box = liveCrop ?: cropping?.box
+            if (cropping != null && box != null && imageW > 0) {
+                // The part of the picture that stays is clear; everything else is dimmed, as it will be removed.
+                val (left, top) = rect.toCanvas(box.x0.toFloat(), box.y0.toFloat(), imageW, imageH)
+                val (right, bottom) = rect.toCanvas(box.x1.toFloat(), box.y1.toFloat(), imageW, imageH)
+                val dim = Color.Black.copy(alpha = .55f)
+                drawRect(dim, Offset(rect.left, rect.top), Size(rect.width, top - rect.top))
+                drawRect(dim, Offset(rect.left, bottom), Size(rect.width, rect.bottom - bottom))
+                drawRect(dim, Offset(rect.left, top), Size(left - rect.left, bottom - top))
+                drawRect(dim, Offset(right, top), Size(rect.right - right, bottom - top))
+                drawRect(Color.Black.copy(alpha = .6f), Offset(left, top), Size(right - left, bottom - top), style = Stroke(3.dp.toPx()))
+                drawRect(Color.White, Offset(left, top), Size(right - left, bottom - top), style = Stroke(1.dp.toPx()))
             }
             val brush = gesture as? CanvasGesture.Brush
             if (brush != null && stroke.isNotEmpty() && imageW > 0) {
