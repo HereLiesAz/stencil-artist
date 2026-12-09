@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -78,22 +79,24 @@ data class LightingParams(
 
     /**
      * The one "Detail" control, spent in three places so a small feature (an eye, a lip) is not lost to the
-     * depth: the 3D relief grid gets finer ([meshEdge], [MESH_MIN] to [MESH_MAX] cells on the long edge), the
-     * depth filter reaches less far ([filterStrength]: [smoothing] softened by up to [DETAIL_SOFTENING]), and
-     * [DepthSmoothing.sharpenDetail] boosts what remains. Zero [smoothing] still means raw depth.
+     * depth: the 3D relief grid gets finer ([meshEdge]), the depth filter reaches less far ([filterStrength]),
+     * and [DepthSmoothing.sharpenDetail] boosts what remains. The default, 0.5, is exactly what the app did before
+     * the control existed (a [MESH_DEFAULT]-cell grid and the whole [smoothing]); higher keeps more, lower smooths more.
+     * Zero [smoothing] still means raw depth.
      */
-    val meshEdge: Int get() = (MESH_MIN + (MESH_MAX - MESH_MIN) * detail).roundToInt()
+    val meshEdge: Int get() = (MESH_DEFAULT * 2.5f.pow(2f * (detail - .5f))).roundToInt().coerceIn(MESH_MIN, MESH_MAX)
 
-    /** [smoothing] after [detail] has had its say; 0 only when [smoothing] is 0. */
-    val filterStrength: Float get() = smoothing * (1f - DETAIL_SOFTENING * detail)
+    /** [smoothing] after [detail] has had its say: untouched at 0.5, and 0 only when [smoothing] is 0. */
+    val filterStrength: Float get() = smoothing * (1f - DETAIL_SOFTENING * (detail - .5f))
 
     companion object {
-        /** Cells on the long edge of the relief grid at detail 0 and at detail 1. */
-        const val MESH_MIN = 96
+        /** Cells on the long edge of the relief grid at detail 0.5, the coarsest and the finest. */
+        const val MESH_DEFAULT = 128
+        const val MESH_MIN = 64
         const val MESH_MAX = 320
 
-        /** The share of the depth filter that full detail takes away. */
-        const val DETAIL_SOFTENING = .85f
+        /** How much of the depth filter each unit of detail above 0.5 takes away (and below 0.5 adds). */
+        const val DETAIL_SOFTENING = 1.7f
     }
 
     /** Resolve the legacy key-light controls or the explicitly edited emitter list. */

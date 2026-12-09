@@ -9,6 +9,14 @@ class DetailControlTest {
     private fun image(size: Int) = RgbaImage(size, size, IntArray(size * size) { 0xFF808080.toInt() })
     private fun depth(size: Int) = FloatArray(size * size) { .5f }
 
+    @Test fun theDefaultDetailIsExactlyTheOldBehaviour() {
+        val default = LightingParams()
+        assertEquals(.5f, default.detail)
+        assertEquals(LightingParams.MESH_DEFAULT, default.meshEdge, "the grid was 128 cells before the control existed")
+        assertEquals(default.smoothing, default.filterStrength, "the depth filter was applied whole")
+        assertEquals(LightingParams(smoothing = 1.7f).smoothing, LightingParams(smoothing = 1.7f).filterStrength)
+    }
+
     @Test fun detailSpansTheWholeMeshRange() {
         assertEquals(LightingParams.MESH_MIN, LightingParams(detail = 0f).meshEdge)
         assertEquals(LightingParams.MESH_MAX, LightingParams(detail = 1f).meshEdge)
@@ -19,8 +27,8 @@ class DetailControlTest {
     @Test fun moreDetailFiltersTheDepthLess() {
         val soft = LightingParams(smoothing = 1f, detail = 0f).filterStrength
         val fine = LightingParams(smoothing = 1f, detail = 1f).filterStrength
-        assertEquals(1f, soft)
-        assertTrue(fine in 0f..soft * .2f, "full detail keeps only a sliver of the filter, got $fine")
+        assertTrue(soft > 1f, "less detail smooths more than before")
+        assertTrue(fine in 0f..0.2f, "full detail keeps only a sliver of the filter, got $fine")
         assertEquals(0f, LightingParams(smoothing = 0f, detail = 1f).filterStrength, "raw depth stays raw")
         assertEquals(0f, LightingParams(smoothing = 0f, detail = 0f).filterStrength)
     }
