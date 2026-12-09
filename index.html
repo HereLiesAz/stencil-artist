@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- Content Security Policy. No inline script (register-sw.js registers the service worker), so
+         script-src needs no hash or nonce: only this origin, plus 'wasm-unsafe-eval' to compile
+         WebAssembly (Compose/Skiko, ONNX Runtime Web, zxing-wasm). 'unsafe-inline' is for styles only:
+         this page's <style> and the style attributes Compose writes. connect-src adds the one remote
+         host the app talks to, huggingface.co, which redirects the depth-model download to a CDN under
+         hf.co (observed: us.aws.cdn.hf.co; its Xet bridge also uses cas-bridge.xethub.hf.co), hence
+         https://*.hf.co and https://*.huggingface.co. blob: and data: cover images the app builds and
+         exports. fonts.gstatic.com: Compose for Web fetches a fallback font from Google Fonts for symbols the bundled font lacks (observed). frame-ancestors cannot be set from a meta tag; a host that can send headers should. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob: https://fonts.gstatic.com; media-src 'self' blob:; connect-src 'self' blob: data: https://fonts.gstatic.com https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#151B1D">
+    <meta name="description" content="Turn any image into stencil layers, at any size.">
+    <title>Stencil Artist</title>
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <style>
+        html, body { margin: 0; height: 100%; background: #151b1d; color: #efebe5; overflow: hidden;
+            font-family: system-ui, sans-serif; }
+        /* Shown until the app has drawn its first frame, and all there is if it cannot start. */
+        #loading { position: fixed; inset: 0; display: grid; place-items: center; letter-spacing: 0.2em;
+            text-transform: uppercase; font-size: 0.8rem; color: #bac8c8; }
+    </style>
+</head>
+<body>
+<div id="loading">Stencil Artist</div>
+<noscript>Stencil Artist needs JavaScript and WebAssembly.</noscript>
+<script src="stencil-artist.js"></script>
+<script src="register-sw.js"></script>
+</body>
+</html>
