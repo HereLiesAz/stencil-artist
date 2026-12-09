@@ -76,7 +76,7 @@ object Framing {
     fun crop(image: RgbaImage, frame: CropRect): RgbaImage {
         require(frame.x1 <= image.width && frame.y1 <= image.height) { "the frame is larger than the picture" }
         val out = IntArray(frame.width * frame.height)
-        for (y in 0 until frame.height) System.arraycopy(image.pixels, (frame.y0 + y) * image.width + frame.x0, out, y * frame.width, frame.width)
+        for (y in 0 until frame.height) image.pixels.copyInto(out, y * frame.width, (frame.y0 + y) * image.width + frame.x0, (frame.y0 + y) * image.width + frame.x0 + frame.width)
         return RgbaImage(frame.width, frame.height, out)
     }
 
