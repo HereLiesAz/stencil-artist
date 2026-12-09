@@ -872,7 +872,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
             modifier = Modifier.fillMaxSize(),
         )
-        if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha)
+        if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight)
         CanvasStatus(state, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }

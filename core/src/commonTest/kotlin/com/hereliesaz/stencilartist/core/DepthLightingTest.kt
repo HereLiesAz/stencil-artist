@@ -235,4 +235,20 @@ class DepthServesTheImageTest {
         assertTrue(all.average() in 105.0..165.0, "overall brightness stays near the photo's 140")
         assertTrue(all.all { it in 84..196 }, "bounded: nothing clips")
     }
+
+    @Test
+    fun theBeamGrowsAcrossAndDownOnItsOwn() {
+        val n = 41
+        val dome = FloatArray(n * n) { val x = (it % n - 20) / 20f; val y = (it / n - 20) / 20f; kotlin.math.sqrt(maxOf(0f, 1f - x * x - y * y)) }
+        val src = RgbaImage(n, n, IntArray(n * n) { 0xFF8C8C8C.toInt() })
+        fun at(out: RgbaImage, x: Int, y: Int) = out.pixels[y * n + x] and 255
+        val base = light.copy(elevation = 70f)
+        val wide = DepthLighting.relight(src, dome, base.copy(beamWidth = 2f, beamHeight = .2f))
+        val tall = DepthLighting.relight(src, dome, base.copy(beamWidth = .2f, beamHeight = 2f))
+        // A wide, short beam lights the middle row far more than the middle column's ends, and the reverse.
+        assertTrue(at(wide, 20, 20) >= at(wide, 20, 3), "short beam: the top is out of the pool")
+        assertTrue(at(tall, 20, 20) >= at(tall, 3, 20), "narrow beam: the side is out of the pool")
+        assertTrue(!wide.pixels.contentEquals(tall.pixels), "width and height are separate")
+        assertContentEquals(DepthLighting.relight(src, dome, base).pixels, DepthLighting.relight(src, dome, base.copy(beamWidth = 2f, beamHeight = 2f)).pixels)
+    }
 }

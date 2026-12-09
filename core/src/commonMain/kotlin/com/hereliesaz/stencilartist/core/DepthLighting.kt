@@ -66,6 +66,12 @@ data class LightingParams(
      * (see [DepthSmoothing.sharpenDetail]).
      */
     val detail: Float = .5f,
+    /**
+     * The light's beam on the subject: how wide and how tall the lit pool is, each as a share of the picture and each
+     * set on its own (a slit of light, a wide wash), never one size scaled. [BEAM_OPEN] is no pool at all.
+     */
+    val beamWidth: Float = BEAM_OPEN,
+    val beamHeight: Float = BEAM_OPEN,
 ) {
     init {
         require(azimuth in -180f..180f && elevation in 0f..90f)
@@ -76,6 +82,7 @@ data class LightingParams(
         require(flatMatteMix in 0f..1f)
         require(receiverColor in 0..0xFFFFFF && receiverGap in .01f.. .2f)
         require(smoothing in 0f..2f && detail in 0f..1f)
+        require(beamWidth in BEAM_MIN..BEAM_OPEN && beamHeight in BEAM_MIN..BEAM_OPEN)
     }
 
     /**
@@ -96,6 +103,10 @@ data class LightingParams(
         const val MESH_MIN = 64
         const val MESH_MAX = 320
 
+        /** The narrowest beam, as a share of the picture, and the value that means the light is not a beam at all. */
+        const val BEAM_MIN = .1f
+        const val BEAM_OPEN = 2f
+
         /** [extrusionThickness] at depth range 1. */
         const val DEPTH_RANGE_UNIT = .05f
 
@@ -115,6 +126,9 @@ data class LightingParams(
 
     fun withDepthRange(range: Float): LightingParams =
         copy(extrusionThickness = (range * DEPTH_RANGE_UNIT).coerceIn(.0001f, 1f))
+
+    /** Whether the light is a beam: its pool is narrower than the picture can be in at least one direction. */
+    val beamed: Boolean get() = beamWidth < BEAM_OPEN || beamHeight < BEAM_OPEN
 
     /** Resolve the legacy key-light controls or the explicitly edited emitter list. */
     fun sceneLights(): List<SceneLight> = lights ?: listOf(SceneLight(azimuth = azimuth, elevation = elevation, intensity = intensity))
@@ -296,6 +310,14 @@ object DepthLighting {
     }
     private const val MIN_REFERENCE_SHADE = .05f
 
+    /** Squared distance (in beam radii) inside which the beam is at full strength. */
+    private const val BEAM_CORE = .3f
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
     /**
      * The absolute illumination ([LightingParams.ambient] + intensity x diffuse) the light puts on each visible pixel
      * of a surface made from [depth], 0 on hidden pixels; null when nothing is visible. Both the relight and the
@@ -343,13 +365,26 @@ object DepthLighting {
             }
         }
         val shade = FloatArray(depth.size)
+        // The beam's pool is centred on the subject and sized as a share of the picture, width and height apart.
+        var minX = w; var maxX = -1; var minY = h; var maxY = -1
+        if (params.beamed) for (y in 0 until h) for (x in 0 until w) if (visible(y * w + x)) {
+            if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y
+        }
+        val poolX = (minX + maxX) / 2f
+        val poolY = (minY + maxY) / 2f
+        val reachX = (w * params.beamWidth / 2f).coerceAtLeast(1f)
+        val reachY = (h * params.beamHeight / 2f).coerceAtLeast(1f)
         for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x
             if (!visible(i)) continue
             val dx = gradient(i, if (x > 0) i - 1 else -1, if (x + 1 < w) i + 1 else -1) * scale
             val dy = gradient(i, if (y > 0) i - w else -1, if (y + 1 < h) i + w else -1) * scale
             val diffuse = (-dx * lightX - dy * lightY + lightZ) / sqrt(dx * dx + dy * dy + 1f)
-            shade[i] = params.ambient + params.intensity * maxOf(0f, diffuse)
+            val pool = if (!params.beamed) 1f else {
+                val nx = (x - poolX) / reachX; val ny = (y - poolY) / reachY
+                1f - smoothstep(BEAM_CORE, 1f, nx * nx + ny * ny)
+            }
+            shade[i] = params.ambient + params.intensity * maxOf(0f, diffuse) * pool
         }
         return shade
     }

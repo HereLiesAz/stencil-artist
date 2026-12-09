@@ -296,37 +296,35 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
             }
         }
     }
-    val views = lightViews(state)
-    if (views.size > 1 && (StudioTool.LIGHT in advanced || shownView(state) != WorkspaceView.PREPARED)) Section("Show") {
-        ChipRow {
-            for (option in views) {
-                val name = when (option) {
-                    WorkspaceView.PREPARED -> "Image"
-                    WorkspaceView.DEPTH -> "Depth map"
-                    else -> option.label
-                }
-                Choice(name, shownView(state) == option) { view = option }
+    if (flat.enabled) {
+        // What the light does, in the order a person reaches for it: how strong, how deep, how fine, how wide a beam.
+        Section("Light") {
+            Hint("Drag on the picture to aim the light.")
+            ScrubField("Intensity", oneDecimal(flat.intensity), flat.intensity, 0f..2f) {
+                lightPoke++; state.updateFlatLighting(flat.copy(intensity = it))
+            }
+            ScrubField("Depth range", oneDecimal(flat.depthRange), flat.depthRange, 0f..3f) {
+                lightPoke++; state.updateFlatLighting(flat.withDepthRange(it))
+            }
+            ScrubField("Detail", (flat.detail * 100).roundToInt().toString() + "%", flat.detail, 0f..1f) {
+                state.updateFlatLighting(flat.copy(detail = it))
             }
         }
-    }
-    if (flat.enabled) {
-        Hint("Drag on the picture to move the light.")
-        ScrubField("Intensity", oneDecimal(flat.intensity), flat.intensity, 0f..2f) {
-            lightPoke++; state.updateFlatLighting(flat.copy(intensity = it))
+        Section("Beam") {
+            BeamPad(flat.beamWidth, flat.beamHeight, { width, height ->
+                lightPoke++; state.updateFlatLighting(flat.copy(beamWidth = width, beamHeight = height))
+            })
+            Hint(if (flat.beamed) "Drag the corner. Across and down are set apart." else "Drag inside the pad to narrow the beam. Across and down are set apart.")
         }
-        ScrubField("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
     }
-    if (light.enabled) Hint("3D relief is on. Drag on the picture to move its main light.")
-    if (light.enabled || flat.enabled) {
-        // One control for both renderers: how much of the depth's fine structure (faces, lettering) survives the lighting.
-        val detail = if (light.enabled) light.detail else flat.detail
-        ScrubField("Detail", (detail * 100).roundToInt().toString() + "%", detail, 0f..1f) {
-            if (light.enabled) state.updateLighting(light.copy(detail = it)) else state.updateFlatLighting(flat.copy(detail = it))
+    if (light.enabled) {
+        Hint("3D relief is on. Drag on the picture to move its main light.")
+        ScrubField("Detail", (light.detail * 100).roundToInt().toString() + "%", light.detail, 0f..1f) {
+            state.updateLighting(light.copy(detail = it))
         }
-        Hint("More detail keeps faces and fine texture through the lighting. Less smooths the relief.")
     }
     val image = state.source
-    if (image != null) Section("Protect detail") {
+    if (image != null) Group("Protect detail", startOpen = protecting) {
         ToggleRow("Paint protected areas", protecting) {
             protecting = it
             if (it) view = WorkspaceView.PREPARED // the brush paints on the prepared view, never on a depth or orbit view
@@ -344,29 +342,38 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         SecondaryAction(onClick = { protectDraft = emptyList() }, enabled = protectDraft.isNotEmpty() && !state.busy,
             modifier = Modifier.touchTarget()) { Text("Clear protected areas") }
     }
-    Section("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
-
-    if (flat.enabled) Section("Relight") {
+    Group("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
+    if (flat.enabled) Group("Fine tuning") {
+        ScrubField("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
         ScrubField("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
             lightPoke++; state.updateFlatLighting(flat.copy(azimuth = it))
         }
         ScrubField("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
             lightPoke++; state.updateFlatLighting(flat.copy(elevation = it))
         }
-        ScrubField("Depth range", oneDecimal(flat.depthRange), flat.depthRange, 0f..3f) {
-            state.updateFlatLighting(flat.withDepthRange(it))
-        }
-        Hint("Widens or narrows the gap between the nearest and furthest parts of the subject. Depth shades the picture's own light; it never replaces it.")
         ScrubField("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
             state.updateFlatLighting(flat.copy(flatMatteMix = it))
         }
-        Hint("Matte mix swaps image colour for white so the new light shows in dark areas. It shades; it casts no shadows.")
+        Hint("Matte mix swaps image colour for white so the new light shows in dark areas.")
         ToggleRow("Reverse depth", flat.reverseDepth) { state.updateFlatLighting(flat.copy(reverseDepth = it)) }
     }
-    if (light.enabled) Section("3D scene") { ReliefControls(state, ui) }
-    if (light.enabled || flat.enabled) Section("Depth") { DepthControls(state, ui) }
+    if (light.enabled || flat.enabled) Group("Depth editor") { DepthControls(state, ui) }
 
     Advanced(StudioTool.LIGHT in advanced, { advanced = if (it) advanced + StudioTool.LIGHT else advanced - StudioTool.LIGHT }) {
+        val views = lightViews(state)
+        if (views.size > 1) Section("Show") {
+            ChipRow {
+                for (option in views) {
+                    val name = when (option) {
+                        WorkspaceView.PREPARED -> "Image"
+                        WorkspaceView.DEPTH -> "Depth map"
+                        else -> option.label
+                    }
+                    Choice(name, shownView(state) == option) { view = option }
+                }
+            }
+        }
+        if (light.enabled) Section("3D scene") { ReliefControls(state, ui) }
         if (flat.enabled || (light.enabled && light.useSourceTexture)) OriginalLightControls(state)
         Section("After lighting") { ImageAdjustmentEditor(state.preparedAdjustments, state::updatePreparedAdjustments) }
     }

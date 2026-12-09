@@ -102,6 +102,9 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  * byte-for-byte what it was before they existed, and one without a tail reads with neither. (An older build cannot
  * read a checkpoint that has one.)
  *
+ * The beam of each light (width and height, as shares of the picture) is a second optional tail after the protect
+ * strokes: four floats, flat then 3D, written only when either light is a beam. Absent, both are open.
+ *
  * v4 (current) is v3 plus each lighting block's depth smoothing and relief detail, which v3 dropped (a custom
  * detail reset on reopen). v3 files still read, with those two at their defaults.
  *
@@ -160,11 +163,16 @@ internal object WorkspaceCodec {
         string(sourceKey)
         writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
-        if (value.stencil.crop != null || value.stencil.protectStrokes.isNotEmpty()) {
+        val beamed = value.stencil.flatLighting.beamed || value.stencil.lighting.beamed
+        if (value.stencil.crop != null || value.stencil.protectStrokes.isNotEmpty() || beamed) {
             val box = value.stencil.crop
             bool(box != null)
             if (box != null) writeCrop(box)
             list(value.stencil.protectStrokes) { element -> writeMaskStroke(element) }
+            if (beamed) {
+                float(value.stencil.flatLighting.beamWidth); float(value.stencil.flatLighting.beamHeight)
+                float(value.stencil.lighting.beamWidth); float(value.stencil.lighting.beamHeight)
+            }
         }
     }.finish()
 
@@ -208,15 +216,19 @@ internal object WorkspaceCodec {
         val ui = readStudioUiSnapshot()
         var crop: CropRect? = null
         var protect: List<MaskStroke> = emptyList()
+        var beams: List<Float>? = null
         if (!done()) {
             if (bool()) crop = readCrop()?.within(source.width, source.height)
             protect = list { readMaskStroke() }.filterNotNull()
+            if (!done()) beams = List(4) { float(LightingParams.BEAM_MIN, LightingParams.BEAM_OPEN, LightingParams.BEAM_OPEN) }
         }
         if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
         WorkspaceSnapshot(
             stencil.copy(
                 crop = crop,
                 protectStrokes = protect,
+                flatLighting = beams?.let { stencil.flatLighting.copy(beamWidth = it[0], beamHeight = it[1]) } ?: stencil.flatLighting,
+                lighting = beams?.let { stencil.lighting.copy(beamWidth = it[2], beamHeight = it[3]) } ?: stencil.lighting,
                 shownSheet = stencil.shownSheet?.takeIf { it >= 0 },
                 pickCount = stencil.pickCount.coerceIn(1, ColorParams.MAX_SHEETS),
                 strokeWidthPixels = stencil.strokeWidthPixels.coerceIn(

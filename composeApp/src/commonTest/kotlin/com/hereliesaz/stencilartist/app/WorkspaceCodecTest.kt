@@ -1,5 +1,6 @@
 package com.hereliesaz.stencilartist.app
 
+import com.hereliesaz.stencilartist.core.LightingParams
 import com.hereliesaz.stencilartist.core.*
 import com.hereliesaz.stencilartist.core.export.Paper
 import com.hereliesaz.stencilartist.core.paint.PaintMode
@@ -277,6 +278,21 @@ class WorkspaceCodecTest {
             assertEquals(strokes, read.stencil.protectStrokes)
             assertEquals(box, read.stencil.crop)
         }
+    }
+
+    @Test fun aBeamsWidthAndHeightSurviveTheRoundTripAndAnOpenBeamWritesNothing() {
+        val plain = populated()
+        val open = WorkspaceCodec.encode(plain, "k")
+        val beamed = plain.copy(stencil = plain.stencil.copy(
+            flatLighting = plain.stencil.flatLighting.copy(beamWidth = .4f, beamHeight = 1.5f),
+            lighting = plain.stencil.lighting.copy(beamWidth = .8f, beamHeight = .2f)))
+        val encoded = WorkspaceCodec.encode(beamed, "k")
+        assertTrue(encoded.startsWith(open), "the beam is a tail: nothing before it changes")
+        val read = WorkspaceCodec.decode(encoded, WorkspaceCodec.encodeSource(image)).stencil
+        assertEquals(.4f, read.flatLighting.beamWidth); assertEquals(1.5f, read.flatLighting.beamHeight)
+        assertEquals(.8f, read.lighting.beamWidth); assertEquals(.2f, read.lighting.beamHeight)
+        val openRead = WorkspaceCodec.decode(open, WorkspaceCodec.encodeSource(image)).stencil
+        assertEquals(LightingParams.BEAM_OPEN, openRead.flatLighting.beamWidth)
     }
 
     @Test fun noProtectedAreaWritesNothingExtra() {
