@@ -44,7 +44,7 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
 
     private fun render(light: LightingParams, width: Int, height: Int, yaw: Float, pitch: Float, frontal: Boolean, shadowOnly: Boolean = false): RgbaImage {
         if (world.isEmpty() && !light.receiverEnabled) return if (frontal) source else RgbaImage(width, height, IntArray(width * height))
-        val receiverZ = (world.minOfOrNull { it.z } ?: -light.extrusionThickness) - light.receiverGap
+        val receiverZ = (world.minOfOrNull { it.z } ?: -LightingParams.SLAB) - light.receiverGap
         val receiver = if (light.receiverEnabled) listOf(
             V(-source.width / (2f * scale), source.height / (2f * scale), receiverZ),
             V(-source.width / (2f * scale), -source.height / (2f * scale), receiverZ),
@@ -336,7 +336,7 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
                 for (i in samples.indices) if (guarded[i] && mask[i]) samples[i] = fine[i]
             }
             return ReliefScene(source, ReliefMesh.build(w, h, mask, samples,
-                thickness = light.extrusionThickness, relief = light.depthStrength / 10f, reverseDepth = light.reverseDepth),
+                thickness = LightingParams.SLAB, relief = (light.depthStrength / 10f * light.depthRange).coerceAtMost(1f), reverseDepth = light.reverseDepth),
                 smoothShading = light.smoothing > 0f)
         }
     }

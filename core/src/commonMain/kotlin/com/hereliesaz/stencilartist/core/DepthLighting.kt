@@ -95,9 +95,25 @@ data class LightingParams(
         const val MESH_MIN = 64
         const val MESH_MAX = 320
 
+        /** [extrusionThickness] at depth range 1. */
+        const val DEPTH_RANGE_UNIT = .05f
+
+        /** The fixed solid behind the 3D relief; the depth range, not the slab, is what the artist sets. */
+        const val SLAB = .05f
+
         /** How much of the depth filter each unit of detail above 0.5 takes away (and below 0.5 adds). */
         const val DETAIL_SOFTENING = 1.7f
     }
+
+    /**
+     * The "Depth range" control: how far apart the nearest and furthest parts of the subject are pushed (0 flat,
+     * 1 as inferred, up to 3 exaggerated). It multiplies the relief of both renderers. Stored in [extrusionThickness]
+     * (the old slab thickness) so saved workspaces keep their layout: the old default, [DEPTH_RANGE_UNIT], is range 1.
+     */
+    val depthRange: Float get() = extrusionThickness / DEPTH_RANGE_UNIT
+
+    fun withDepthRange(range: Float): LightingParams =
+        copy(extrusionThickness = (range * DEPTH_RANGE_UNIT).coerceIn(.0001f, 1f))
 
     /** Resolve the legacy key-light controls or the explicitly edited emitter list. */
     fun sceneLights(): List<SceneLight> = lights ?: listOf(SceneLight(azimuth = azimuth, elevation = elevation, intensity = intensity))
@@ -264,6 +280,11 @@ object DepthLighting {
         return relightPrepared(image, kept, params)
     }
 
+    /** The most a pixel's own light can be dimmed or lifted by depth; nothing clips at the top for an ordinary photo. */
+    private const val MIN_GAIN = .5f
+    private const val MAX_GAIN = 1.4f
+    private const val MIN_REFERENCE_SHADE = .05f
+
     private fun relightPrepared(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {
         val w = image.width
         val h = image.height
@@ -287,7 +308,7 @@ object DepthLighting {
         val range = ((hi - lo) / 255f).coerceAtLeast(.15f)
         // At strength 3 a full normalized ramp rises 1.05 image widths, rather than the
         // old ~0.28. Divide by the actual sample distance even at silhouette boundaries.
-        val scale = .35f * params.depthStrength * max(w, h) / range *
+        val scale = .35f * params.depthStrength * params.depthRange * max(w, h) / range *
             (if (params.reverseDepth) -1f else 1f)
         val az = params.azimuth * PI / 180.0
         val el = params.elevation * PI / 180.0
@@ -306,21 +327,31 @@ object DepthLighting {
                 else -> 0f
             }
         }
+        // Depth adds to the picture's own light; it never replaces it. Each pixel's shade is measured against what
+        // a flat, camera-facing surface would get from the same light, so a flat subject (or depth range 0) changes
+        // nothing, a slope toward the light lifts the picture and a slope away dims it, and the gain is bounded so a
+        // face can't be blown to white or crushed to black.
+        val reference = (params.ambient + params.intensity * lightZ).coerceAtLeast(MIN_REFERENCE_SHADE)
+        val shade = FloatArray(depth.size)
         for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x
+            if (!visible(i)) continue
+            val dx = gradient(i, if (x > 0) i - 1 else -1, if (x + 1 < w) i + 1 else -1) * scale
+            val dy = gradient(i, if (y > 0) i - w else -1, if (y + 1 < h) i + w else -1) * scale
+            val diffuse = (-dx * lightX - dy * lightY + lightZ) / sqrt(dx * dx + dy * dy + 1f)
+            shade[i] = params.ambient + params.intensity * maxOf(0f, diffuse)
+        }
+        for (i in depth.indices) {
             val original = image.pixels[i]
             if (!visible(i)) {
                 output[i] = original
                 continue
             }
-            val dx = gradient(i, if (x > 0) i - 1 else -1, if (x + 1 < w) i + 1 else -1) * scale
-            val dy = gradient(i, if (y > 0) i - w else -1, if (y + 1 < h) i + w else -1) * scale
-            val diffuse = (-dx * lightX - dy * lightY + lightZ) / sqrt(dx * dx + dy * dy + 1f)
-            val illumination = params.ambient + params.intensity * maxOf(0f, diffuse)
+            val gain = (shade[i] / reference).coerceIn(MIN_GAIN, MAX_GAIN)
             fun channel(shift: Int): Int {
                 val rgb = (original ushr shift) and 255
                 val material = rgb + (255 - rgb) * params.flatMatteMix
-                return (material * illumination).roundToInt().coerceIn(0, 255)
+                return (material * gain).roundToInt().coerceIn(0, 255)
             }
             output[i] = (original and 0xFF000000.toInt()) or
                 (channel(16) shl 16) or (channel(8) shl 8) or channel(0)

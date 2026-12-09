@@ -1194,7 +1194,12 @@ class StencilState(
                 val drawn = Framing.frame(litFull, cropBox, excludedFull)?.takeUnless { it.isWhole(litFull.width, litFull.height) }
                 val lit = if (drawn != null) Framing.crop(litFull, drawn) else litFull
                 val excluded = if (drawn != null) excludedFull?.let { Framing.crop(it, litFull.width, drawn) } else excludedFull
-                val protect = if (drawn != null) guard?.let { Framing.crop(it, litFull.width, drawn) } else guard
+                // Depth informs the stencil: where it is in play, its nearest part keeps detail like a painted area does.
+                val nearFull = if (effectiveDepth != null)
+                    ProtectedAreas.nearest(compensated, effectiveDepth) else null
+                val edgesFull = if (effectiveDepth != null) ProtectedAreas.depthEdges(compensated, effectiveDepth) else null
+                val keepFull = ProtectedAreas.union(ProtectedAreas.union(guard, nearFull), edgesFull)
+                val protect = if (drawn != null) keepFull?.let { Framing.crop(it, litFull.width, drawn) } else keepFull
                 profileStage("prepared_adjustments_ms")
                 markStage(0.60f)
                 // The filtered prepared image feeds every separator, paint plan, island and export.

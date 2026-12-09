@@ -113,6 +113,9 @@ Rules written after corrections. Read at the start of every session on this repo
 - A mask that must reach several stages (lighting, separation, bridging) is computed once from authored strokes in source space and cropped with the picture to the frame; pass the same array down rather than re-deriving it per stage.
 - Brush coordinates are in the pixels of the bitmap shown: paint protection on the whole source, not on the framed result.
 
+## Depth serves the image
+- Depth is not a place to go. It shades the picture's own light (gain against a flat surface's shade, bounded 0.5..1.4) and it tells the separators where the near detail is. A control that stacks depth behind the subject helps no one: "Depth range" widens or narrows near-to-far.
+- Test: a flat subject, and depth range 0, leave the picture untouched; no mid-grey is ever blown to white or crushed to black.
 ## 2026-12-09 — A scrub needs room to scrub
 
 - A scrub field is changed by dragging its number sideways. Right-aligned at the screen edge it had a few dp to travel rightward, so an increase moved the value by almost nothing (and the system back gesture lives there). Any control operated by a drag needs travel on both sides; check where the finger can go, not only that the gesture is wired.
