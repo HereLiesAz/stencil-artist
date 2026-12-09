@@ -508,18 +508,18 @@ Notes on F (2026-12-02):
 - [x] #108: menu rows are full-width targets; Projects header wraps into rows; Hero audit also runs when its screen leaves early; `ConveyConventionTest` strips comments, resolves wildcard/alias imports, allows spaced calls, and ties each audit to one Hero.
 - [ ] Verify in CI (nothing here was compiled or run).
 
-## Four changes (2026-12-09) — PLAN, awaiting approval
+## Four changes (2026-12-09)
 
-Findings (read-only investigation; nothing built or changed yet):
-- Tool order is SUBJECT, COLOUR, LIGHT, EDGES, CHECK (`StudioTools.kt`). `remake` already lights before it separates; only the tool order and the lessons say colour first.
-- Relief detail is lost by design: the 3D mesh is a fixed `GRID_EDGE = 128` cells on the long edge (`ReliefScene.prepare`), depth is guided-filtered by `smoothing` (default 1), the flat relight filters at `longest/100 * smoothing` px, and `detail` (0.5) is "automatic, no control". Faces fall under one grid cell.
-- Print area is `printWidthMm x printWidthMm * height/width` of the whole stencil raster, so empty margin around the subject is priced as paper. `Tiling` skips blank pages but the grid is anchored to the full frame. No crop exists anywhere.
-- The "1/2" button sets `wipe = .5`, a clipped reveal of one picture. Before `daffc93` (Rebuild the studio, 2026-12-02) `Preview` drew two labelled panes in a `Row` ("Source" | "Stencil"/"Prepared image"), each the whole image, sharing one `ViewTransform` (zoom and pan). Chips said "Side by side" / "Result only".
+Findings (read-only investigation first):
+- `remake` already lights before it separates (`original_light_ms`, `lighting_ms`, `prepared_adjustments_ms`, then `separation_ms`); the Colour tool comes before Light in the UI because colour is considered first (lessons 2026-11-24). Decision (user): keep the tool order; lighting stays ahead of layer-making. Pinned by `PipelineOrderTest`.
+- Relief detail was lost by design: a fixed 128-cell relief grid, a depth filter at full strength, and a "detail" parameter with no control.
+- Print area was the whole raster's size, so empty margin was paper. No crop existed.
+- "1/2" was a clipped reveal of one picture; before `daffc93` the studio drew two labelled whole panes under one zoom and pan.
 
-Proposed work (each with a regression test, docs and a lessons entry):
-- [ ] 1. Light before Colour: `StudioTool` order SUBJECT, LIGHT, COLOUR, EDGES, CHECK; keep saved `step` numbers stable (`ofStep` unchanged); tutorial, Convey gates and browser/Android workflow scripts follow the new order. Supersedes lessons 2026-11-24 "Paint choices precede image rendering"; record the reversal.
-- [ ] 2. Level of detail: one user control "Detail" (0..1) in the Light tray, saved in the workspace (format v5, older saves read a default equal to today's behaviour). It drives mesh grid edge (128 up to 512), depth smoothing radius/epsilon, fine-detail gain, and flat-relight filter reach together. Core: `LightingParams.meshEdge`; `ReliefMesh.MAX_EDGE` raised with a triangle budget guard. Tests: a small bright feature (eye) survives at high detail and is smoothed away at low detail, in both renderers.
-- [ ] 3. Crop + no print area for empty space: a crop rectangle (drag handles, aspect free) on the Subject tool, applied first in `remake`, so isolation, depth and every sheet see only the crop; `Auto-trim` snaps the crop to the subject's opaque bounds; print width/height, tiling, PDF, SVG/DXF/HPGL/G-code and PNG use the cropped/trimmed frame. Pixels with alpha 0 are never assigned to any sheet. Tests: trimmed frame size, no sheet coverage of transparent pixels, tiling page count shrinks, workspace round trip.
-- [ ] 4. Side by side: restore the pre-`daffc93` display. "1/2" shows two labelled panes ("Original" | "Stencil") in a Row, both the whole image under one shared `ViewTransform`, drawing happens only on the stencil pane; the divider wipe stays out. Tests: shared view, labels, pane count, button state.
-
-Open questions are in the chat message.
+Done (UNBUILT and UNRUN: Gradle cannot resolve plugins in the authoring sandbox; CI is the first compile and the first test run):
+- [x] 1. Lighting before layers: no code change needed; `PipelineOrderTest` guards stage order, that the separators and paint plan read the lit picture, and that crop and frame come first.
+- [x] 2. One Detail control (Light tray, 0 to 100%, both renderers). `LightingParams.meshEdge` (64 to 320 cells; 128 at the default 0.5) and `filterStrength` (smoothing softened above 0.5 detail, strengthened below); 0.5 reproduces the previous output exactly, zero smoothing stays raw. `ReliefMesh.MAX_EDGE` follows `MESH_MAX`. Tests: `DetailControlTest`.
+- [x] 3. Crop and frame. `CropRect` and `Framing` in core; `StencilState.crop` (drawn in the Subject tool, undoable, saved as an optional checkpoint tail with no version bump) is applied with the mask; `StencilState.frame` trims everything downstream to the drawn pixels plus a 2 px margin, so print size, tiling, vector and PNG exports, and every sheet cover the subject alone. Outside the crop is excluded from every sheet even if closing would fill it. Tests: `FramingTest`, codec crop tests, `PipelineOrderTest`, state test.
+- [x] 4. Side by side: "1/2" shows two labelled whole panes (Original | result) under one shared view; painting, light and colour tools act on the result pane. Test: `CanvasGeometry.sideBySide`.
+- [ ] Verify in CI. Visual and touch checks need a device: the crop drag, the dimming overlay, two-pane pinch and pan, and a face lit at Detail 100% against 50%.
+- [ ] Not done on purpose: the stencil exports of an old project made before the frame existed are unchanged until the project is reopened (the frame is derived each time the stencil is made).

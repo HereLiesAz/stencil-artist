@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.ColorSeparator
+import com.hereliesaz.stencilartist.core.CropRect
+import com.hereliesaz.stencilartist.core.Framing
 import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.Tones
 import com.hereliesaz.stencilartist.core.Base
