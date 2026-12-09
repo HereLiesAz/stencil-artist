@@ -354,7 +354,6 @@ private const val EDIT_SETTLE_MS = 250L
 /** First run, or nothing open: one line and one action. */
 @Composable
 private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () -> Unit, onHelp: () -> Unit) {
-    HeroAudit("Start")
     Box(Modifier.fillMaxSize().checkerboard(), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.l)) {
             Text("Stencil Artist", style = MaterialTheme.typography.displaySmall)
@@ -376,6 +375,8 @@ private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () ->
             }
         }
     }
+    // After the Hero, so it is disposed first and the Hero is still registered when it audits on the way out.
+    HeroAudit("Start")
 }
 
 /** The studio: top bar, the canvas, and the active tool's tray. */

@@ -167,8 +167,14 @@ internal fun ScrubField(
         if (unit.isNotEmpty()) Text(unit, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = Space.s))
         ScrubNumber(title, value * scale, range.start * scale..range.endInclusive * scale, { onChange(it / scale) }, places, "", Modifier, step?.times(scale))
+        // A scrub is a drag from the number, and a finger cannot go past the screen's edge: without this room a drag
+        // to the right (an increase) has a few dp to travel, and the system back gesture lives there too.
+        Spacer(Modifier.width(SCRUB_ROOM))
     }
 }
+
+/** Space kept to the right of a scrub number, so it can be dragged upward as far as it can be dragged downward. */
+internal val SCRUB_ROOM = 96.dp
 
 /** A scrub field in the app's ink: a number held in a circle, never the accent. */
 @Composable
