@@ -16,7 +16,7 @@ class ReliefMesh private constructor(
 ) {
     companion object {
         /** Keep the first mesh implementation bounded independently of source/export resolution. */
-        const val MAX_EDGE = 256
+        const val MAX_EDGE = LightingParams.MESH_MAX
 
         /**
          * Extrude occupied mask cells backward to a flat cap at -[thickness]. Front heights are

@@ -59,7 +59,7 @@ data class LightingParams(
      */
     val smoothing: Float = 1f,
     /**
-     * 3D scene only, automatic (no control): multi-scale detail. 0 leaves the relief as is. Above 0, broad forms are smoothed with a
+     * The "Detail" control (see [meshEdge]): multi-scale detail. 0 leaves the relief as is. Above 0, broad forms are smoothed with a
      * wide edge-preserving filter and the fine detail left over is boosted, by `1 + 2 * detail`
      * (see [DepthSmoothing.sharpenDetail]).
      */
@@ -74,6 +74,26 @@ data class LightingParams(
         require(flatMatteMix in 0f..1f)
         require(receiverColor in 0..0xFFFFFF && receiverGap in .01f.. .2f)
         require(smoothing in 0f..2f && detail in 0f..1f)
+    }
+
+    /**
+     * The one "Detail" control, spent in three places so a small feature (an eye, a lip) is not lost to the
+     * depth: the 3D relief grid gets finer ([meshEdge], [MESH_MIN] to [MESH_MAX] cells on the long edge), the
+     * depth filter reaches less far ([filterStrength]: [smoothing] softened by up to [DETAIL_SOFTENING]), and
+     * [DepthSmoothing.sharpenDetail] boosts what remains. Zero [smoothing] still means raw depth.
+     */
+    val meshEdge: Int get() = (MESH_MIN + (MESH_MAX - MESH_MIN) * detail).roundToInt()
+
+    /** [smoothing] after [detail] has had its say; 0 only when [smoothing] is 0. */
+    val filterStrength: Float get() = smoothing * (1f - DETAIL_SOFTENING * detail)
+
+    companion object {
+        /** Cells on the long edge of the relief grid at detail 0 and at detail 1. */
+        const val MESH_MIN = 96
+        const val MESH_MAX = 320
+
+        /** The share of the depth filter that full detail takes away. */
+        const val DETAIL_SOFTENING = .85f
     }
 
     /** Resolve the legacy key-light controls or the explicitly edited emitter list. */
@@ -232,8 +252,8 @@ object DepthLighting {
         val smoothed = if (params.smoothing > 0f) {
             val weight = FloatArray(depth.size) { if (image.pixels[it] ushr 24 != 0) 1f else 0f }
             DepthSmoothing.smooth(depth, weight, image.width, image.height,
-                radius = (max(image.width, image.height) / 100f * params.smoothing).roundToInt().coerceIn(1, 24),
-                epsilon = DepthSmoothing.epsilon(params.smoothing))
+                radius = (max(image.width, image.height) / 100f * params.filterStrength).roundToInt().coerceIn(1, 24),
+                epsilon = DepthSmoothing.epsilon(params.filterStrength))
         } else depth
         return relightPrepared(image, smoothed, params)
     }

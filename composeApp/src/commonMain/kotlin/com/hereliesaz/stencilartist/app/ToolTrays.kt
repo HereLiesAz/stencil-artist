@@ -309,6 +309,14 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         ScrubField("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
     }
     if (light.enabled) Hint("3D relief is on. Drag on the picture to move its main light.")
+    if (light.enabled || flat.enabled) {
+        // One control for both renderers: how much of the depth's fine structure (faces, lettering) survives the lighting.
+        val detail = if (light.enabled) light.detail else flat.detail
+        ScrubField("Detail", (detail * 100).roundToInt().toString() + "%", detail, 0f..1f) {
+            if (light.enabled) state.updateLighting(light.copy(detail = it)) else state.updateFlatLighting(flat.copy(detail = it))
+        }
+        Hint("More detail keeps faces and fine texture through the lighting. Less smooths the relief.")
+    }
     Section("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
 
     if (flat.enabled) Section("Relight") {
