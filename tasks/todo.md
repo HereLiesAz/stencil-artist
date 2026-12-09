@@ -556,3 +556,10 @@ Proposed:
 - [ ] Drop "Show" depth views and the separate 3D scene mode from the tray; keep the relief preview only as a lit result of the same pipeline.
 - [ ] Core tests: relight keeps mean luminance, never clips a mid-grey face to white; depth-range 0 equals no relight; separator with depth keeps a near feature a far one loses.
 - [ ] Codec: unchanged layout; old extrusion/receiver values read and ignored.
+
+## Depth serves the image (2026-12-09) — built on main after #121 (UNBUILT; CI is the first run)
+- [x] Relight is a bounded gain against a flat surface's shade (`DepthLighting`); flat subject or range 0 = unchanged.
+- [x] "Extrusion thickness" is now "Depth range" (stored in the old field; default unchanged); the slab is fixed (`LightingParams.SLAB`).
+- [x] Depth informs layers and bridges: `ProtectedAreas.nearest` keeps the nearest 35% like a painted area.
+- [x] 3D scene and the Show views moved under Advanced (Light tray).
+- [ ] Verify in CI; on a device, the portrait that blew out. Not done: snapping layer edges to depth discontinuities.

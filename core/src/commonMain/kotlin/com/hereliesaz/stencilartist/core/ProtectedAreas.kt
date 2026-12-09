@@ -32,4 +32,44 @@ object ProtectedAreas {
             }
         })
     }
+
+    /**
+     * Depth informs the stencil: the nearest part of the subject (a face, a hand) is where the eye looks, so the
+     * layers keep its detail and the bridges go round it, exactly as for a painted protected area. Null when the
+     * subject has no real depth to speak of (its near-to-far spread is under [MIN_SPREAD]) or nothing is visible.
+     */
+    fun nearest(source: RgbaImage, depth: FloatArray, fraction: Float = NEAR_FRACTION): BooleanArray? {
+        require(depth.size == source.pixels.size) { "Depth doesn't match the image" }
+        val histogram = IntArray(256)
+        var count = 0
+        for (i in depth.indices) if (source.pixels[i] ushr 24 != 0) {
+            histogram[(depth[i].coerceIn(0f, 1f) * 255f).toInt()]++
+            count++
+        }
+        if (count == 0) return null
+        fun percentile(rank: Int): Int {
+            var n = 0
+            for (i in histogram.indices) { n += histogram[i]; if (n > rank) return i }
+            return 255
+        }
+        val far = percentile((count - 1) / 50)
+        val near = percentile((count - 1) - (count - 1) / 50)
+        if ((near - far) / 255f < MIN_SPREAD) return null
+        val cut = percentile(((count - 1) * (1f - fraction)).toInt())
+        val mask = BooleanArray(depth.size) { source.pixels[it] ushr 24 != 0 && (depth[it].coerceIn(0f, 1f) * 255f).toInt() >= cut }
+        return mask.takeIf { m -> m.any { it } }
+    }
+
+    /** Both masks together: a pixel is kept if either keeps it. Either may be null. */
+    fun union(a: BooleanArray?, b: BooleanArray?): BooleanArray? = when {
+        a == null -> b
+        b == null -> a
+        else -> BooleanArray(a.size) { a[it] || b[it] }
+    }
+
+    /** The share of the subject, nearest first, that depth keeps detail in. */
+    const val NEAR_FRACTION = .35f
+
+    /** A subject flatter than this (normalised depth, 2%..98% of its pixels) has no near part worth keeping. */
+    const val MIN_SPREAD = .12f
 }

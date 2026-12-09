@@ -278,7 +278,8 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
     val flat = state.flatLighting
     val mode = LightMode.of(light, flat)
     ChipRow {
-        for (option in LightMode.entries) Choice(option.label, mode == option) {
+        // Depth is part of the picture's light, not a place to go: the 3D scene and the depth views live under Advanced.
+        for (option in LightMode.entries.filter { it != LightMode.SCENE_3D || StudioTool.LIGHT in advanced || mode == it }) Choice(option.label, mode == option) {
             when (option) {
                 LightMode.ORIGINAL -> {
                     if (flat.enabled) state.updateFlatLighting(flat.copy(enabled = false))
@@ -296,7 +297,7 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         }
     }
     val views = lightViews(state)
-    if (views.size > 1) Section("Show") {
+    if (views.size > 1 && (StudioTool.LIGHT in advanced || shownView(state) != WorkspaceView.PREPARED)) Section("Show") {
         ChipRow {
             for (option in views) {
                 val name = when (option) {
@@ -352,9 +353,10 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         ScrubField("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
             lightPoke++; state.updateFlatLighting(flat.copy(elevation = it))
         }
-        ScrubField("Relief strength", oneDecimal(flat.depthStrength), flat.depthStrength, 0f..10f) {
-            state.updateFlatLighting(flat.copy(depthStrength = it))
+        ScrubField("Depth range", oneDecimal(flat.depthRange), flat.depthRange, 0f..3f) {
+            state.updateFlatLighting(flat.withDepthRange(it))
         }
+        Hint("Widens or narrows the gap between the nearest and furthest parts of the subject. Depth shades the picture's own light; it never replaces it.")
         ScrubField("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
             state.updateFlatLighting(flat.copy(flatMatteMix = it))
         }
@@ -393,8 +395,8 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
     ScrubField("Depth strength", formatLightValue(light.depthStrength), light.depthStrength, 0f..10f) {
         state.updateLighting(light.copy(depthStrength = it))
     }
-    ScrubField("Extrusion thickness", fixedDecimals(light.extrusionThickness.toDouble(), 2), light.extrusionThickness, .01f..0.5f, step = .01f) {
-        state.updateLighting(light.copy(extrusionThickness = it))
+    ScrubField("Depth range", oneDecimal(light.depthRange), light.depthRange, 0f..3f) {
+        state.updateLighting(light.withDepthRange(it))
     }
     ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
     ToggleRow("Cast shadows", light.castShadows) { state.updateLighting(light.copy(castShadows = it)) }

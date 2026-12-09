@@ -121,9 +121,10 @@ class DepthLightingTest {
         val light = LightingParams(enabled = true, azimuth = 0f, elevation = 0f, intensity = 1f, ambient = .18f)
         val dark = DepthLighting.relight(source, map, light)
         val bright = DepthLighting.relight(source, map, light.copy(azimuth = 180f))
-        // Ambient-only is 180 * .18 = 32; a meaningful lit/shadow difference is >100 levels.
-        assertEquals(32, dark.pixels[800] and 255)
-        assertTrue((bright.pixels[800] and 255) - 32 > 100)
+        // Depth adds to the photo's own light: facing away leaves 180 as it was, facing the light lifts it, and the
+        // lift is bounded (180 * 1.4 = 252) so nothing is blown out.
+        assertEquals(180, dark.pixels[800] and 255)
+        assertEquals(252, bright.pixels[800] and 255)
         assertContentEquals(bright.pixels, DepthLighting.relight(source, map, light.copy(reverseDepth = true)).pixels)
     }
 
@@ -140,7 +141,7 @@ class DepthLightingTest {
         val source = RgbaImage(2, 1, intArrayOf(0x80000000.toInt(), 0xFF804020.toInt()))
         val light = LightingParams(enabled = true, elevation = 90f, ambient = 0f, intensity = .5f, flatMatteMix = 1f)
         val result = DepthLighting.relight(source, floatArrayOf(.5f, .5f), light)
-        assertContentEquals(intArrayOf(0x80808080.toInt(), 0xFF808080.toInt()), result.pixels)
+        assertContentEquals(intArrayOf(0x80FFFFFF.toInt(), 0xFFFFFFFF.toInt()), result.pixels)
         assertEquals(0x80000000.toInt(), source.pixels[0])
     }
 
@@ -184,4 +185,36 @@ class DepthLightingTest {
             assumed.copy(azimuth = 180f, reverseDepth = true)).pixels)
     }
 
+}
+
+class DepthServesTheImageTest {
+    private val photo = RgbaImage(40, 40, IntArray(1600) { 0xFF8C8C8C.toInt() })
+    private val bumps = FloatArray(1600) { .5f + .4f * kotlin.math.sin((it % 40) / 3f) * kotlin.math.cos((it / 40) / 3f) }
+    private val light = LightingParams(enabled = true, azimuth = 45f, elevation = 50f)
+
+    @Test
+    fun aFlatSubjectIsLeftAlone() {
+        val flat = DepthLighting.relight(photo, FloatArray(1600) { .5f }, light)
+        assertContentEquals(photo.pixels, flat.pixels)
+    }
+
+    @Test
+    fun depthRangeZeroIsNoRelight() {
+        assertContentEquals(photo.pixels, DepthLighting.relight(photo, bumps, light.withDepthRange(0f)).pixels)
+    }
+
+    @Test
+    fun depthNeverBlowsAMidGreyToWhiteOrBlack() {
+        val out = DepthLighting.relight(photo, bumps, light.withDepthRange(3f))
+        for (p in out.pixels) assertTrue((p and 255) in 70..252, "channel ${p and 255} left the bounded range")
+    }
+
+    @Test
+    fun widerDepthRangeSpreadsTheLightMore() {
+        fun spread(range: Float): Int {
+            val v = DepthLighting.relight(photo, bumps, light.withDepthRange(range)).pixels.map { it and 255 }
+            return v.max() - v.min()
+        }
+        assertTrue(spread(2f) > spread(.5f))
+    }
 }
