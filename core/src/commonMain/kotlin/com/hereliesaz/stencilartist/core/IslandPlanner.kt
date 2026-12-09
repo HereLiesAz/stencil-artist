@@ -144,7 +144,10 @@ object IslandPlanner {
          * next sheet below shows through). Zero keeps the finished image exactly unchanged.
          */
         maxColourShift: Int = ADAPT_SHIFT,
+        /** Detail the artist protects: no bridge is cut through these pixels (an island that needs one is left, and reported). */
+        protect: BooleanArray? = null,
     ): IslandPlan {
+        require(protect == null || protect.size == original.width * original.height) { "the protected area is not the picture's size" }
         require(minimumBridgePixels >= 1 && maxPathPixels >= 1 && maxCorrectivePaintPixels >= 0)
         require(physicalWidthMm == null || (physicalWidthMm.isFinite() && physicalWidthMm > 0.0))
         require(source == null || (source.width == original.width && source.height == original.height))
@@ -245,6 +248,7 @@ object IslandPlanner {
                     val yy = y + dy
                     if (xx !in 0 until w || yy !in 0 until h) return false
                     val q = yy * w + xx
+                    if (protect != null && protect[q]) return false
                     if (cut[q] && (sheet + 1 until cuts.size).none { cuts[it][q] } &&
                         !(mode >= 1 && lossError(q) <= maxColourShift) &&
                         !(mode >= 2 && lender(q) >= 0)) return false
@@ -506,6 +510,7 @@ object IslandPlanner {
                     val undoLent = ArrayList<IntArray>()
                     fun carve(q: Int, mode: Int): Boolean {
                         if (!cut[q]) return false
+                        if (protect != null && protect[q]) return false
                         if (hidden(q)) { cut[q] = false; undoSheet += q; return true }
                         if (mode >= 1 && lossError(q) <= maxColourShift) {
                             adaptedPixels[q] = true; cut[q] = false; undoSheet += q; return true

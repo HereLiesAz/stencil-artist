@@ -112,7 +112,7 @@ object ColorSeparator {
     const val MAX_ITERATIONS = 40
 
     /** Returns null when the image is too small or has no visible pixel to separate. */
-    fun separate(image: RgbaImage, params: ColorParams = ColorParams()): ColorResult? {
+    fun separate(image: RgbaImage, params: ColorParams = ColorParams(), protect: BooleanArray? = null): ColorResult? {
         val w = image.width
         val h = image.height
         if (w < 2 || h < 2) return null
@@ -123,7 +123,13 @@ object ColorSeparator {
         val silhouette = Subject.silhouette(observed, w, h)
         val dark = Tones.isDarkByArea(Subject.lumaHistogram(image))
 
+        require(protect == null || protect.size == size) { "the protected area is not the picture's size" }
         val planes = smoothedPlanes(image, observed, params.smoothing)
+        // Protected detail keeps its own colour: the smoothing that simplifies the rest never reaches it.
+        if (protect != null && params.smoothing > 1) {
+            val raw = smoothedPlanes(image, observed, 1)
+            for (p in planes.indices) for (i in 0 until size) if (protect[i]) planes[p][i] = raw[p][i]
+        }
 
         // Sheet colours before ordering, and the cluster of every observed pixel.
         val cluster = IntArray(size) { -1 }
@@ -175,7 +181,9 @@ object ColorSeparator {
                 else -> Separation.NONE
             }
         }
-        val index = if (params.closing > 1 && sheets.size > 1) closedRanks(rank, observed, w, h, params.closing) else rank
+        val closedIndex = if (params.closing > 1 && sheets.size > 1) closedRanks(rank, observed, w, h, params.closing) else rank
+        // Closing fills small gaps between sheets; inside a protected area those gaps are the detail.
+        val index = if (protect == null || closedIndex === rank) closedIndex else IntArray(size) { if (protect[it]) rank[it] else closedIndex[it] }
         return ColorResult(Separation(w, h, sheets, index), dark, order)
     }
 

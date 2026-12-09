@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.ColorSeparator
+import com.hereliesaz.stencilartist.core.CropRect
+import com.hereliesaz.stencilartist.core.Framing
 import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.Tones
 import com.hereliesaz.stencilartist.core.Base
@@ -25,6 +27,7 @@ import com.hereliesaz.stencilartist.core.MaskStroke
 import com.hereliesaz.stencilartist.core.ImageAdjustments
 import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.TonalParams
+import com.hereliesaz.stencilartist.core.ProtectedAreas
 import com.hereliesaz.stencilartist.core.TonalSeparator
 import com.hereliesaz.stencilartist.core.paint.Can
 import com.hereliesaz.stencilartist.core.paint.CanFilter
@@ -527,11 +530,49 @@ class StencilState(
     var maskStrokes: List<MaskStroke> by mutableStateOf(emptyList())
         private set
 
+    /**
+     * Areas the artist has painted to protect, in source pixels. Depth lighting does not smooth them, the layers
+     * keep their fine detail and bridges are routed around them. Committed strokes survive setting changes.
+     */
+    var protectStrokes: List<MaskStroke> by mutableStateOf(emptyList())
+        private set
+
+    /** Replace the protected areas (paint, erase, or an empty list to clear) and remake. */
+    fun updateProtect(strokes: List<MaskStroke>) {
+        if (source == null || busy || strokes == protectStrokes) return
+        protectStrokes = strokes.map { it.copy(points = it.points.toList()) }
+        remake(settle = false)
+    }
+
     /** Commit a batch of brush edits; regeneration immediately invalidates the old stencil. */
     fun updateMaskEdits(expectedSource: RgbaImage, strokes: List<MaskStroke>) {
         if (source !== expectedSource || !removeBackground || busy || strokes == maskStrokes) return
         maskStrokes = strokes.map { it.copy(points = it.points.toList()) }
         remake(settle = false)
+    }
+
+    /**
+     * The crop box, in source pixels. Everything outside it is background: removed with the subject's background,
+     * never given a sheet and never printed. Null keeps the whole picture.
+     */
+    var crop: CropRect? by mutableStateOf(null)
+        private set
+
+    /**
+     * Where the stencil sits in [source]: the picture trimmed to what is actually drawn (inside the [crop], plus a
+     * small margin). Empty space is never part of it, so every sheet, print size, tile and export covers the subject
+     * alone. Null while the stencil is the whole picture, or not made yet.
+     */
+    var frame: CropRect? by mutableStateOf(null)
+        private set
+
+    /** Set or clear (null) the crop box; it is held to the picture, and drawing it again replaces it. */
+    fun updateCrop(next: CropRect?) {
+        val image = source ?: return
+        val held = next?.within(image.width, image.height)?.takeUnless { it.isWhole(image.width, image.height) }
+        if (held == crop) return
+        crop = held
+        remake(settle = true)
     }
 
     /** Whether isolation has been tried for [source], whatever came of it: it is tried once. */
@@ -598,6 +639,8 @@ class StencilState(
             sourceAdjustments = sourceAdjustments,
             preparedAdjustments = preparedAdjustments,
             maskStrokes = maskStrokes,
+            crop = crop,
+            protectStrokes = protectStrokes,
             depthEdits = depthEdits,
             strokeBased = strokeBased,
             strokeEngine = strokeEngine,
@@ -628,6 +671,9 @@ class StencilState(
         sourceAdjustments = saved.sourceAdjustments
         preparedAdjustments = saved.preparedAdjustments
         maskStrokes = saved.maskStrokes
+        crop = saved.crop
+        frame = null // derived from the stencil of the source that made it; this one is made again
+        protectStrokes = saved.protectStrokes
         depthEdits = saved.depthEdits
         strokeBased = saved.strokeBased
         strokeEngine = saved.strokeEngine
@@ -670,6 +716,8 @@ class StencilState(
         sourceAdjustments = saved.sourceAdjustments
         preparedAdjustments = saved.preparedAdjustments
         maskStrokes = saved.maskStrokes
+        crop = saved.crop
+        protectStrokes = saved.protectStrokes
         depthEdits = saved.depthEdits
         strokeBased = saved.strokeBased
         strokeEngine = saved.strokeEngine
@@ -731,6 +779,9 @@ class StencilState(
         depthRequested = false
         lateColours = emptyList()
         maskStrokes = emptyList()
+        crop = null
+        frame = null
+        protectStrokes = emptyList()
         automaticMask = null
         cutOut = null
         isolationTried = false
@@ -991,6 +1042,8 @@ class StencilState(
         val wantedFlatLighting = flatLighting
         val wantedCompensation = originalLightCompensation
         val wantedMaskStrokes = maskStrokes
+        val wantedCrop = crop
+        val wantedProtect = protectStrokes
         val wantedDepthEdits = depthEdits
         val wantedSourceAdjustments = sourceAdjustments
         val wantedPreparedAdjustments = preparedAdjustments
@@ -1080,7 +1133,10 @@ class StencilState(
                 if (generation != request) return@launch
                 profileStage("mask_edits_ms")
                 automaticMask = automatic
-                val isolated = correction?.image ?: automatic
+                val corrected = correction?.image ?: automatic
+                // The crop box is part of removing the background: what lies outside it goes with the background.
+                val cropBox = wantedCrop?.within(corrected.width, corrected.height)
+                val isolated = if (cropBox != null) Framing.keepInside(corrected, cropBox) else corrected
                 depthSubject = isolated
                 val rawDepth = depthMap
                 val effectiveDepth = if (rawDepth != null && (wantedFlatLighting.enabled || wantedLighting.enabled)) {
@@ -1101,15 +1157,16 @@ class StencilState(
                 } else adjusted
                 if (generation != request) return@launch
                 profileStage("original_light_ms")
+                val guard = ProtectedAreas.mask(compensated, wantedProtect)
                 reliefScene = null // never pair a previous scene with this generation's result
                 val renderedImage = if (wantedFlatLighting.enabled && effectiveDepth != null) {
                     val map = effectiveDepth
-                    withContext(Dispatchers.Default) { DepthLighting.relight(compensated, map, wantedFlatLighting) }
+                    withContext(Dispatchers.Default) { DepthLighting.relight(compensated, map, wantedFlatLighting, guard) }
                 } else if (wantedLighting.enabled && effectiveDepth != null) {
                     val map = effectiveDepth
                     try {
                         val rendered = withContext(Dispatchers.Default) {
-                            val scene = ReliefScene.prepare(compensated, map, wantedLighting)
+                            val scene = ReliefScene.prepare(compensated, map, wantedLighting, guard)
                             scene to scene.renderSource(wantedLighting)
                         }
                         if (generation != request) return@launch
@@ -1124,13 +1181,20 @@ class StencilState(
                 } else adjusted
                 if (generation != request) return@launch
                 profileStage("lighting_ms")
-                val lit = withContext(Dispatchers.Default) { wantedPreparedAdjustments.apply(renderedImage) }
+                val litFull = withContext(Dispatchers.Default) { wantedPreparedAdjustments.apply(renderedImage) }
                 if (generation != request) return@launch
                 // Manual exclusions are authoritative unless an explicitly enabled backdrop
-                // has replaced transparency with a new background.
-                val excluded = correction?.excluded?.let { erased ->
-                    BooleanArray(erased.size) { erased[it] && lit.pixels[it] ushr 24 == 0 }
+                // has replaced transparency with a new background; outside the crop box is always excluded.
+                val outsideCrop = Framing.outside(litFull.width, litFull.height, cropBox)
+                val excludedFull = if (correction == null && outsideCrop == null) null else BooleanArray(litFull.pixels.size) {
+                    (correction?.excluded?.get(it) == true && litFull.pixels[it] ushr 24 == 0) || outsideCrop?.get(it) == true
                 }
+                // The frame: the stencil is the drawn part of the picture and nothing else, so empty space never
+                // gets a sheet, a print size, a tile or a cut. Everything downstream sees only the frame.
+                val drawn = Framing.frame(litFull, cropBox, excludedFull)?.takeUnless { it.isWhole(litFull.width, litFull.height) }
+                val lit = if (drawn != null) Framing.crop(litFull, drawn) else litFull
+                val excluded = if (drawn != null) excludedFull?.let { Framing.crop(it, litFull.width, drawn) } else excludedFull
+                val protect = if (drawn != null) guard?.let { Framing.crop(it, litFull.width, drawn) } else guard
                 profileStage("prepared_adjustments_ms")
                 markStage(0.60f)
                 // The filtered prepared image feeds every separator, paint plan, island and export.
@@ -1162,7 +1226,7 @@ class StencilState(
                             else "None of the allowed cans has a colour value to match."
                         } else {
                             asked = picked.size
-                            val made = withContext(Dispatchers.Default) { PaintPlan.separate(lit, wantedColor, picked) }
+                            val made = withContext(Dispatchers.Default) { PaintPlan.separate(lit, wantedColor, picked, protect) }
                             result = made?.separation
                             layers = made?.layers.orEmpty()
                         }
@@ -1171,8 +1235,8 @@ class StencilState(
                 if (free) {
                     result = withContext(Dispatchers.Default) {
                         when (wantedMode) {
-                            SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone)?.separation
-                            SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor)?.separation
+                            SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect)?.separation
+                            SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect)?.separation
                         }
                     }
                 }
@@ -1180,6 +1244,7 @@ class StencilState(
                 profileStage("separation_ms")
                 markStage(0.80f)
                 processed = lit
+                frame = drawn
                 if (result == null) {
                     separation = null
                     paintLayers = emptyList()
@@ -1207,7 +1272,7 @@ class StencilState(
                             StrokeStyler.stylize(lit, finished, strokeWidthPixels = wantedStrokeWidth)
                         } else finished
                         val correctedCuts = if (excluded == null) composed else composed.excluding(excluded)
-                        val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth)
+                        val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth, protect = protect)
                         val softEdges = SoftGradientZones.locate(lit, bridgePlan.separation)
                         bridgePlan to bridgePlan.separation.withLiftZones(softEdges)
                     }

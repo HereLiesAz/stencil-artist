@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -59,7 +60,7 @@ data class LightingParams(
      */
     val smoothing: Float = 1f,
     /**
-     * 3D scene only, automatic (no control): multi-scale detail. 0 leaves the relief as is. Above 0, broad forms are smoothed with a
+     * The "Detail" control (see [meshEdge]): multi-scale detail. 0 leaves the relief as is. Above 0, broad forms are smoothed with a
      * wide edge-preserving filter and the fine detail left over is boosted, by `1 + 2 * detail`
      * (see [DepthSmoothing.sharpenDetail]).
      */
@@ -74,6 +75,28 @@ data class LightingParams(
         require(flatMatteMix in 0f..1f)
         require(receiverColor in 0..0xFFFFFF && receiverGap in .01f.. .2f)
         require(smoothing in 0f..2f && detail in 0f..1f)
+    }
+
+    /**
+     * The one "Detail" control, spent in three places so a small feature (an eye, a lip) is not lost to the
+     * depth: the 3D relief grid gets finer ([meshEdge]), the depth filter reaches less far ([filterStrength]),
+     * and [DepthSmoothing.sharpenDetail] boosts what remains. The default, 0.5, is exactly what the app did before
+     * the control existed (a [MESH_DEFAULT]-cell grid and the whole [smoothing]); higher keeps more, lower smooths more.
+     * Zero [smoothing] still means raw depth.
+     */
+    val meshEdge: Int get() = (MESH_DEFAULT * 2.5f.pow(2f * (detail - .5f))).roundToInt().coerceIn(MESH_MIN, MESH_MAX)
+
+    /** [smoothing] after [detail] has had its say: untouched at 0.5, and 0 only when [smoothing] is 0. */
+    val filterStrength: Float get() = smoothing * (1f - DETAIL_SOFTENING * (detail - .5f))
+
+    companion object {
+        /** Cells on the long edge of the relief grid at detail 0.5, the coarsest and the finest. */
+        const val MESH_DEFAULT = 128
+        const val MESH_MIN = 64
+        const val MESH_MAX = 320
+
+        /** How much of the depth filter each unit of detail above 0.5 takes away (and below 0.5 adds). */
+        const val DETAIL_SOFTENING = 1.7f
     }
 
     /** Resolve the legacy key-light controls or the explicitly edited emitter list. */
@@ -223,7 +246,8 @@ object DepthLighting {
      * Depth is first denoised with [DepthSmoothing] ([LightingParams.smoothing]; 0 disables).
      * Alpha and dimensions are unchanged. The original image is never mutated.
      */
-    fun relight(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {
+    fun relight(image: RgbaImage, depth: FloatArray, params: LightingParams, protect: BooleanArray? = null): RgbaImage {
+        require(protect == null || protect.size == image.pixels.size) { "the protected area is not the picture's size" }
         require(depth.size == image.pixels.size) { "Depth doesn't match the image" }
         if (!params.enabled || params.depthStrength == 0f || depth.isEmpty()) return image
         require(depth.all { it.isFinite() && it in 0f..1f }) { "Depth must be normalized and finite" }
@@ -232,10 +256,12 @@ object DepthLighting {
         val smoothed = if (params.smoothing > 0f) {
             val weight = FloatArray(depth.size) { if (image.pixels[it] ushr 24 != 0) 1f else 0f }
             DepthSmoothing.smooth(depth, weight, image.width, image.height,
-                radius = (max(image.width, image.height) / 100f * params.smoothing).roundToInt().coerceIn(1, 24),
-                epsilon = DepthSmoothing.epsilon(params.smoothing))
+                radius = (max(image.width, image.height) / 100f * params.filterStrength).roundToInt().coerceIn(1, 24),
+                epsilon = DepthSmoothing.epsilon(params.filterStrength))
         } else depth
-        return relightPrepared(image, smoothed, params)
+        // Protected detail keeps the raw depth: nothing smooths it over.
+        val kept = if (protect == null || smoothed === depth) smoothed else FloatArray(depth.size) { if (protect[it]) depth[it] else smoothed[it] }
+        return relightPrepared(image, kept, params)
     }
 
     private fun relightPrepared(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {

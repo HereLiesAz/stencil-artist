@@ -51,6 +51,12 @@ internal object CanvasGeometry {
     fun nearWipe(x: Float, rect: ImageRect, fraction: Float, slop: Float): Boolean =
         kotlin.math.abs(x - wipeX(rect, fraction)) <= slop
 
+    /**
+     * Whether the "1/2" comparison is showing: the original and the result as two whole pictures side by side,
+     * rather than one picture (0 shows only the result, 1 only the original). It needs an original to compare.
+     */
+    fun sideBySide(wipe: Float, hasOriginal: Boolean): Boolean = hasOriginal && wipe > 0f && wipe < 1f
+
     /** Whether image point ([x], [y]) lies on an [imageW] x [imageH] image. */
     fun inside(x: Float, y: Float, imageW: Int, imageH: Int): Boolean = x >= 0f && y >= 0f && x < imageW && y < imageH
 }

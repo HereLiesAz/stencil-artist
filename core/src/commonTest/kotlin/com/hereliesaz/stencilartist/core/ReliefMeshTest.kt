@@ -91,7 +91,7 @@ class ReliefMeshTest {
     fun emptyAndInvalidInputsAreExplicit() {
         val mesh = ReliefMesh.build(1, 1, booleanArrayOf(false), floatArrayOf(0f))
         assertTrue(mesh.vertices.isEmpty() && mesh.triangles.isEmpty())
-        assertFailsWith<IllegalArgumentException> { ReliefMesh.build(257, 1, BooleanArray(257), FloatArray(257)) }
+        assertFailsWith<IllegalArgumentException> { ReliefMesh.build(ReliefMesh.MAX_EDGE + 1, 1, BooleanArray(ReliefMesh.MAX_EDGE + 1), FloatArray(ReliefMesh.MAX_EDGE + 1)) }
         assertFailsWith<IllegalArgumentException> { ReliefMesh.build(1, 1, booleanArrayOf(true), floatArrayOf(Float.NaN)) }
         assertFailsWith<IllegalArgumentException> { ReliefMesh.build(1, 1, booleanArrayOf(true), floatArrayOf(0f), thickness = 0f) }
         assertFailsWith<IllegalArgumentException> { ReliefMesh.build(1, 1, booleanArrayOf(), floatArrayOf(0f)) }
