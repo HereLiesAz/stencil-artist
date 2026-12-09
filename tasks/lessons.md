@@ -101,9 +101,9 @@ Rules written after corrections. Read at the start of every session on this repo
 
 - CI screenshot and accessibility evidence contradicted each other: Continue dismissed the canvas dialog, but Compose's accessibility tree stayed frozen on that dialog (CMP-10623). Use a native HTML top-layer loading dialog on Wasm and keep the Android Compose dialog. Preserve the guarded one-tip lifecycle; do not bypass modal or export assertions to make browser CI green.
 
-## 2026-12-09 — Light before layers, colour first in the tools
+## 2026-12-09 — Light first, in the tools and in the pipeline
 
-- "Lighting before colour" is about how layers are made, not the order of the tools: colour is still considered first in the UI (what colours exist without light is the artist's question), and the pipeline lights the picture before any separator sees it. Guard the order in the source (`PipelineOrderTest`); do not reorder the tools to satisfy it.
+- "Light first" means both: the pipeline lights the picture before any separator sees it (`PipelineOrderTest`), and the Light tab comes before the Colour tab (`StudioToolsTest`), because what colours are possible depends on the light. I first read the artist's "what colours are possible without light?" as an argument for colour first and left the tabs alone; they repeated "light first". When a question is rhetorical, take it as the answer it implies.
 - When a request reads as a UI change but the code already satisfies it, say so and pin it with a test instead of rearranging screens.
 - A single control for a quality that spans several stages (Detail: relief grid, depth filter, fine-detail boost) must reproduce the previous output exactly at its default, so saved projects and existing tests do not move.
 - Empty space is never print area: derive the frame from the pixels that are drawn, after every edit that can change them, and let every size, tile and export read the framed result. Do not add a second code path for "trimmed" exports.

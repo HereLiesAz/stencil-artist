@@ -9,7 +9,9 @@ import com.hereliesaz.stencilartist.core.MaskStroke
  * ten stages) still open on the matching tool.
  */
 internal enum class StudioTool(val label: String, val step: Int) {
-    SUBJECT("Subject", 1), COLOUR("Colour", 2), LIGHT("Light", 3), EDGES("Edges", 5), CHECK("Check", 6);
+    // Declared in the order the tabs show: light before colour, because what colours are possible depends on the light.
+    // The saved [step] numbers are identifiers and do not follow this order, so older saves open on the same tool.
+    SUBJECT("Subject", 1), LIGHT("Light", 3), COLOUR("Colour", 2), EDGES("Edges", 5), CHECK("Check", 6);
 
     companion object {
         /** The tool a saved stage belongs to: Image and Subject open Subject, Adjust opens Light, Export to Cutter open Check. */
