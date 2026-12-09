@@ -90,6 +90,7 @@ import compose.conveyance.foundation.ConveyYield
 import compose.conveyance.foundation.conveyGateLocation
 import compose.conveyance.foundation.conveyYield
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -793,7 +794,28 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         if (state.updating) ConveyYield.Determinate(state.processingProgress) else ConveyYield.Idle,
         fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
     )) {
-        StudioCanvas(
+        if (CanvasGeometry.sideBySide(ui.wipe, before != null)) {
+            // 1/2: the original and the result as two whole, labelled pictures under one zoom and pan, so a detail
+            // found on one side is the same detail on the other. Painting, light and colour tools act on the result.
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    StudioCanvas(
+                        after = before, before = null, imageW = width, imageH = height, label = "Original", gesture = CanvasGesture.Pan,
+                        wipe = 0f, onWipe = {}, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PaneLabel("Original", Modifier.align(Alignment.TopStart))
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    StudioCanvas(
+                        after = after, before = null, imageW = width, imageH = height, label = label, gesture = gesture,
+                        wipe = 0f, onWipe = {}, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PaneLabel(label, Modifier.align(Alignment.TopStart))
+                }
+            }
+        } else StudioCanvas(
             after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
             wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
             modifier = Modifier.fillMaxSize(),
@@ -802,6 +824,16 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         CanvasStatus(state, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
+}
+
+/** The name of one picture in the side-by-side comparison. Decorative: the canvas already carries the same label. */
+@Composable
+private fun PaneLabel(text: String, modifier: Modifier) {
+    Text(
+        text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.padding(Space.xs).clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f))
+            .padding(horizontal = Space.s, vertical = 2.dp).clearAndSetSemantics {},
+    )
 }
 
 /** A brief pause before a mid-stroke preview is rendered, so drawing stays smooth on a large image. */

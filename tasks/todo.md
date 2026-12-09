@@ -507,3 +507,19 @@ Notes on F (2026-12-02):
 - [x] #107: workspace format v4 stores relief detail and smoothing (v3 reads with defaults); zero smoothing skips the detail filter; DetailTest checks the whole broad profile.
 - [x] #108: menu rows are full-width targets; Projects header wraps into rows; Hero audit also runs when its screen leaves early; `ConveyConventionTest` strips comments, resolves wildcard/alias imports, allows spaced calls, and ties each audit to one Hero.
 - [ ] Verify in CI (nothing here was compiled or run).
+
+## Four changes (2026-12-09) — PLAN, awaiting approval
+
+Findings (read-only investigation; nothing built or changed yet):
+- Tool order is SUBJECT, COLOUR, LIGHT, EDGES, CHECK (`StudioTools.kt`). `remake` already lights before it separates; only the tool order and the lessons say colour first.
+- Relief detail is lost by design: the 3D mesh is a fixed `GRID_EDGE = 128` cells on the long edge (`ReliefScene.prepare`), depth is guided-filtered by `smoothing` (default 1), the flat relight filters at `longest/100 * smoothing` px, and `detail` (0.5) is "automatic, no control". Faces fall under one grid cell.
+- Print area is `printWidthMm x printWidthMm * height/width` of the whole stencil raster, so empty margin around the subject is priced as paper. `Tiling` skips blank pages but the grid is anchored to the full frame. No crop exists anywhere.
+- The "1/2" button sets `wipe = .5`, a clipped reveal of one picture. Before `daffc93` (Rebuild the studio, 2026-12-02) `Preview` drew two labelled panes in a `Row` ("Source" | "Stencil"/"Prepared image"), each the whole image, sharing one `ViewTransform` (zoom and pan). Chips said "Side by side" / "Result only".
+
+Proposed work (each with a regression test, docs and a lessons entry):
+- [ ] 1. Light before Colour: `StudioTool` order SUBJECT, LIGHT, COLOUR, EDGES, CHECK; keep saved `step` numbers stable (`ofStep` unchanged); tutorial, Convey gates and browser/Android workflow scripts follow the new order. Supersedes lessons 2026-11-24 "Paint choices precede image rendering"; record the reversal.
+- [ ] 2. Level of detail: one user control "Detail" (0..1) in the Light tray, saved in the workspace (format v5, older saves read a default equal to today's behaviour). It drives mesh grid edge (128 up to 512), depth smoothing radius/epsilon, fine-detail gain, and flat-relight filter reach together. Core: `LightingParams.meshEdge`; `ReliefMesh.MAX_EDGE` raised with a triangle budget guard. Tests: a small bright feature (eye) survives at high detail and is smoothed away at low detail, in both renderers.
+- [ ] 3. Crop + no print area for empty space: a crop rectangle (drag handles, aspect free) on the Subject tool, applied first in `remake`, so isolation, depth and every sheet see only the crop; `Auto-trim` snaps the crop to the subject's opaque bounds; print width/height, tiling, PDF, SVG/DXF/HPGL/G-code and PNG use the cropped/trimmed frame. Pixels with alpha 0 are never assigned to any sheet. Tests: trimmed frame size, no sheet coverage of transparent pixels, tiling page count shrinks, workspace round trip.
+- [ ] 4. Side by side: restore the pre-`daffc93` display. "1/2" shows two labelled panes ("Original" | "Stencil") in a Row, both the whole image under one shared `ViewTransform`, drawing happens only on the stencil pane; the divider wipe stays out. Tests: shared view, labels, pane count, button state.
+
+Open questions are in the chat message.
