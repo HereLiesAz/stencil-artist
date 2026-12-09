@@ -672,6 +672,7 @@ class StencilState(
         preparedAdjustments = saved.preparedAdjustments
         maskStrokes = saved.maskStrokes
         crop = saved.crop
+        frame = null // derived from the stencil of the source that made it; this one is made again
         protectStrokes = saved.protectStrokes
         depthEdits = saved.depthEdits
         strokeBased = saved.strokeBased

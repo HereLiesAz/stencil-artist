@@ -15,6 +15,17 @@ class FramingTest {
     private fun block(w: Int, h: Int, x0: Int, y0: Int, x1: Int, y1: Int) =
         RgbaImage(w, h, IntArray(w * h) { if (it % w in x0 until x1 && it / w in y0 until y1) ink else 0 })
 
+    @Test fun framingNeverGrowsTheSilhouette() {
+        // Closing ignores pixels outside the picture, so a margin narrower than the closing would be filled in whole.
+        val w = 40
+        val whole = block(w, w, 10, 10, 30, 30)
+        val before = Subject.silhouette(BooleanArray(w * w) { whole.pixels[it] ushr 24 != 0 }, w, w).count { it }
+        val frame = assertNotNull(Framing.frame(whole))
+        val framed = Framing.crop(whole, frame)
+        val after = Subject.silhouette(BooleanArray(framed.pixels.size) { framed.pixels[it] ushr 24 != 0 }, framed.width, framed.height).count { it }
+        assertEquals(before, after)
+    }
+
     @Test fun theFrameIsTheDrawnPartPlusAMargin() {
         val frame = assertNotNull(Framing.frame(block(100, 80, 30, 20, 50, 40), margin = 2))
         assertEquals(CropRect(28, 18, 52, 42), frame)

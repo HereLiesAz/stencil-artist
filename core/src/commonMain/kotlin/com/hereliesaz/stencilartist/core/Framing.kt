@@ -41,7 +41,7 @@ data class CropRect(val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
  */
 object Framing {
     /** Pixels kept around what is drawn, so closing and smoothing never meet the edge of the frame. */
-    const val MARGIN = 2
+    const val MARGIN = Subject.GAP_CLOSING
 
     /** [image] with everything outside [crop] made transparent (the picture keeps its size, so coordinates stay valid). */
     fun keepInside(image: RgbaImage, crop: CropRect): RgbaImage {

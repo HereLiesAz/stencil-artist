@@ -326,7 +326,10 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
     }
     val image = state.source
     if (image != null) Section("Protect detail") {
-        ToggleRow("Paint protected areas", protecting) { protecting = it }
+        ToggleRow("Paint protected areas", protecting) {
+            protecting = it
+            if (it) view = WorkspaceView.PREPARED // the brush paints on the prepared view, never on a depth or orbit view
+        }
         if (protecting) {
             ChipRow {
                 Choice("Protect", !protectErase) { protectErase = false }

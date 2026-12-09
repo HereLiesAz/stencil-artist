@@ -213,6 +213,7 @@ fun App() {
                     loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
                     ui.restore(loaded.snapshot.ui)
                     state.restoreCheckpoint(loaded.snapshot.stencil)
+                    ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Throwable) {
@@ -315,6 +316,7 @@ fun App() {
                     loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
                     ui.restore(loaded.snapshot.ui)
                     state.restoreCheckpoint(loaded.snapshot.stencil)
+                    ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                     startOver(loaded.snapshot.stencil)
                     kept = loaded.snapshot.stencil.authored()
                     gallery = false
@@ -750,8 +752,9 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             val relief = state.lighting
             if (ui.tool == StudioTool.LIGHT && ui.protecting) {
                 // Marked on the whole source, whose pixels the strokes are measured in, washed where protected.
-                val brush = MaskStroke(emptyList(), ui.protectRadius, restore = !ui.protectErase)
-                val strokes = if (liveStroke.isEmpty()) ui.protectDraft else ui.protectDraft + brush.copy(points = liveStroke)
+                val protect = !ui.protectErase
+                fun stroke(points: List<MaskPoint>) = MaskStroke(points, ui.protectRadius, restore = protect)
+                val strokes = if (liveStroke.isEmpty()) ui.protectDraft else ui.protectDraft + stroke(liveStroke)
                 val marked by produceState<ImageBitmap?>(null, source, strokes) {
                     if (liveStroke.isNotEmpty()) delay(LIVE_PREVIEW_MS)
                     runCatching {
@@ -766,7 +769,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                     ink = if (ui.protectErase) Color(0xAAFF1830) else Color(0xAAFFD070),
                     region = false,
                     onLive = { liveStroke = it },
-                    onStroke = { points -> liveStroke = emptyList(); ui.protectDraft = ui.protectDraft + brush.copy(points = points) },
+                    onStroke = { points -> liveStroke = emptyList(); ui.protectDraft = ui.protectDraft + stroke(points) },
                 )
             } else if (ui.tool == StudioTool.LIGHT && (flat.enabled || relief.enabled)) gesture = CanvasGesture.PlaceLight { x, y, w, h ->
                 ui.lightPoke++
@@ -808,7 +811,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     // The original to compare with is the same part of the source as the picture beside it.
     val frame = state.frame
     val framedSource = remember(source, frame) {
-        frame?.let { Framing.crop(source, it) }?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
+        frame?.takeIf { it.x1 <= source.width && it.y1 <= source.height }?.let { Framing.crop(source, it) }?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
     }
     val before = when {
         after == null || after === sourceBitmap -> null
