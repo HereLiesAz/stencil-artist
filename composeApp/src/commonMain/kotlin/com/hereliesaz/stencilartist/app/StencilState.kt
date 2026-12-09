@@ -534,6 +534,30 @@ class StencilState(
         remake(settle = false)
     }
 
+    /**
+     * The crop box, in source pixels. Everything outside it is background: removed with the subject's background,
+     * never given a sheet and never printed. Null keeps the whole picture.
+     */
+    var crop: CropRect? by mutableStateOf(null)
+        private set
+
+    /**
+     * Where the stencil sits in [source]: the picture trimmed to what is actually drawn (inside the [crop], plus a
+     * small margin). Empty space is never part of it, so every sheet, print size, tile and export covers the subject
+     * alone. Null while the stencil is the whole picture, or not made yet.
+     */
+    var frame: CropRect? by mutableStateOf(null)
+        private set
+
+    /** Set or clear (null) the crop box; it is held to the picture, and drawing it again replaces it. */
+    fun updateCrop(next: CropRect?) {
+        val image = source ?: return
+        val held = next?.within(image.width, image.height)?.takeUnless { it.isWhole(image.width, image.height) }
+        if (held == crop) return
+        crop = held
+        remake(settle = true)
+    }
+
     /** Whether isolation has been tried for [source], whatever came of it: it is tried once. */
     private var isolationTried = false
 
@@ -598,6 +622,7 @@ class StencilState(
             sourceAdjustments = sourceAdjustments,
             preparedAdjustments = preparedAdjustments,
             maskStrokes = maskStrokes,
+            crop = crop,
             depthEdits = depthEdits,
             strokeBased = strokeBased,
             strokeEngine = strokeEngine,
@@ -628,6 +653,7 @@ class StencilState(
         sourceAdjustments = saved.sourceAdjustments
         preparedAdjustments = saved.preparedAdjustments
         maskStrokes = saved.maskStrokes
+        crop = saved.crop
         depthEdits = saved.depthEdits
         strokeBased = saved.strokeBased
         strokeEngine = saved.strokeEngine
@@ -670,6 +696,7 @@ class StencilState(
         sourceAdjustments = saved.sourceAdjustments
         preparedAdjustments = saved.preparedAdjustments
         maskStrokes = saved.maskStrokes
+        crop = saved.crop
         depthEdits = saved.depthEdits
         strokeBased = saved.strokeBased
         strokeEngine = saved.strokeEngine
@@ -731,6 +758,8 @@ class StencilState(
         depthRequested = false
         lateColours = emptyList()
         maskStrokes = emptyList()
+        crop = null
+        frame = null
         automaticMask = null
         cutOut = null
         isolationTried = false
@@ -991,6 +1020,7 @@ class StencilState(
         val wantedFlatLighting = flatLighting
         val wantedCompensation = originalLightCompensation
         val wantedMaskStrokes = maskStrokes
+        val wantedCrop = crop
         val wantedDepthEdits = depthEdits
         val wantedSourceAdjustments = sourceAdjustments
         val wantedPreparedAdjustments = preparedAdjustments
@@ -1080,7 +1110,10 @@ class StencilState(
                 if (generation != request) return@launch
                 profileStage("mask_edits_ms")
                 automaticMask = automatic
-                val isolated = correction?.image ?: automatic
+                val corrected = correction?.image ?: automatic
+                // The crop box is part of removing the background: what lies outside it goes with the background.
+                val cropBox = wantedCrop?.within(corrected.width, corrected.height)
+                val isolated = if (cropBox != null) Framing.keepInside(corrected, cropBox) else corrected
                 depthSubject = isolated
                 val rawDepth = depthMap
                 val effectiveDepth = if (rawDepth != null && (wantedFlatLighting.enabled || wantedLighting.enabled)) {
@@ -1124,13 +1157,19 @@ class StencilState(
                 } else adjusted
                 if (generation != request) return@launch
                 profileStage("lighting_ms")
-                val lit = withContext(Dispatchers.Default) { wantedPreparedAdjustments.apply(renderedImage) }
+                val litFull = withContext(Dispatchers.Default) { wantedPreparedAdjustments.apply(renderedImage) }
                 if (generation != request) return@launch
                 // Manual exclusions are authoritative unless an explicitly enabled backdrop
-                // has replaced transparency with a new background.
-                val excluded = correction?.excluded?.let { erased ->
-                    BooleanArray(erased.size) { erased[it] && lit.pixels[it] ushr 24 == 0 }
+                // has replaced transparency with a new background; outside the crop box is always excluded.
+                val outsideCrop = Framing.outside(litFull.width, litFull.height, cropBox)
+                val excludedFull = if (correction == null && outsideCrop == null) null else BooleanArray(litFull.pixels.size) {
+                    (correction?.excluded?.get(it) == true && litFull.pixels[it] ushr 24 == 0) || outsideCrop?.get(it) == true
                 }
+                // The frame: the stencil is the drawn part of the picture and nothing else, so empty space never
+                // gets a sheet, a print size, a tile or a cut. Everything downstream sees only the frame.
+                val drawn = Framing.frame(litFull, cropBox, excludedFull)?.takeUnless { it.isWhole(litFull.width, litFull.height) }
+                val lit = if (drawn != null) Framing.crop(litFull, drawn) else litFull
+                val excluded = if (drawn != null) excludedFull?.let { Framing.crop(it, litFull.width, drawn) } else excludedFull
                 profileStage("prepared_adjustments_ms")
                 markStage(0.60f)
                 // The filtered prepared image feeds every separator, paint plan, island and export.
@@ -1180,6 +1219,7 @@ class StencilState(
                 profileStage("separation_ms")
                 markStage(0.80f)
                 processed = lit
+                frame = drawn
                 if (result == null) {
                     separation = null
                     paintLayers = emptyList()

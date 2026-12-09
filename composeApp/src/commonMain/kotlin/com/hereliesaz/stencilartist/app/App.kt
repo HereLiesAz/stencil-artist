@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hereliesaz.stencilartist.core.Base
+import com.hereliesaz.stencilartist.core.Framing
 import com.hereliesaz.stencilartist.core.LightPointer
 import com.hereliesaz.stencilartist.core.ViewTransform
 import com.hereliesaz.stencilartist.core.LightingParams
@@ -767,7 +768,25 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
         }
     }
-    val before = sourceBitmap.takeIf { after != null && after !== sourceBitmap && width == source.width && height == source.height }
+    // Drawing the crop box is done on the whole source, whose pixels the box is measured in.
+    if (ui.tool == StudioTool.SUBJECT && ui.cropping) {
+        val current = after
+        if (current == null || current.width != source.width || current.height != source.height) { after = sourceBitmap; label = "Crop box" }
+        gesture = CanvasGesture.Crop(state.crop) { state.updateCrop(it) }
+    }
+    // Each picture is as large as its own bitmap: the stencil is the frame (the drawn part), not the whole source.
+    after?.let { width = it.width; height = it.height }
+    // The original to compare with is the same part of the source as the picture beside it.
+    val frame = state.frame
+    val framedSource = remember(source, frame) {
+        frame?.let { Framing.crop(source, it) }?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
+    }
+    val before = when {
+        after == null || after === sourceBitmap -> null
+        width == source.width && height == source.height -> sourceBitmap
+        frame != null && width == frame.width && height == frame.height -> framedSource
+        else -> null
+    }
 
     // The light guide shows while the light is being moved.
     var adjusting by remember { mutableStateOf(false) }
@@ -940,6 +959,8 @@ internal class StudioUi {
     // Not saved: how the canvas is being looked at, and what is open over it.
     /** How much of the original shows to the left of the wipe divider, 0 to 1. */
     var wipe: Float by mutableStateOf(0f)
+    /** The Subject tool is drawing the crop box rather than painting the mask. */
+    var cropping: Boolean by mutableStateOf(false)
     var canvasView: ViewTransform by mutableStateOf(ViewTransform.Identity)
     var exportOpen: Boolean by mutableStateOf(false)
     var exportFormat: ExportFormat by mutableStateOf(ExportFormat.PNG)

@@ -207,7 +207,14 @@ internal fun ToolTray(state: StencilState, ui: StudioUi, modifier: Modifier) {
 private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
     ToggleRow("Cut out subject", state.removeBackground) { state.removeBackground(it) }
     val source = state.source
-    if (state.removeBackground && source != null) {
+    Section("Crop") {
+        ToggleRow("Draw crop box", cropping) { cropping = it }
+        Hint(if (cropping) "Drag on the picture to draw the box. Everything outside it is removed."
+            else "Empty space is never printed: the stencil is trimmed to the subject, inside any box.")
+        SecondaryAction(onClick = { state.updateCrop(null) }, enabled = state.crop != null && !state.busy,
+            modifier = Modifier.touchTarget()) { Text("Reset crop") }
+    }
+    if (state.removeBackground && source != null && !cropping) {
         if (state.automaticMask == null) Hint("Finding the subject…")
         else {
             Label("Brush")

@@ -1,6 +1,8 @@
 package com.hereliesaz.stencilartist.app
 
 import com.hereliesaz.stencilartist.core.ColorParams
+import com.hereliesaz.stencilartist.core.CropRect
+import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.TonalParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -152,5 +154,13 @@ class StencilStateTest {
         assertTrue(lightGuideVisible(adjusting = true, updating = false))
         assertTrue(lightGuideVisible(adjusting = false, updating = true))
         assertEquals(false, lightGuideVisible(adjusting = false, updating = false))
+    }
+
+    @Test
+    fun aCropNeedsAPictureAndIsHeldToIt() {
+        val s = state()
+        s.updateCrop(CropRect(0, 0, 5, 5))
+        assertNull(s.crop, "nothing is open to crop")
+        assertNull(s.frame)
     }
 }

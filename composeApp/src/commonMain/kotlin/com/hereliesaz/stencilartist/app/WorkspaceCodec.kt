@@ -34,6 +34,8 @@ internal data class StencilSnapshot(
     val keptUnused: List<Int>,
     val depthRequested: Boolean,
     val lateColours: List<LateColour>,
+    /** The crop box in source pixels; null keeps the whole picture. Stored as an optional tail (see [WorkspaceCodec]). */
+    val crop: CropRect? = null,
 )
 
 internal data class StudioUiSnapshot(
@@ -93,6 +95,10 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
 /**
  * Versioned, length-prefixed tokens.
  *
+ * A crop box is an optional tail after the studio block: four integers, written only when a crop is set, so a
+ * checkpoint with no crop is byte-for-byte what it was before the crop existed, and one without a tail reads with
+ * no crop. (An older build cannot read a checkpoint that has one.)
+ *
  * v4 (current) is v3 plus each lighting block's depth smoothing and relief detail, which v3 dropped (a custom
  * detail reset on reopen). v3 files still read, with those two at their defaults.
  *
@@ -151,6 +157,7 @@ internal object WorkspaceCodec {
         string(sourceKey)
         writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
+        value.stencil.crop?.let { writeCrop(it) }
     }.finish()
 
     /** v3 writer (no smoothing or detail), kept so the previous read path stays testable. */
@@ -191,9 +198,11 @@ internal object WorkspaceCodec {
         } else source = readRgbaImage()
         val stencil = readStencilSnapshot(source)
         val ui = readStudioUiSnapshot()
+        val crop = if (done()) null else readCrop()?.within(source.width, source.height)
         if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
         WorkspaceSnapshot(
             stencil.copy(
+                crop = crop,
                 shownSheet = stencil.shownSheet?.takeIf { it >= 0 },
                 pickCount = stencil.pickCount.coerceIn(1, ColorParams.MAX_SHEETS),
                 strokeWidthPixels = stencil.strokeWidthPixels.coerceIn(
@@ -706,6 +715,15 @@ private fun Reader.readStencilSnapshot(source: RgbaImage): StencilSnapshot = Ste
     depthRequested = bool(),
     lateColours = list { readLateColour() },
 )
+
+private fun Writer.writeCrop(v: CropRect) {
+    int(v.x0); int(v.y0); int(v.x1); int(v.y1)
+}
+/** The crop tail; a box that is empty or inverted is dropped rather than failing the whole checkpoint. */
+private fun Reader.readCrop(): CropRect? {
+    val x0 = int(); val y0 = int(); val x1 = int(); val y1 = int()
+    return if (x0 >= 0 && y0 >= 0 && x1 > x0 && y1 > y0) CropRect(x0, y0, x1, y1) else null
+}
 
 private fun Writer.writeLateColour(v: LateColour) {
     int(v.sheet)

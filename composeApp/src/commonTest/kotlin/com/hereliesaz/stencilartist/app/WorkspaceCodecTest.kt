@@ -250,4 +250,33 @@ class WorkspaceCodecTest {
         assertFailsWith<CorruptWorkspace> { WorkspaceCodec.decode("17:stencil-workspace/9") }
         assertFailsWith<CorruptWorkspace> { WorkspaceCodec.decode("not a checkpoint") }
     }
+
+    @Test fun aCropBoxSurvivesTheRoundTrip() {
+        val value = populated().let { it.copy(stencil = it.stencil.copy(crop = CropRect(0, 1, 2, 2))) }
+        val read = WorkspaceCodec.decode(WorkspaceCodec.encode(value, "k"), WorkspaceCodec.encodeSource(image))
+        assertEquals(CropRect(0, 1, 2, 2), read.stencil.crop)
+        assertEquals(value.ui, read.ui)
+    }
+
+    @Test fun noCropWritesNothingExtra() {
+        val plain = populated()
+        val encoded = WorkspaceCodec.encode(plain, "k")
+        assertNull(WorkspaceCodec.decode(encoded, WorkspaceCodec.encodeSource(image)).stencil.crop)
+        // A crop adds exactly four integer tokens after the studio block and changes nothing before it.
+        val cropped = WorkspaceCodec.encode(plain.copy(stencil = plain.stencil.copy(crop = CropRect(0, 0, 1, 1))), "k")
+        assertTrue(cropped.startsWith(encoded))
+        assertEquals("1:01:01:11:1", cropped.removePrefix(encoded))
+    }
+
+    @Test fun aCropLargerThanThePictureIsHeldToIt() {
+        val value = populated().let { it.copy(stencil = it.stencil.copy(crop = CropRect(1, 1, 500, 500))) }
+        val read = WorkspaceCodec.decode(WorkspaceCodec.encode(value, "k"), WorkspaceCodec.encodeSource(image))
+        assertEquals(CropRect(1, 1, 2, 2), read.stencil.crop)
+    }
+
+    @Test fun anEmptyCropTailIsDroppedNotFatal() {
+        val plain = populated()
+        val encoded = WorkspaceCodec.encode(plain, "k") + "1:51:51:21:2"
+        assertNull(WorkspaceCodec.decode(encoded, WorkspaceCodec.encodeSource(image)).stencil.crop)
+    }
 }
