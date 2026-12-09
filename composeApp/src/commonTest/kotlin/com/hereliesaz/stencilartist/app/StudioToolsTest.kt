@@ -19,6 +19,13 @@ class StudioToolsTest {
         assertEquals(expected, (0..9).map(StudioTool::ofStep))
     }
 
+    @Test fun lightComesBeforeColourInTheTabs() {
+        assertEquals(
+            listOf(StudioTool.SUBJECT, StudioTool.LIGHT, StudioTool.COLOUR, StudioTool.EDGES, StudioTool.CHECK),
+            StudioTool.entries.toList(),
+        )
+    }
+
     @Test fun aToolSurvivesASaveAndRestore() {
         for (tool in StudioTool.entries) assertEquals(tool, StudioTool.ofStep(tool.step))
     }
