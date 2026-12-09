@@ -83,4 +83,15 @@ class ProtectedAreasTest {
         assertContentEquals(near, ProtectedAreas.union(near, null))
         assertContentEquals(near, ProtectedAreas.union(null, near))
     }
+
+    @Test fun aDepthJumpIsAnEdgeTheLayersKeep() {
+        val n = 20
+        val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })
+        val step = FloatArray(n * n) { if (it % n < 10) .1f else .9f }
+        val edge = ProtectedAreas.depthEdges(image, step)!!
+        assertTrue(edge[9] && edge[10], "both sides of the jump")
+        assertFalse(edge[0] || edge[n - 1], "far from the jump nothing is kept")
+        assertNull(ProtectedAreas.depthEdges(image, FloatArray(n * n) { (it % n) / 400f }), "a gentle slope has no edge")
+        assertNull(ProtectedAreas.depthEdges(image, FloatArray(n * n) { .5f }), "flat has none")
+    }
 }

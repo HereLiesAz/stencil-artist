@@ -60,12 +60,44 @@ object ProtectedAreas {
         return mask.takeIf { m -> m.any { it } }
     }
 
+    /**
+     * Depth informs the stencil's edges: where depth jumps (the edge of a nose, a jaw against the neck, a hand over
+     * a sleeve) the layer edge belongs to the picture, so smoothing and closing must not round it off. Marks every
+     * visible pixel within one step of a depth jump of at least [JUMP] of the subject's near-to-far spread. Null when
+     * there is no such jump, or no spread to measure against.
+     */
+    fun depthEdges(source: RgbaImage, depth: FloatArray, width: Int = source.width, jump: Float = JUMP): BooleanArray? {
+        require(depth.size == source.pixels.size) { "Depth doesn't match the image" }
+        val h = depth.size / width
+        var lo = 1f; var hi = 0f
+        for (i in depth.indices) if (source.pixels[i] ushr 24 != 0) { lo = minOf(lo, depth[i]); hi = maxOf(hi, depth[i]) }
+        val spread = hi - lo
+        if (spread < MIN_SPREAD) return null
+        val step = jump * spread
+        fun visible(i: Int) = source.pixels[i] ushr 24 != 0
+        val onEdge = BooleanArray(depth.size)
+        for (y in 0 until h) for (x in 0 until width) {
+            val i = y * width + x
+            if (!visible(i)) continue
+            fun differs(j: Int) = visible(j) && kotlin.math.abs(depth[j] - depth[i]) >= step
+            if ((x + 1 < width && differs(i + 1)) || (y + 1 < h && differs(i + width))) {
+                onEdge[i] = true
+                if (x + 1 < width && visible(i + 1)) onEdge[i + 1] = true
+                if (y + 1 < h && visible(i + width)) onEdge[i + width] = true
+            }
+        }
+        return onEdge.takeIf { m -> m.any { it } }
+    }
+
     /** Both masks together: a pixel is kept if either keeps it. Either may be null. */
     fun union(a: BooleanArray?, b: BooleanArray?): BooleanArray? = when {
         a == null -> b
         b == null -> a
         else -> BooleanArray(a.size) { a[it] || b[it] }
     }
+
+    /** A depth step this share of the subject's spread, between neighbours, is an edge. */
+    const val JUMP = .15f
 
     /** The share of the subject, nearest first, that depth keeps detail in. */
     const val NEAR_FRACTION = .35f

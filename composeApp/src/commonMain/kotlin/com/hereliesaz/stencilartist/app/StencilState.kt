@@ -1197,7 +1197,8 @@ class StencilState(
                 // Depth informs the stencil: where it is in play, its nearest part keeps detail like a painted area does.
                 val nearFull = if (effectiveDepth != null)
                     ProtectedAreas.nearest(compensated, effectiveDepth) else null
-                val keepFull = ProtectedAreas.union(guard, nearFull)
+                val edgesFull = if (effectiveDepth != null) ProtectedAreas.depthEdges(compensated, effectiveDepth) else null
+                val keepFull = ProtectedAreas.union(ProtectedAreas.union(guard, nearFull), edgesFull)
                 val protect = if (drawn != null) keepFull?.let { Framing.crop(it, litFull.width, drawn) } else keepFull
                 profileStage("prepared_adjustments_ms")
                 markStage(0.60f)

@@ -562,4 +562,4 @@ Proposed:
 - [x] "Extrusion thickness" is now "Depth range" (stored in the old field; default unchanged); the slab is fixed (`LightingParams.SLAB`).
 - [x] Depth informs layers and bridges: `ProtectedAreas.nearest` keeps the nearest 35% like a painted area.
 - [x] 3D scene and the Show views moved under Advanced (Light tray).
-- [ ] Verify in CI; on a device, the portrait that blew out. Not done: snapping layer edges to depth discontinuities.
+- [ ] Verify in CI; on a device, the portrait that blew out. Layer edges follow depth jumps: `ProtectedAreas.depthEdges` joins the keep mask (built after the first pass).
