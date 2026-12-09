@@ -538,3 +538,21 @@ Done (UNBUILT and UNRUN; CI is the first compile and test run):
 - [ ] Verify in CI. Device only: the Protect brush on a face at Detail 100%, and the bridges around it.
 
 - [x] Undo and redo moved to the far right of the top row, beside the 1/2 buttons, at every width (status stays in the row on wide screens, on its own row on narrow). Device check: the swatch strip is narrower on a phone.
+
+## Depth serves the image (2026-12-09) — PLAN, awaiting go
+
+User: depth must ADD to the image's own light and manipulate it; depth must INFORM how the stencil is made from the image, never be its own thing; "3D extrusion" must widen or narrow the gap between nearest and furthest parts of the subject, not stack depth behind it.
+
+Findings (read, not run):
+- `DepthLighting.relightPrepared`: out = rgb * (ambient + intensity * diffuse), slope scale `.35 * depthStrength * max(w,h) / range`. Replaces the photo's light; at strength 3 it clips to white and black, then the separator posterises the clip, and the face goes.
+- `ReliefScene` (3D): re-renders the subject as a solid on a backdrop. `extrusionThickness` is a slab behind a flat cap. It changes nothing about the subject's own near/far spread.
+- Depth reaches the separators only through that re-lit picture. Nothing in `TonalSeparator`/`ColorSeparator` knows depth.
+- UI: "Show" (Depth map, False colour, Shaded relief) and "3D scene" make depth a destination.
+
+Proposed:
+- [ ] Relight becomes a delta on the photo's luminance: gain = shade / flat-shade, mean-preserving, bounded (about 0.5..1.6), blended by intensity. Same params, so saved workspaces load.
+- [ ] "Extrusion thickness" becomes "Depth range": remaps depth about its median by a factor (0 flat, 1 as inferred, up to 3 exaggerated), feeding relight, relief and separation alike. Slab and backdrop removed from the UI.
+- [ ] Separators take an optional per-pixel depth: nearer pixels keep detail (finer tonal bands, less closing), layer edges snap to depth discontinuities. One "Depth" amount, default modest.
+- [ ] Drop "Show" depth views and the separate 3D scene mode from the tray; keep the relief preview only as a lit result of the same pipeline.
+- [ ] Core tests: relight keeps mean luminance, never clips a mid-grey face to white; depth-range 0 equals no relight; separator with depth keeps a near feature a far one loses.
+- [ ] Codec: unchanged layout; old extrusion/receiver values read and ignored.
