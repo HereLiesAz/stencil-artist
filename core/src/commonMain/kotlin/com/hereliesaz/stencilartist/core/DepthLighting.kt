@@ -235,7 +235,7 @@ object DepthLighting {
             elevation = settings.elevation, ambient = settings.ambient,
             intensity = 1f - settings.ambient, depthStrength = settings.depthStrength,
             reverseDepth = settings.reverseDepth, flatMatteMix = 1f)
-        val illumination = relight(image, inferredDepth, assumed)
+        val shadeOf = shadeField(image, smoothedDepth(image, inferredDepth, assumed, null), assumed) ?: return image
         val frontal = ((settings.ambient + (1f - settings.ambient) *
             sin(settings.elevation * PI / 180.0)) * 255).roundToInt()
         val output = IntArray(image.pixels.size) { i ->
@@ -243,7 +243,7 @@ object DepthLighting {
             if (p ushr 24 == 0) p else {
                 val level = maxOf(p ushr 16 and 255, p ushr 8 and 255, p and 255)
                 if (level == 0) p else {
-                    val shade = (illumination.pixels[i] and 255).coerceAtLeast(1)
+                    val shade = (shadeOf[i] * 255f).roundToInt().coerceIn(0, 255).coerceAtLeast(1)
                     val correction = (frontal.toFloat() / shade).coerceIn(.5f, 2f)
                     val gain = minOf(1f + settings.amount * (correction - 1f), 255f / level)
                     fun channel(shift: Int) = ((p ushr shift and 255) * gain).roundToInt().coerceIn(0, 255)
@@ -267,6 +267,11 @@ object DepthLighting {
         require(protect == null || protect.size == image.pixels.size) { "the protected area is not the picture's size" }
         require(depth.size == image.pixels.size) { "Depth doesn't match the image" }
         if (!params.enabled || params.depthStrength == 0f || depth.isEmpty()) return image
+        return relightPrepared(image, smoothedDepth(image, depth, params, protect), params)
+    }
+
+    /** [depth] after the edge-preserving filter ([LightingParams.smoothing]); protected pixels keep the raw depth. */
+    private fun smoothedDepth(image: RgbaImage, depth: FloatArray, params: LightingParams, protect: BooleanArray?): FloatArray {
         require(depth.all { it.isFinite() && it in 0f..1f }) { "Depth must be normalized and finite" }
         // Edge-preserving smoothing (masked guided filter) removes stair-steps and noise while
         // keeping real depth discontinuities; the radius scales with image size.
@@ -277,8 +282,7 @@ object DepthLighting {
                 epsilon = DepthSmoothing.epsilon(params.filterStrength))
         } else depth
         // Protected detail keeps the raw depth: nothing smooths it over.
-        val kept = if (protect == null || smoothed === depth) smoothed else FloatArray(depth.size) { if (protect[it]) depth[it] else smoothed[it] }
-        return relightPrepared(image, kept, params)
+        return if (protect == null || smoothed === depth) smoothed else FloatArray(depth.size) { if (protect[it]) depth[it] else smoothed[it] }
     }
 
     /** The most a pixel's own light can be dimmed or lifted by depth; nothing clips at the top for an ordinary photo. */
@@ -292,7 +296,12 @@ object DepthLighting {
     }
     private const val MIN_REFERENCE_SHADE = .05f
 
-    private fun relightPrepared(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {
+    /**
+     * The absolute illumination ([LightingParams.ambient] + intensity x diffuse) the light puts on each visible pixel
+     * of a surface made from [depth], 0 on hidden pixels; null when nothing is visible. Both the relight and the
+     * original-light estimate are built on it.
+     */
+    private fun shadeField(image: RgbaImage, depth: FloatArray, params: LightingParams): FloatArray? {
         val w = image.width
         val h = image.height
         val histogram = IntArray(256)
@@ -301,7 +310,7 @@ object DepthLighting {
             histogram[(depth[i] * 255f).roundToInt()]++
             count++
         }
-        if (count == 0) return image
+        if (count == 0) return null
         fun percentile(rank: Int): Int {
             var n = 0
             for (i in histogram.indices) {
@@ -322,7 +331,6 @@ object DepthLighting {
         val lightX = (cos(az) * cos(el)).toFloat()
         val lightY = (sin(az) * cos(el)).toFloat()
         val lightZ = sin(el).toFloat()
-        val output = IntArray(depth.size)
         fun visible(i: Int) = image.pixels[i] ushr 24 != 0
         fun gradient(i: Int, before: Int, after: Int): Float {
             val left = before >= 0 && visible(before)
@@ -334,13 +342,7 @@ object DepthLighting {
                 else -> 0f
             }
         }
-        // Depth adds to the picture's own light; it never replaces it. The new light's shade is measured against the
-        // subject's own average shade, so the picture keeps its overall brightness: the side the light reaches is
-        // lifted and the side it leaves is dimmed by about as much. A flat subject, or depth range 0, changes
-        // nothing. The swing is squashed smoothly into [MIN_GAIN, MAX_GAIN], so a steep or noisy slope can't clip to
-        // white or black and no hard threshold is left for the separator to flip into speckle.
         val shade = FloatArray(depth.size)
-        var total = 0.0
         for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x
             if (!visible(i)) continue
@@ -348,8 +350,22 @@ object DepthLighting {
             val dy = gradient(i, if (y > 0) i - w else -1, if (y + 1 < h) i + w else -1) * scale
             val diffuse = (-dx * lightX - dy * lightY + lightZ) / sqrt(dx * dx + dy * dy + 1f)
             shade[i] = params.ambient + params.intensity * maxOf(0f, diffuse)
-            total += shade[i]
         }
+        return shade
+    }
+
+    private fun relightPrepared(image: RgbaImage, depth: FloatArray, params: LightingParams): RgbaImage {
+        val shade = shadeField(image, depth, params) ?: return image
+        fun visible(i: Int) = image.pixels[i] ushr 24 != 0
+        val output = IntArray(depth.size)
+        // Depth adds to the picture's own light; it never replaces it. The new light's shade is measured against the
+        // subject's own average shade, so the picture keeps its overall brightness: the side the light reaches is
+        // lifted and the side it leaves is dimmed by about as much. A flat subject, or depth range 0, changes
+        // nothing. The swing is squashed smoothly into [MIN_GAIN, MAX_GAIN], so a steep or noisy slope can't clip to
+        // white or black and no hard threshold is left for the separator to flip into speckle.
+        var total = 0.0
+        var count = 0
+        for (i in depth.indices) if (visible(i)) { total += shade[i]; count++ }
         val mean = (total / count).toFloat().coerceAtLeast(MIN_REFERENCE_SHADE)
         for (i in depth.indices) {
             val original = image.pixels[i]
@@ -366,7 +382,7 @@ object DepthLighting {
             output[i] = (original and 0xFF000000.toInt()) or
                 (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
         }
-        return RgbaImage(w, h, output)
+        return RgbaImage(image.width, image.height, output)
     }
 }
 
