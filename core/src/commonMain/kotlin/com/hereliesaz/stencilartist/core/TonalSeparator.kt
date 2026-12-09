@@ -103,8 +103,9 @@ object TonalSeparator {
         // Protected detail is split on its own tone, not the median's, and its edges are not closed.
         val tone = if (protect == null || params.smoothing <= 1) smooth else ByteArray(size) { if (protect[it]) value[it] else smooth[it] }
 
+        // Thresholds come from the same tones that are classified, so protected detail takes part in choosing them.
         val histogram = IntArray(256)
-        for (i in 0 until size) if (observed[i]) histogram[smooth[i].toInt() and 0xFF]++
+        for (i in 0 until size) if (observed[i]) histogram[tone[i].toInt() and 0xFF]++
         val thresholds = Tones.thresholds(histogram, params.sheets) ?: return null
         for (i in thresholds.indices) thresholds[i] = (thresholds[i] + params.bias).coerceIn(0, 255)
 

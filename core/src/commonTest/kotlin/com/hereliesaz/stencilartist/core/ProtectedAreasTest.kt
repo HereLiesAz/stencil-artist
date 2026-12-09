@@ -55,4 +55,18 @@ class ProtectedAreasTest {
         assertEquals(0, spared.index[centre], "a protected gap stays open")
         assertEquals(1, spared.index[centre + 3], "everything else is unchanged")
     }
+
+    @Test fun protectedDetailTakesPartInChoosingTheThreshold() {
+        // A dark 5x5 block on a light field: heavy smoothing erases it from the histogram, so without protection both
+        // land on one sheet. Protected, its own tone counts and it gets a sheet of its own.
+        val n = 21
+        val block = { i: Int -> i % n in 8..12 && i / n in 8..12 }
+        val image = RgbaImage(n, n, IntArray(n * n) { if (block(it)) 0xFF141414.toInt() else 0xFFC8C8C8.toInt() })
+        val params = TonalParams(sheets = 2, smoothing = 9, closing = 1, bias = 0, base = Base.LIGHT)
+        val plain = assertNotNull(TonalSeparator.separate(image, params)).separation
+        val spared = assertNotNull(TonalSeparator.separate(image, params, protect = BooleanArray(n * n) { block(it) })).separation
+        val centre = 10 * n + 10
+        assertEquals(plain.index[0], plain.index[centre], "unprotected, the block is smoothed away")
+        assertTrue(spared.index[centre] != spared.index[0], "protected, the block keeps its own sheet")
+    }
 }
