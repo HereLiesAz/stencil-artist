@@ -462,11 +462,13 @@ private fun TopBar(
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            Menu(); Swatches(); Previews()
-            if (wide) { Status(); Actions() }
+            // Undo and redo sit at the far right of the top row, beside the 1 / 2 / 1/2 buttons, at every width.
+            Menu(); Swatches()
+            if (wide) Status()
+            Previews(); Actions()
         }
         if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.width(Space.s)); Box(Modifier.weight(1f)) { Row { Status() } }; Actions()
+            Spacer(Modifier.width(Space.s)); Box(Modifier.weight(1f)) { Row { Status() } }
         }
     }
 }

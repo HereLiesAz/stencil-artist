@@ -536,3 +536,5 @@ Done (UNBUILT and UNRUN; CI is the first compile and test run):
 - [x] App: `StencilState.protectStrokes` and `updateProtect` (undoable, in the snapshot); the mask is cropped to the frame with the picture; Light tray "Protect detail" (brush, size, protect/unprotect, clear) painting on the whole source with a wash; saved in the optional tail (`crop` flag, box, protect strokes).
 - [x] Tests: `ProtectedAreasTest`, codec round trips and tail layout, state test.
 - [ ] Verify in CI. Device only: the Protect brush on a face at Detail 100%, and the bridges around it.
+
+- [x] Undo and redo moved to the far right of the top row, beside the 1/2 buttons, at every width (status stays in the row on wide screens, on its own row on narrow). Device check: the swatch strip is narrower on a phone.
