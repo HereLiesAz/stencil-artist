@@ -24,6 +24,9 @@ import com.hereliesaz.stencilartist.core.StrokeStyler
 import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.MaskCorrections
 import com.hereliesaz.stencilartist.core.MaskStroke
+import com.hereliesaz.stencilartist.core.RegionPaintConstraint
+import com.hereliesaz.stencilartist.core.constrainRegions
+import com.hereliesaz.stencilartist.core.regionPaintTargets
 import com.hereliesaz.stencilartist.core.ImageAdjustments
 import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.TonalParams
@@ -642,12 +645,33 @@ class StencilState(
         internal set
 
     /** Capture authored state, never a pending generation or stale export. */
+    /** Explicit local paint assignments are replayed from source, independent of sheet order. */
+    var regionPaintConstraints: List<RegionPaintConstraint> by mutableStateOf(emptyList())
+        private set
+
+    fun assignRegionPaint(x: Int, y: Int, color: Int) {
+        val image = source ?: return
+        if (busy || !progressive || snapped || x !in 0 until image.width || y !in 0 until image.height ||
+            image.pixels[y * image.width + x] ushr 24 == 0) return
+        val next = regionPaintConstraints.filterNot { it.x == x && it.y == y } + RegionPaintConstraint(x, y, color)
+        if (next == regionPaintConstraints) return
+        regionPaintConstraints = next
+        remake(settle = true)
+    }
+
+    fun clearRegionPaintConstraints() {
+        if (regionPaintConstraints.isEmpty()) return
+        regionPaintConstraints = emptyList()
+        remake(settle = true)
+    }
+
     internal fun checkpoint(): StencilSnapshot? {
         val image = source ?: return null
         return StencilSnapshot(
             source = image,
             mode = mode,
             progressive = progressive,
+            regionPaintConstraints = regionPaintConstraints,
             toneParams = toneParams,
             colorParams = colorParams,
             removeBackground = removeBackground,
@@ -692,6 +716,7 @@ class StencilState(
         source = saved.source
         mode = saved.mode
         progressive = saved.progressive
+        regionPaintConstraints = saved.regionPaintConstraints
         toneParams = saved.toneParams
         colorParams = saved.colorParams
         removeBackground = saved.removeBackground
@@ -738,6 +763,7 @@ class StencilState(
         }
         mode = saved.mode
         progressive = saved.progressive
+        regionPaintConstraints = saved.regionPaintConstraints
         toneParams = saved.toneParams
         colorParams = saved.colorParams
         removeBackground = saved.removeBackground
@@ -816,6 +842,7 @@ class StencilState(
         separationCache = null
         source = image
         progressive = true
+        regionPaintConstraints = emptyList()
         depthRequested = false
         lateColours = emptyList()
         maskStrokes = emptyList()
@@ -1077,6 +1104,7 @@ class StencilState(
         val wantedDepthRequest = depthRequested
         val wantedMode = mode
         val wantedProgressive = progressive
+        val wantedRegionPaint = regionPaintConstraints
         val wantedTone = toneParams
         val wantedColor = colorParams
         val wantedLighting = lighting
@@ -1395,21 +1423,34 @@ class StencilState(
                     // Gradient-lift notes are derived from the processed SOURCE, not from flat masks.
                     val finished = if (excluded == null) result else result.excluding(excluded)
                     val planned = withContext(Dispatchers.Default) {
+                        require(wantedRegionPaint.isEmpty() || !wantedPaint.snapped) {
+                            "Local paint assignments require free paint mode. Clear them or switch back."
+                        }
+                        val constrained = finished.constrainRegions(image, drawn, wantedRegionPaint)
                         val composed = if (wantedStrokes && finished.sheets.size <= 16 && wantedEngine != StrokeEngine.PROCEDURAL) {
                             try {
                                 val marks = requireNotNull(strokeModels).predictMarks(lit, wantedEngine)
-                                com.hereliesaz.stencilartist.core.NeuralStrokeMask.apply(finished, List(finished.sheets.size) { marks })
+                                com.hereliesaz.stencilartist.core.NeuralStrokeMask.apply(constrained, List(constrained.sheets.size) { marks })
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Throwable) {
                                 notes += "${wantedEngine.label} unavailable: ${error.message}. Used procedural brush marks."
-                                StrokeStyler.stylize(lit, finished, strokeWidthPixels = wantedStrokeWidth)
+                                StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth)
                             }
                         } else if (wantedStrokes) {
-                            StrokeStyler.stylize(lit, finished, strokeWidthPixels = wantedStrokeWidth)
-                        } else finished
+                            StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth)
+                        } else constrained
                         val correctedCuts = if (excluded == null) composed else composed.excluding(excluded)
                         val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth, protect = protect)
+                        if (wantedRegionPaint.isNotEmpty()) {
+                            val targets = finished.regionPaintTargets(image, drawn, wantedRegionPaint)
+                            val actual = bridgePlan.separation
+                            require(actual.sheets == finished.sheets && targets.indices.all { i ->
+                                targets[i] == Separation.NONE || targets[i] == actual.index[i]
+                            }) {
+                                "Cut planning conflicts with a region paint assignment. Change the paint or clear the constraint."
+                            }
+                        }
                         val softEdges = SoftGradientZones.locate(lit, bridgePlan.separation)
                         bridgePlan to bridgePlan.separation.withLiftZones(softEdges)
                     }

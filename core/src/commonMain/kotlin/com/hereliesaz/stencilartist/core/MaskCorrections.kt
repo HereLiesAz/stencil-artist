@@ -125,3 +125,39 @@ internal fun visitRegionPixels(source: RgbaImage, seed: MaskPoint, scratch: Regi
     }
     for (k in 0 until tail) queued[queue[k]] = false
 }
+
+/** Authored source-space region anchor and exact paint identity. The immutable source and the
+ * existing bounded region flood determine membership again on every evaluation. */
+data class RegionPaintConstraint(val x: Int, val y: Int, val color: Int)
+
+/** Resolve region anchors against the current framed candidate, before physical mask construction.
+ * Last authored constraint wins on overlapping source regions. Exclusions always win. Missing
+ * paint identities are conflicts, never silently mapped to a different sheet. */
+fun Separation.constrainRegions(source: RgbaImage, frame: CropRect?, constraints: List<RegionPaintConstraint>): Separation {
+    if (constraints.isEmpty()) return this
+    val targets = regionPaintTargets(source, frame, constraints)
+    val ranks = index.copyOf()
+    for (i in ranks.indices) if (targets[i] != Separation.NONE) ranks[i] = targets[i]
+    return Separation(width, height, sheets, ranks, provenance = provenance)
+}
+
+/** Resolve only eligible pixels against the pre-repair candidate. Used again to verify that
+ * physical repair has neither erased a constrained pixel nor changed its assigned paint. */
+fun Separation.regionPaintTargets(source: RgbaImage, frame: CropRect?, constraints: List<RegionPaintConstraint>): IntArray {
+    val ranks = IntArray(index.size) { Separation.NONE }
+    val scratch = RegionScratch(source.pixels.size)
+    for (constraint in constraints) {
+        val sheet = sheets.indexOfFirst { it.color == constraint.color }
+        require(sheet >= 0 && sheets.count { it.color == constraint.color } == 1) { "A region paint is absent from the current palette. Restore that paint or clear the region constraint." }
+        require(constraint.x in 0 until source.width && constraint.y in 0 until source.height)
+        visitRegionPixels(source, MaskPoint(constraint.x.toFloat(), constraint.y.toFloat()), scratch) { i ->
+            val x = i % source.width - (frame?.x0 ?: 0)
+            val y = i / source.width - (frame?.y0 ?: 0)
+            if (x in 0 until width && y in 0 until height) {
+                val p = y * width + x
+                if (index[p] != Separation.NONE) ranks[p] = sheet
+            }
+        }
+    }
+    return ranks
+}

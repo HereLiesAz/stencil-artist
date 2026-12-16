@@ -537,7 +537,11 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
             if (state.shownSheet == null && stencil != null) state.show(0)
         }
     }
-    if (stencil == null) { Hint("Making the stencil…"); return@with }
+    if (stencil == null) {
+        RegionInspectorSection(state, ui)
+        Hint(if (state.busy) "Making the stencil…" else "No completed stencil. Resolve the reported conflict.")
+        return@with
+    }
     stencil.provenance?.let { p ->
         Hint(
             "Consolidated ${p.virtualLayers} fine paint group${if (p.virtualLayers == 1) "" else "s"} " +
@@ -575,6 +579,10 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
 
 @Composable
 private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section("Region inspector") {
+    if (state.regionPaintConstraints.isNotEmpty()) {
+        Hint("${state.regionPaintConstraints.size} local paint assignments")
+        SecondaryAction(onClick = state::clearRegionPaintConstraints) { Text("Clear local paint assignments") }
+    }
     val point = ui.inspectedPoint
     val info = point?.let { (x, y) -> inspectPoint(state, x, y) }
     if (info == null) {
@@ -598,6 +606,19 @@ private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section(
             if (s == visible) "Sheet ${s + 1} (visible)" else "Sheet ${s + 1} (underpaint)"
         }
         Hint("Covered by: $summary")
+        if (state.progressive && !state.snapped && !state.busy) {
+            val stencil = state.separation
+            if (stencil != null) {
+                Hint("Assign this source region to an existing paint. Matching assignments merge paint groups; choosing another paint separates this region. Undo restores the previous assignment.")
+                ChipRow {
+                    for ((i, paint) in stencil.sheets.withIndex()) {
+                        Choice("Assign region to sheet ${i + 1}", false) {
+                            state.assignRegionPaint(info.x, info.y, paint.color)
+                        }
+                    }
+                }
+            }
+        }
         ChipRow {
             for (s in info.coveringSheets) {
                 Choice("Inspect sheet ${s + 1}", state.shownSheet == s) { state.show(s) }

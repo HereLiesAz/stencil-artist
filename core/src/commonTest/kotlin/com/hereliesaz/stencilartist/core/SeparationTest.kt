@@ -204,6 +204,23 @@ class SeparationTest {
     }
 
     @Test
+    fun localPaintAssignmentsReplayFromSourceAndRespectExcludedPixels() {
+        val source = RgbaImage(5, 1, intArrayOf(black, black, white, black, black))
+        val original = Separation(5, 1, listOf(Sheet(black), Sheet(white)), intArrayOf(0, none, 1, 0, 0))
+        val edit = RegionPaintConstraint(0, 0, white)
+        assertContentEquals(intArrayOf(1, none, 1, 0, 0), original.constrainRegions(source, null, listOf(edit)).index)
+        assertContentEquals(intArrayOf(0, none, 1, 0, 0), original.index)
+        assertContentEquals(intArrayOf(1, none, none, none, none),
+            original.regionPaintTargets(source, null, listOf(edit)))
+        val framed = Separation(2, 1, original.sheets, intArrayOf(0, 0))
+        assertContentEquals(intArrayOf(1, 1), framed.constrainRegions(source, CropRect(3, 0, 5, 1),
+            listOf(RegionPaintConstraint(4, 0, white))).index)
+        assertFailsWith<IllegalArgumentException> {
+            original.constrainRegions(source, null, listOf(RegionPaintConstraint(0, 0, grey)))
+        }
+    }
+
+    @Test
     fun aSheetThatIsNotThereIsRefused() {
         val s = three(listOf(black, grey, white))
         assertFailsWith<IllegalArgumentException> { s.render(3) }
