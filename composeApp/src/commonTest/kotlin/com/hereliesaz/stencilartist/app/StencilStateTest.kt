@@ -167,7 +167,7 @@ class StencilStateTest {
         assertEquals(before, s.editablePalette)
         s.toggleSheetLock(1)
         s.setSheetColor(1, 0xFF112233.toInt())
-        assertEquals(0xFF112233, s.editablePalette[1] and 0xFFFFFF)
+        assertEquals(0x112233, s.editablePalette[1] and 0xFFFFFF)
     }
 
     @Test

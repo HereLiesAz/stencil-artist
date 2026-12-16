@@ -162,6 +162,9 @@ object ColorSeparator {
             val sums = Array(3) { DoubleArray(count) }
             val lab = DoubleArray(3)
             var lastRgb = -1
+            // A group of one exact RGB keeps it; the Oklab round trip would otherwise perturb it.
+            val exact = IntArray(count) { -1 }
+            val mixed = BooleanArray(count)
             for (i in observed.indices) {
                 if (!observed[i]) continue
                 val r = planes[0][i].toInt() and 255
@@ -172,6 +175,7 @@ object ColorSeparator {
                 val group = byCell[cellOf(r, g, b)]
                 cluster[i] = group
                 totals[group]++
+                if (exact[group] == -1) exact[group] = rgb else if (exact[group] != rgb) mixed[group] = true
                 for (axis in 0..2) sums[axis][group] += lab[axis]
             }
             // Rounded identical paints share one physical sheet.
@@ -179,7 +183,8 @@ object ColorSeparator {
             val renumber = IntArray(count)
             val mergedArea = IntArray(count)
             for (i in 0 until count) {
-                val paint = Oklab.toArgb(sums[0][i] / totals[i], sums[1][i] / totals[i], sums[2][i] / totals[i])
+                val paint = if (!mixed[i] && exact[i] >= 0) (0xFF000000.toInt() or exact[i])
+                else Oklab.toArgb(sums[0][i] / totals[i], sums[1][i] / totals[i], sums[2][i] / totals[i])
                 val id = unique.getOrPut(paint) { unique.size }
                 renumber[i] = id
                 mergedArea[id] += totals[i]
