@@ -29,6 +29,7 @@ import com.hereliesaz.stencilartist.core.constrainRegions
 import com.hereliesaz.stencilartist.core.regionPaintTargets
 import com.hereliesaz.stencilartist.core.ManualCutStroke
 import com.hereliesaz.stencilartist.core.applyManualCuts
+import com.hereliesaz.stencilartist.core.cutStrokeIdentity
 import com.hereliesaz.stencilartist.core.ImageAdjustments
 import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.TonalParams
@@ -679,7 +680,17 @@ class StencilState(
             fail("Choose a uniquely coloured sheet before editing its cuts.")
             return
         }
-        manualCuts = manualCuts + ManualCutStroke(color, stroke.copy(points = stroke.points.toList()))
+        val image = source ?: return
+        val identity = expected.cutStrokeIdentity(image, frame, sheet, stroke)
+        if (identity.isEmpty()) return
+        manualCuts = manualCuts + ManualCutStroke(color, stroke.copy(points = stroke.points.toList()), identity)
+        remake(settle = true)
+    }
+
+    /** Remove the last authored cut even if a conflict prevents evaluation. */
+    fun removeLastManualCut() {
+        if (manualCuts.isEmpty()) return
+        manualCuts = manualCuts.dropLast(1)
         remake(settle = true)
     }
 
@@ -1504,10 +1515,10 @@ class StencilState(
                     if (wantedManualCuts.isNotEmpty()) {
                         notes += "Manual cuts applied after automatic repair. Inspect the final sheets; automatic repair estimates do not certify these edits."
                     }
-                    if (bridgePlan.sourceGuidedIslands > 0) {
+                    if (wantedManualCuts.isEmpty() && bridgePlan.sourceGuidedIslands > 0) {
                         notes += islands(bridgePlan.sourceGuidedIslands) + " rebuilt with matching paint marks. Check each layer before cutting."
                     }
-                    if (bridgePlan.unresolved > 0) {
+                    if (wantedManualCuts.isEmpty() && bridgePlan.unresolved > 0) {
                         notes += islands(bridgePlan.unresolved) + " still need a bridge. Check shows where."
                     }
                     if (bridgePlan.skipped) {

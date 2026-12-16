@@ -238,6 +238,20 @@ class SeparationTest {
     }
 
     @Test
+    fun manualCutIdentityRejectsSamePaintWithChangedLocalGeometry() {
+        val source = RgbaImage(2, 1, intArrayOf(black, white))
+        val base = Separation(2, 1, listOf(Sheet(black), Sheet(white)), intArrayOf(0, 1))
+        val stroke = MaskStroke(listOf(MaskPoint(.5f, .5f)), .5f, true)
+        assertEquals(listOf(-1), base.cutStrokeIdentity(source, null, 1, stroke))
+        val edit = ManualCutStroke(white, stroke, listOf(-1))
+        val changed = base.applyManualCuts(source, null, booleanArrayOf(true, true), listOf(edit))
+        assertContentEquals(intArrayOf(white, white), changed.render())
+        assertFailsWith<IllegalArgumentException> {
+            changed.applyManualCuts(source, null, booleanArrayOf(true, true), listOf(edit))
+        }
+    }
+
+    @Test
     fun aSheetThatIsNotThereIsRefused() {
         val s = three(listOf(black, grey, white))
         assertFailsWith<IllegalArgumentException> { s.render(3) }

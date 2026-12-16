@@ -539,6 +539,7 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
     }
     if (state.manualCuts.isNotEmpty()) {
         Hint("${state.manualCuts.size} manual cut strokes")
+        SecondaryAction(onClick = state::removeLastManualCut) { Text("Remove last manual cut") }
         SecondaryAction(onClick = state::clearManualCuts) { Text("Clear manual cuts") }
     }
     if (stencil == null) {

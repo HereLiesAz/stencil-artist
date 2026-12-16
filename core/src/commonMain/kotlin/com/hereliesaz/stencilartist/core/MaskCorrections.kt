@@ -165,7 +165,21 @@ fun Separation.regionPaintTargets(source: RgbaImage, frame: CropRect?, constrain
 /** A manual opening/stock brush, addressed by exact paint identity rather than sheet ordinal.
  * [stroke] uses immutable source coordinates; restore means open, erase means retained stock.
  * Manual cuts may introduce weak or loose stock; inspection of the final cuts is mandatory. */
-data class ManualCutStroke(val color: Int, val stroke: MaskStroke)
+data class ManualCutStroke(val color: Int, val stroke: MaskStroke, val expected: List<Int> = emptyList())
+
+/** Exact signed source pixel indices touched by the stroke: positive = opening, negative = stock.
+ * Index plus one avoids ambiguous zero. This records local geometry, not the entire sheet. */
+fun Separation.cutStrokeIdentity(source: RgbaImage, frame: CropRect?, sheet: Int, stroke: MaskStroke): List<Int> {
+    require(sheet in sheets.indices && !stroke.region)
+    val touched = mutableSetOf<Int>()
+    visitBrushPixels(source.width, source.height, stroke.points, stroke.radius) { i, _ -> touched.add(i) }
+    return touched.sorted().mapNotNull { i ->
+        val x = i % source.width - (frame?.x0 ?: 0)
+        val y = i / source.width - (frame?.y0 ?: 0)
+        if (x !in 0 until width || y !in 0 until height) null
+        else if (covers(sheet, y * width + x)) i + 1 else -(i + 1)
+    }
+}
 
 /** Replays manual cut strokes on actual independent masks without changing any untouched opening.
  * Last stroke wins. Opening outside the eligible subject or addressing an absent/ambiguous paint
@@ -185,6 +199,19 @@ fun Separation.applyManualCuts(
         }
         val stroke = edit.stroke
         require(!stroke.region)
+        if (edit.expected.isNotEmpty()) {
+            for (signed in edit.expected) {
+                require(signed != 0 && signed != Int.MIN_VALUE)
+                val i = kotlin.math.abs(signed) - 1
+                require(i in source.pixels.indices)
+                val x = i % source.width - (frame?.x0 ?: 0)
+                val y = i / source.width - (frame?.y0 ?: 0)
+                require(x in 0 until width && y in 0 until height &&
+                    masks[sheet][y * width + x] == (signed > 0)) {
+                    "Manual cut geometry changed. Undo the upstream edit or remove the conflicting cut."
+                }
+            }
+        }
         visitBrushPixels(source.width, source.height, stroke.points, stroke.radius) { i, _ ->
             val x = i % source.width - (frame?.x0 ?: 0)
             val y = i / source.width - (frame?.y0 ?: 0)

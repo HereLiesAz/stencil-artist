@@ -636,11 +636,12 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
                 Choice("Cut boundaries", ui.cutOverlay) { ui.cutOverlay = !ui.cutOverlay }
                 Choice("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay }
                 Choice("Removed subject", ui.removedOverlay) { ui.removedOverlay = !ui.removedOverlay }
+                Choice("Cut risk overlay", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay }
             }
-            if (ui.cutOverlay || ui.protectOverlay || ui.removedOverlay) ScrubField("Overlay opacity",
+            if (ui.cutOverlay || ui.protectOverlay || ui.removedOverlay || ui.riskOverlay) ScrubField("Overlay opacity",
                 "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
         }
-        if (stencil != null && (ui.view.usesSheet || ui.cutOverlay)) {
+        if (stencil != null && (ui.view.usesSheet || ui.cutOverlay || ui.riskOverlay)) {
             SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true)
         }
     }
@@ -954,7 +955,18 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }, source.width, source.height)
         } else null
     }
-    val overlays = if (frontal) listOfNotNull(cutOverlay, protectOverlay, removedOverlay) else emptyList()
+    val riskImage = ui.currentInspection(inspectionRequest)?.getOrNull()?.image
+    val riskOverlay = remember(source, riskImage, frame, ui.riskOverlay) {
+        if (ui.riskOverlay && riskImage != null) {
+            val transparent = RgbaImage(riskImage.width, riskImage.height, IntArray(riskImage.pixels.size) { i ->
+                val color = riskImage.pixels[i]
+                if (color == StencilInspection.OPENING || color == StencilInspection.SAFE) 0 else color
+            })
+            val aligned = Framing.inSource(transparent, frame, source.width, source.height)
+            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+        } else null
+    }
+    val overlays = if (frontal) listOfNotNull(cutOverlay, protectOverlay, removedOverlay, riskOverlay) else emptyList()
     val compare = frontal && shown != WorkspaceView.PREVIEW && ui.compareCombined && reference != null
     val before = if (compare) reference else if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
     val beforeLabel = if (compare) referenceLabel else "Original"
@@ -1013,7 +1025,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
             modifier = Modifier.fillMaxSize(),
         )
-        if (!compare && (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f || activeDraft != null || hidden.isNotEmpty())) {
+        if (!compare && (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f || activeDraft != null || hidden.isNotEmpty() || overlays.isNotEmpty())) {
             // Keep the complete artwork present without replacing the selected diagnostic or tool.
             if (reference != null) Column(
                 Modifier.align(Alignment.BottomStart).padding(Space.xs).width(112.dp)
@@ -1204,6 +1216,7 @@ internal class StudioUi {
     var cutBrushOpen: Boolean? by mutableStateOf(null)
     var cutRadius by mutableStateOf(3f)
     var removedOverlay by mutableStateOf(false)
+    var riskOverlay by mutableStateOf(false)
     var protectOverlay by mutableStateOf(false)
     var overlayOpacity by mutableStateOf(.7f)
     /** Last tapped point in source coordinates for the region context inspector. */
@@ -1233,7 +1246,7 @@ internal class StudioUi {
 
     /** Nothing is assessed while an authored change is pending; a stale heatmap is not a safety result. */
     fun inspectionRequest(state: StencilState): InspectionRequest? {
-        if (view != WorkspaceView.CUT_RISKS || state.busy || pendingArtDrafts(state)) return null
+        if ((view != WorkspaceView.CUT_RISKS && !riskOverlay) || state.busy || pendingArtDrafts(state)) return null
         val stencil = state.separation ?: return null
         val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices } ?: return null
         return InspectionRequest(stencil, sheet, printWidthMm, safeBridgeWidthMm)
@@ -1276,7 +1289,7 @@ internal class StudioUi {
         maskDraft = emptyList(); depthDraft = DepthEdits(); protectDraft = emptyList(); protecting = false; protectErase = false
         depthEditing = false; cropping = false; editingLayer = null; paletteDraft = null
         hiddenSheets = emptySet(); inspectedPoint = null
-        cutBrushOpen = null; removedOverlay = false
+        cutBrushOpen = null; removedOverlay = false; riskOverlay = false
         protectRadius = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
@@ -1307,7 +1320,7 @@ internal class StudioUi {
         depthEditing = tool == StudioTool.LIGHT && saved.view in DEPTH_VIEWS
         protecting = false; cropping = false; editingLayer = null; paletteDraft = null
         hiddenSheets = emptySet(); inspectedPoint = null
-        cutBrushOpen = null; removedOverlay = false
+        cutBrushOpen = null; removedOverlay = false; riskOverlay = false
         maskDraft = saved.maskDraft
         depthDraft = saved.depthDraft
         maskRestore = saved.maskRestore
