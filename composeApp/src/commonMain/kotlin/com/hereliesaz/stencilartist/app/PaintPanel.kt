@@ -106,7 +106,12 @@ import com.hereliesaz.stencilartist.core.paint.displayName
  * [editing] is the layer whose colour is open for editing, hoisted so a tap on the canvas can fill it.
  */
 @Composable
-internal fun PaintSection(state: StencilState, editing: Int?, onEditing: (Int?) -> Unit) {
+internal fun PaintSection(
+    state: StencilState,
+    editing: Int?,
+    onEditing: (Int?) -> Unit,
+    onDraftColor: ((Int, Int?) -> Unit)? = null,
+) {
     val subdued = MaterialTheme.colorScheme.onSurfaceVariant
     Section("Paint") {
         if (state.mode == SeparationMode.COLOUR) {
@@ -119,7 +124,7 @@ internal fun PaintSection(state: StencilState, editing: Int?, onEditing: (Int?) 
             }
         }
         if (!state.snapped) {
-            FreePaletteEditor(state, editingLayer = editing, onEditing = onEditing)
+            FreePaletteEditor(state, editingLayer = editing, onEditing = onEditing, onDraftColor = onDraftColor)
             return@Section
         }
         LaunchedEffect(state.paintMode) { state.ensureCatalogue() }
@@ -161,6 +166,7 @@ internal fun FreePaletteEditor(
     existing: Boolean = false,
     editingLayer: Int? = null,
     onEditing: ((Int?) -> Unit)? = null,
+    onDraftColor: ((Int, Int?) -> Unit)? = null,
 ) {
     val snapshot = if (existing) state.separation ?: return else null
     val sheets = snapshot?.sheets ?: state.editablePalette.map(::Sheet)
@@ -193,11 +199,22 @@ internal fun FreePaletteEditor(
     if (index != null && index in sheets.indices) {
         val current = sheets[index].color
         var hexText by remember(index, current) { mutableStateOf(PaletteColor.hex(current)) }
+        var carouselPreview by remember(index, current) { mutableStateOf<Int?>(null) }
         val candidate = PaletteColor.parseHex(hexText)
         val duplicate = !existing && candidate != null && sheets.indices.any {
             it != index && (sheets[it].color and 0xFFFFFF) == (candidate and 0xFFFFFF)
         }
         val draft = candidate ?: current
+        val previewColor = carouselPreview?.takeIf { rgb ->
+            existing || sheets.indices.none { it != index && (sheets[it].color and 0xFFFFFF) == (rgb and 0xFFFFFF) }
+        } ?: candidate?.takeIf { !duplicate }
+        LaunchedEffect(index, previewColor, current) {
+            val next = previewColor?.takeIf { (it and 0xFFFFFF) != (current and 0xFFFFFF) }
+            onDraftColor?.invoke(index, next)
+        }
+        DisposableEffect(index) {
+            onDispose { onDraftColor?.invoke(index, null) }
+        }
         Column(
             Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
                 .border(1.dp, scheme.outline, MaterialTheme.shapes.medium).padding(Space.m),
@@ -211,6 +228,7 @@ internal fun FreePaletteEditor(
                     requireColour = true,
                     applyOnTap = true,
                     assignLabel = "Use this can's colour",
+                    onPreviewCan = { can -> carouselPreview = can?.rgb },
                     onPick = { can ->
                         val rgb = can.rgb
                         when {
@@ -432,6 +450,7 @@ private fun CanBrowser(
     requireColour: Boolean = false,
     selectedColour: Int? = null,
     applyOnTap: Boolean = false,
+    onPreviewCan: ((Can?) -> Unit)? = null,
 ) {
     val catalogue = state.catalogue ?: return
     val scheme = MaterialTheme.colorScheme
@@ -462,6 +481,7 @@ private fun CanBrowser(
             },
             assignLabel = assignLabel,
             requireColour = requireColour,
+            onPreviewCan = onPreviewCan,
         )
     } else {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -609,6 +629,7 @@ private fun CanCarousel(
     onAssign: ((Can) -> Unit)? = null,
     assignLabel: String = "Remember barcode for this can",
     requireColour: Boolean = false,
+    onPreviewCan: ((Can?) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (cans.size - 1).coerceAtLeast(0))) { cans.size }
@@ -620,6 +641,8 @@ private fun CanCarousel(
         scope.launch { pager.animateScrollToPage(target) }
     }
     val current = cans[pager.currentPage.coerceIn(0, cans.size - 1)]
+    LaunchedEffect(current) { onPreviewCan?.invoke(current) }
+    DisposableEffect(Unit) { onDispose { onPreviewCan?.invoke(null) } }
     Column(
         Modifier.focusRequester(focus).focusable().onKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) false

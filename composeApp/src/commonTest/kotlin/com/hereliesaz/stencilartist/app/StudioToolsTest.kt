@@ -1,10 +1,16 @@
 package com.hereliesaz.stencilartist.app
 
+import com.hereliesaz.stencilartist.core.CropRect
 import com.hereliesaz.stencilartist.core.LightingParams
 import com.hereliesaz.stencilartist.core.MaskPoint
+import com.hereliesaz.stencilartist.core.RgbaImage
+import com.hereliesaz.stencilartist.core.Separation
+import com.hereliesaz.stencilartist.core.Sheet
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StudioToolsTest {
@@ -155,6 +161,54 @@ class StudioToolsTest {
         assertEquals(points, restore.points); assertEquals(5f, restore.radius)
         val area = MaskBrush.ERASE_AREA.stroke(points.take(1), 5f)
         assertFalse(area.restore); assertTrue(area.region)
+    }
+
+    @Test fun draftPaletteVisibilityAndRegionInspectorMapThroughFrame() {
+        val ui = StudioUi()
+        ui.editingLayer = 0
+        ui.setPaletteDraft(0, 0xFFFF0000.toInt())
+        assertEquals(0 to 0xFFFF0000.toInt(), ui.paletteDraft)
+        ui.setPaletteDraft(1, null) // clearing another slot does not discard active slot 0 draft
+        assertEquals(0 to 0xFFFF0000.toInt(), ui.paletteDraft)
+        ui.editingLayer = 1
+        assertNull(ui.paletteDraft)
+        ui.setPaletteDraft(1, 0xFF00FF00.toInt())
+        ui.openTool(StudioTool.CHECK)
+        assertNull(ui.paletteDraft)
+
+        ui.toggleSheetVisibility(2)
+        assertEquals(setOf(2), ui.hiddenSheets)
+        ui.toggleSheetVisibility(2)
+        assertEquals(emptySet(), ui.hiddenSheets)
+
+        val source = RgbaImage(6, 5, IntArray(30) { 0xFF334455.toInt() })
+        val frame = CropRect(2, 1, 5, 4) // 3x3 framed region inside 6x5 source
+        val prepared = RgbaImage(3, 3, IntArray(9) { 0xFF667788.toInt() })
+        // Framed pixel (fx=1, fy=1) corresponds to source (3, 2), covered by sheets 0 and 2 (skipping 1).
+        val m0 = BooleanArray(9) { it == 4 }
+        val m1 = BooleanArray(9) { false }
+        val m2 = BooleanArray(9) { it == 4 }
+        val sep = Separation.fromMasks(
+            3, 3,
+            listOf(Sheet(0xFF000000.toInt()), Sheet(0xFF808080.toInt()), Sheet(0xFFFFFFFF.toInt())),
+            listOf(m0, m1, m2),
+        )
+        val depth = FloatArray(30) { if (it == 2 * 6 + 3) 0.72f else 0.1f }
+        val hit = assertNotNull(inspectPoint(source, prepared, sep, frame, frame, depth, 3, 2))
+        assertEquals(3, hit.x)
+        assertEquals(2, hit.y)
+        assertEquals(0xFF334455.toInt(), hit.sourceColor)
+        assertEquals(0xFF667788.toInt(), hit.preparedColor)
+        assertEquals(72, hit.depthPercent)
+        assertTrue(hit.insideCrop)
+        assertEquals(listOf(0, 2), hit.coveringSheets)
+        assertEquals(2, hit.visibleSheet)
+
+        val outside = assertNotNull(inspectPoint(source, prepared, sep, frame, frame, depth, 0, 0))
+        assertFalse(outside.insideCrop)
+        assertEquals(emptyList(), outside.coveringSheets)
+        assertNull(outside.visibleSheet)
+        assertNull(outside.preparedColor)
     }
 }
 

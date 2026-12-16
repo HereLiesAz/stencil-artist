@@ -67,13 +67,22 @@ object Tones {
     }
 
     /** Boundaries between the occupied fine value groups; empty gaps are split midway. */
-    internal fun progressiveThresholds(histogram: IntArray, wanted: Int): IntArray? {
+    internal fun progressiveThresholds(
+        histogram: IntArray,
+        wanted: Int,
+        protectedHistogram: IntArray? = null,
+    ): IntArray? {
         require(histogram.size == 256 && histogram.all { it >= 0 } && wanted in 1..256)
+        require(protectedHistogram == null || (protectedHistogram.size == 256 && protectedHistogram.all { it >= 0 }))
         val values = histogram.indices.filter { histogram[it] > 0 }
         if (values.isEmpty()) return null
         val owners = ProgressivePaintGroups.partition(
             arrayOf(DoubleArray(values.size) { values[it].toDouble() }),
-            DoubleArray(values.size) { histogram[values[it]].toDouble() }, wanted,
+            DoubleArray(values.size) { vIdx ->
+                val level = values[vIdx]
+                histogram[level].toDouble() + (protectedHistogram?.get(level) ?: 0) * 4.0
+            },
+            wanted,
         )
         return (1 until values.size).filter { owners[it] != owners[it - 1] }
             .map { (values[it] + values[it - 1]) / 2 }.toIntArray()

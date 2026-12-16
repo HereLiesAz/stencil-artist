@@ -137,6 +137,7 @@ object ColorSeparator {
         }
 
         // Sheet colours before ordering, and the cluster of every observed pixel.
+        val fine = histogram(planes, observed, w, h, protect)
         val cluster = IntArray(size) { -1 }
         val colors: List<Int>
         val area: IntArray
@@ -151,8 +152,9 @@ object ColorSeparator {
             colors = given
         } else if (progressive) {
             // Occupied fine cells are virtual paint layers, not physical masks.
-            val fine = histogram(planes, observed)
-            val groups = ProgressivePaintGroups.partition(arrayOf(fine.l, fine.a, fine.b), fine.weight, params.sheets)
+            val groups = ProgressivePaintGroups.partition(
+                arrayOf(fine.l, fine.a, fine.b), fine.consolidationWeight, params.sheets,
+            )
             val byCell = IntArray(1 shl 15) { -1 }
             for (i in fine.cells.indices) byCell[fine.cells[i]] = groups[i]
             val count = groups.maxOrNull()!! + 1
@@ -186,7 +188,7 @@ object ColorSeparator {
             colors = unique.keys.toList()
             area = mergedArea.copyOf(colors.size)
         } else {
-            val centres = cluster(planes, observed, params.sheets)
+            val centres = cluster(fine, params.sheets)
             val sum = Array(3) { DoubleArray(centres.l.size) }
             val counts = assign(planes, observed, centres, cluster, sum)
             val keep = counts.indices.filter { counts[it] > 0 }
@@ -225,7 +227,14 @@ object ColorSeparator {
         val closedIndex = if (params.closing > 1 && sheets.size > 1) closedRanks(rank, observed, w, h, params.closing) else rank
         // Closing fills small gaps between sheets; inside a protected area those gaps are the detail.
         val index = if (protect == null || closedIndex === rank) closedIndex else IntArray(size) { if (protect[it]) rank[it] else closedIndex[it] }
-        return ColorResult(Separation(w, h, sheets, index), dark, order)
+        val provenance = ConsolidationProvenance(
+            virtualLayers = fine.cells.size,
+            spatialRegions = fine.spatialRegions,
+            requestedSheets = params.sheets,
+            achievedSheets = sheets.size,
+            protectedPixels = fine.protectedPixels,
+        )
+        return ColorResult(Separation(w, h, sheets, index, provenance = provenance), dark, order)
     }
 
     /**
@@ -375,26 +384,92 @@ object ColorSeparator {
         return counts
     }
 
-    /** Occupied virtual colour layers and weighted Oklab evidence. */
+    /** Occupied virtual colour layers and weighted Oklab + spatial evidence. */
     private class FineHistogram(
-        val cells: List<Int>, val l: DoubleArray, val a: DoubleArray, val b: DoubleArray, val weight: DoubleArray,
+        val cells: List<Int>,
+        val l: DoubleArray,
+        val a: DoubleArray,
+        val b: DoubleArray,
+        val weight: DoubleArray,
+        val consolidationWeight: DoubleArray,
+        val spatialRegions: Int,
+        val protectedPixels: Int,
     )
 
     private fun cellOf(r: Int, g: Int, b: Int): Int = ((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3)
 
-    /** Shared compact evidence; no full mask per virtual colour. */
-    private fun histogram(planes: Array<ByteArray>, observed: BooleanArray): FineHistogram {
+    /** Shared compact evidence; counts 4-connected regions and boundary edges without per-cell masks. */
+    private fun histogram(
+        planes: Array<ByteArray>,
+        observed: BooleanArray,
+        w: Int,
+        h: Int,
+        protect: BooleanArray? = null,
+    ): FineHistogram {
         val cells = 1 shl 15
         val count = LongArray(cells)
+        val protectedCount = LongArray(cells)
+        val boundarySteps = LongArray(cells)
         val sums = Array(3) { LongArray(cells) }
+        val cellPlane = IntArray(observed.size) { -1 }
+        var protectedPixels = 0
         for (i in observed.indices) {
             if (!observed[i]) continue
             val r = planes[0][i].toInt() and 0xFF
             val g = planes[1][i].toInt() and 0xFF
             val b = planes[2][i].toInt() and 0xFF
             val cell = cellOf(r, g, b)
+            cellPlane[i] = cell
             count[cell]++
+            if (protect != null && protect[i]) {
+                protectedCount[cell]++
+                protectedPixels++
+            }
             sums[0][cell] += r.toLong(); sums[1][cell] += g.toLong(); sums[2][cell] += b.toLong()
+        }
+        // Pass 1: boundary edge counts between distinct adjacent virtual paint cells.
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val i = row + x
+                val cell = cellPlane[i]
+                if (cell < 0) continue
+                if (x + 1 < w) {
+                    val right = cellPlane[i + 1]
+                    if (right >= 0 && right != cell) {
+                        boundarySteps[cell]++
+                        boundarySteps[right]++
+                    }
+                }
+                if (y + 1 < h) {
+                    val down = cellPlane[i + w]
+                    if (down >= 0 && down != cell) {
+                        boundarySteps[cell]++
+                        boundarySteps[down]++
+                    }
+                }
+            }
+        }
+        // Pass 2: 4-connected spatial components in the fine plane.
+        val queue = IntArray(observed.size)
+        var spatialRegions = 0
+        for (start in observed.indices) {
+            val cell = cellPlane[start]
+            if (cell < 0) continue
+            spatialRegions++
+            cellPlane[start] = -1
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            while (head < tail) {
+                val p = queue[head++]
+                val px = p % w
+                val py = p / w
+                if (px > 0 && cellPlane[p - 1] == cell) { cellPlane[p - 1] = -1; queue[tail++] = p - 1 }
+                if (px + 1 < w && cellPlane[p + 1] == cell) { cellPlane[p + 1] = -1; queue[tail++] = p + 1 }
+                if (py > 0 && cellPlane[p - w] == cell) { cellPlane[p - w] = -1; queue[tail++] = p - w }
+                if (py + 1 < h && cellPlane[p + w] == cell) { cellPlane[p + w] = -1; queue[tail++] = p + w }
+            }
         }
         val used = (0 until cells).filter { count[it] > 0 }
         val n = used.size
@@ -402,6 +477,7 @@ object ColorSeparator {
         val pa = DoubleArray(n)
         val pb = DoubleArray(n)
         val weight = DoubleArray(n)
+        val consolidationWeight = DoubleArray(n)
         val lab = DoubleArray(3)
         for ((j, cell) in used.withIndex()) {
             val c = count[cell]
@@ -409,14 +485,14 @@ object ColorSeparator {
             Oklab.fromRgb(((sums[0][cell] * 2 + c) / (2 * c)).toInt(), ((sums[1][cell] * 2 + c) / (2 * c)).toInt(), ((sums[2][cell] * 2 + c) / (2 * c)).toInt(), lab)
             pl[j] = lab[0]; pa[j] = lab[1]; pb[j] = lab[2]
             weight[j] = c.toDouble()
+            consolidationWeight[j] = c.toDouble() + protectedCount[cell] * 4.0 + boundarySteps[cell] * 0.5
         }
 
-        return FineHistogram(used, pl, pa, pb, weight)
+        return FineHistogram(used, pl, pa, pb, weight, consolidationWeight, spatialRegions, protectedPixels)
     }
 
     /** Legacy weighted k-means, retained for saved projects. */
-    private fun cluster(planes: Array<ByteArray>, observed: BooleanArray, wanted: Int): Centres {
-        val fine = histogram(planes, observed)
+    private fun cluster(fine: FineHistogram, wanted: Int): Centres {
         val pl = fine.l; val pa = fine.a; val pb = fine.b; val weight = fine.weight
         val n = weight.size
         // Greedy seeding: the heaviest cell, then repeatedly the cell with the most count x distance^2.

@@ -35,6 +35,7 @@ import com.hereliesaz.stencilartist.core.paint.PaintCatalogue
 import com.hereliesaz.stencilartist.core.paint.PaintMode
 import com.hereliesaz.stencilartist.core.paint.PaintPersistence
 import com.hereliesaz.stencilartist.core.paint.PaintPlan
+import com.hereliesaz.stencilartist.core.paint.Selection
 import com.hereliesaz.stencilartist.core.paint.ShoppingItem
 import com.hereliesaz.stencilartist.core.paint.SnappedLayer
 import com.hereliesaz.stencilartist.core.paint.UserBarcodes
@@ -686,6 +687,8 @@ class StencilState(
             cutOut = null
             isolationTried = false
         }
+        preparedCache = null
+        separationCache = null
         source = saved.source
         mode = saved.mode
         progressive = saved.progressive
@@ -802,11 +805,15 @@ class StencilState(
 
     private var run: Job? = null
     private var generation = 0L
+    private var preparedCache: CachedStage<PreparedStageKey, PreparedStageValue>? = null
+    private var separationCache: CachedStage<SeparationStageKey, SeparationStageValue>? = null
 
     /** Monotonic evaluator identity, captured with exports before asynchronous work begins. */
     internal val evaluationRevision: Long get() = generation
 
     fun open(image: RgbaImage) {
+        preparedCache = null
+        separationCache = null
         source = image
         progressive = true
         depthRequested = false
@@ -1129,9 +1136,13 @@ class StencilState(
                 val notes = ArrayList<String>()
                 // Give a new project a real paint composite before optional model acquisition.
                 // No physical cuts, masks, prepared image or export state are published here.
-                if (wantedProgressive && separation == null && !wantedPaint.snapped) {
+                if (wantedProgressive && separation == null) {
+                    if (wantedPaint.snapped) ensureCatalogue()
                     val candidate = try {
-                        withContext(Dispatchers.Default) { initialComposite(image, wantedMode, wantedTone, wantedColor, wantedCrop) }
+                        withContext(Dispatchers.Default) {
+                            initialComposite(image, wantedMode, wantedTone, wantedColor, wantedCrop,
+                                wantedPaint, catalogue, pickCount, allowed, selected)
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) { null }
@@ -1175,122 +1186,196 @@ class StencilState(
                 profileStage("isolation_ms")
                 markStage(0.40f)
                 val automatic = cutOut?.takeIf { remove } ?: image
-                val correction = if (remove && wantedMaskStrokes.isNotEmpty()) withContext(Dispatchers.Default) {
-                    MaskCorrections.apply(image, automatic, wantedMaskStrokes)
-                } else null
-                if (generation != request) return@launch
-                profileStage("mask_edits_ms")
                 automaticMask = automatic
-                val corrected = correction?.image ?: automatic
-                // The crop box is part of removing the background: what lies outside it goes with the background.
-                val cropBox = wantedCrop?.within(corrected.width, corrected.height)
-                val isolated = if (cropBox != null) Framing.keepInside(corrected, cropBox) else corrected
-                depthSubject = isolated
                 val rawDepth = depthMap
-                val effectiveDepth = if (rawDepth != null && (wantedFlatLighting.enabled || wantedLighting.enabled)) {
-                    withContext(Dispatchers.Default) { wantedDepthEdits.apply(rawDepth, isolated) }
-                } else null
-                if (generation != request) return@launch
-                profileStage("depth_edits_ms")
-                val adjusted = withContext(Dispatchers.Default) { wantedSourceAdjustments.apply(isolated) }
-                if (generation != request) return@launch
-                profileStage("source_adjustments_ms")
-                // Compensate assumed original illumination using unedited inference, not
-                // the artist's new geometry or new light. Solid material ignores source RGB.
-                val compensated = if (rawDepth != null && wantedCompensation.amount > 0f &&
-                    (wantedFlatLighting.enabled || (wantedLighting.enabled && wantedLighting.useSourceTexture))) {
-                    withContext(Dispatchers.Default) {
-                        DepthLighting.compensateOriginal(adjusted, rawDepth, wantedCompensation)
-                    }
-                } else adjusted
-                if (generation != request) return@launch
-                profileStage("original_light_ms")
-                val guard = ProtectedAreas.mask(compensated, wantedProtect)
-                reliefScene = null // never pair a previous scene with this generation's result
-                val renderedImage = if (wantedFlatLighting.enabled && effectiveDepth != null) {
-                    val map = effectiveDepth
-                    withContext(Dispatchers.Default) { DepthLighting.relight(compensated, map, wantedFlatLighting, guard) }
-                } else if (wantedLighting.enabled && effectiveDepth != null) {
-                    val map = effectiveDepth
-                    try {
-                        val rendered = withContext(Dispatchers.Default) {
-                            val scene = ReliefScene.prepare(compensated, map, wantedLighting, guard)
-                            scene to scene.renderSource(wantedLighting)
+                val preparedKey = PreparedStageKey(
+                    source = image,
+                    automatic = automatic,
+                    rawDepth = rawDepth,
+                    remove = remove,
+                    maskStrokes = wantedMaskStrokes,
+                    crop = wantedCrop,
+                    protectStrokes = wantedProtect,
+                    depthEdits = wantedDepthEdits,
+                    sourceAdjustments = wantedSourceAdjustments,
+                    compensation = wantedCompensation,
+                    flatLighting = wantedFlatLighting,
+                    lighting = wantedLighting,
+                    preparedAdjustments = wantedPreparedAdjustments,
+                )
+                val preparedHit = preparedCache?.takeIf { it.key == preparedKey }?.value
+                val lit: RgbaImage
+                val drawn: CropRect?
+                val excluded: BooleanArray?
+                val protect: BooleanArray?
+                if (preparedHit == null) {
+                    val correction = if (remove && wantedMaskStrokes.isNotEmpty()) withContext(Dispatchers.Default) {
+                        MaskCorrections.apply(image, automatic, wantedMaskStrokes)
+                    } else null
+                    if (generation != request) return@launch
+                    profileStage("mask_edits_ms")
+                    val corrected = correction?.image ?: automatic
+                    // The crop box is part of removing the background: what lies outside it goes with the background.
+                    val cropBox = wantedCrop?.within(corrected.width, corrected.height)
+                    val isolated = if (cropBox != null) Framing.keepInside(corrected, cropBox) else corrected
+                    depthSubject = isolated
+                    val effectiveDepth = if (rawDepth != null && (wantedFlatLighting.enabled || wantedLighting.enabled)) {
+                        withContext(Dispatchers.Default) { wantedDepthEdits.apply(rawDepth, isolated) }
+                    } else null
+                    if (generation != request) return@launch
+                    profileStage("depth_edits_ms")
+                    val adjusted = withContext(Dispatchers.Default) { wantedSourceAdjustments.apply(isolated) }
+                    if (generation != request) return@launch
+                    profileStage("source_adjustments_ms")
+                    // Compensate assumed original illumination using unedited inference, not
+                    // the artist's new geometry or new light. Solid material ignores source RGB.
+                    val compensated = if (rawDepth != null && wantedCompensation.amount > 0f &&
+                        (wantedFlatLighting.enabled || (wantedLighting.enabled && wantedLighting.useSourceTexture))) {
+                        withContext(Dispatchers.Default) {
+                            DepthLighting.compensateOriginal(adjusted, rawDepth, wantedCompensation)
                         }
-                        if (generation != request) return@launch
-                        reliefScene = rendered.first
-                        rendered.second
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Throwable) {
-                        notes += "3D scene rendering unavailable; using original lighting."
-                        adjusted
+                    } else adjusted
+                    if (generation != request) return@launch
+                    profileStage("original_light_ms")
+                    val guard = ProtectedAreas.mask(compensated, wantedProtect)
+                    reliefScene = null // never pair a previous scene with this generation's result
+                    val lightingNotes = ArrayList<String>()
+                    val renderedImage = if (wantedFlatLighting.enabled && effectiveDepth != null) {
+                        val map = effectiveDepth
+                        withContext(Dispatchers.Default) { DepthLighting.relight(compensated, map, wantedFlatLighting, guard) }
+                    } else if (wantedLighting.enabled && effectiveDepth != null) {
+                        val map = effectiveDepth
+                        try {
+                            val rendered = withContext(Dispatchers.Default) {
+                                val scene = ReliefScene.prepare(compensated, map, wantedLighting, guard)
+                                scene to scene.renderSource(wantedLighting)
+                            }
+                            if (generation != request) return@launch
+                            reliefScene = rendered.first
+                            rendered.second
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Throwable) {
+                            lightingNotes += "3D scene rendering unavailable; using original lighting."
+                            adjusted
+                        }
+                    } else adjusted
+                    notes.addAll(lightingNotes)
+                    if (generation != request) return@launch
+                    profileStage("lighting_ms")
+                    val litFull = withContext(Dispatchers.Default) { wantedPreparedAdjustments.apply(renderedImage) }
+                    if (generation != request) return@launch
+                    // Manual exclusions are authoritative unless an explicitly enabled backdrop
+                    // has replaced transparency with a new background; outside the crop box is always excluded.
+                    val outsideCrop = Framing.outside(litFull.width, litFull.height, cropBox)
+                    val excludedFull = if (correction == null && outsideCrop == null) null else BooleanArray(litFull.pixels.size) {
+                        (correction?.excluded?.get(it) == true && litFull.pixels[it] ushr 24 == 0) || outsideCrop?.get(it) == true
                     }
-                } else adjusted
-                if (generation != request) return@launch
-                profileStage("lighting_ms")
-                val litFull = withContext(Dispatchers.Default) { wantedPreparedAdjustments.apply(renderedImage) }
-                if (generation != request) return@launch
-                // Manual exclusions are authoritative unless an explicitly enabled backdrop
-                // has replaced transparency with a new background; outside the crop box is always excluded.
-                val outsideCrop = Framing.outside(litFull.width, litFull.height, cropBox)
-                val excludedFull = if (correction == null && outsideCrop == null) null else BooleanArray(litFull.pixels.size) {
-                    (correction?.excluded?.get(it) == true && litFull.pixels[it] ushr 24 == 0) || outsideCrop?.get(it) == true
+                    // The frame: the stencil is the drawn part of the picture and nothing else, so empty space never
+                    // gets a sheet, a print size, a tile or a cut. Everything downstream sees only the frame.
+                    drawn = Framing.frame(litFull, cropBox, excludedFull)?.takeUnless { it.isWhole(litFull.width, litFull.height) }
+                    lit = if (drawn != null) Framing.crop(litFull, drawn) else litFull
+                    excluded = if (drawn != null) excludedFull?.let { Framing.crop(it, litFull.width, drawn) } else excludedFull
+                    // Depth informs the stencil's edges: where depth jumps, the layer edge is kept, not rounded off. The picture's
+                    // own tones, never the depth, decide what is light and what is dark.
+                    val edgesFull = if (effectiveDepth != null) ProtectedAreas.depthEdges(compensated, effectiveDepth) else null
+                    val keepFull = ProtectedAreas.union(guard, edgesFull)
+                    protect = if (drawn != null) keepFull?.let { Framing.crop(it, litFull.width, drawn) } else keepFull
+                    preparedCache = CachedStage(
+                        preparedKey,
+                        PreparedStageValue(isolated, reliefScene, drawn, lit, excluded, protect, lightingNotes),
+                    )
+                    profileStage("prepared_adjustments_ms")
+                } else {
+                    depthSubject = preparedHit.isolated
+                    reliefScene = preparedHit.reliefScene
+                    drawn = preparedHit.drawn
+                    lit = preparedHit.lit
+                    excluded = preparedHit.excluded
+                    protect = preparedHit.protect
+                    notes.addAll(preparedHit.notes)
+                    profileStage("mask_edits_ms")
+                    profileStage("depth_edits_ms")
+                    profileStage("source_adjustments_ms")
+                    profileStage("original_light_ms")
+                    profileStage("lighting_ms")
+                    profileStage("prepared_adjustments_ms")
                 }
-                // The frame: the stencil is the drawn part of the picture and nothing else, so empty space never
-                // gets a sheet, a print size, a tile or a cut. Everything downstream sees only the frame.
-                val drawn = Framing.frame(litFull, cropBox, excludedFull)?.takeUnless { it.isWhole(litFull.width, litFull.height) }
-                val lit = if (drawn != null) Framing.crop(litFull, drawn) else litFull
-                val excluded = if (drawn != null) excludedFull?.let { Framing.crop(it, litFull.width, drawn) } else excludedFull
-                // Depth informs the stencil's edges: where depth jumps, the layer edge is kept, not rounded off. The picture's
-                // own tones, never the depth, decide what is light and what is dark.
-                val edgesFull = if (effectiveDepth != null) ProtectedAreas.depthEdges(compensated, effectiveDepth) else null
-                val keepFull = ProtectedAreas.union(guard, edgesFull)
-                val protect = if (drawn != null) keepFull?.let { Framing.crop(it, litFull.width, drawn) } else keepFull
-                profileStage("prepared_adjustments_ms")
                 markStage(0.60f)
                 // The filtered prepared image feeds every separator, paint plan, island and export.
                 // Neither the original image nor an orbit/diagnostic view enters this pipeline.
+                val cat = if (wantedPaint.snapped) {
+                    // Cans need the catalogue; the stencil waits for it rather than being made in free colours first.
+                    ensureCatalogue()
+                    catalogueJob?.join()
+                    catalogue
+                } else null
+                val separationKey = SeparationStageKey(
+                    lit = lit,
+                    protect = protect,
+                    mode = wantedMode,
+                    progressive = wantedProgressive,
+                    tone = wantedTone,
+                    color = wantedColor,
+                    paint = wantedPaint,
+                    catalogue = cat,
+                    pickCount = if (wantedPaint.snapped) pickCount else 0,
+                    allowed = if (wantedPaint.snapped) allowed else emptySet(),
+                    selected = if (wantedPaint.snapped) selected else emptyList(),
+                )
+                val separationHit = separationCache?.takeIf { it.key == separationKey }?.value
                 var asked = if (wantedMode == SeparationMode.TONE) wantedTone.sheets else wantedColor.sheets
                 var layers: List<SnappedLayer> = emptyList()
                 var failure = "Couldn't make a stencil from this image."
                 var result: Separation? = null
-                var free = !wantedPaint.snapped
-                if (wantedPaint.snapped) {
-                    // Cans need the catalogue; the stencil waits for it rather than being made in free colours first.
-                    ensureCatalogue()
-                    catalogueJob?.join()
-                    val cat = catalogue
-                    if (cat == null) {
-                        notes += (catalogueError ?: "The paint catalogue isn't available.") + " Using free colours."
-                        free = true
-                    } else {
-                        // Catalogue loading restores restrictions and clamps pickCount.
-                        // Snapshot only after it completes, never before the await.
-                        val wantedPick = pickCount
-                        val wantedAllowed = allowed
-                        val chosen = selected
-                        val picked = withContext(Dispatchers.Default) {
-                            PaintPlan.layersFor(wantedPaint, cat, lit, wantedPick, wantedAllowed, chosen)
-                        }
-                        if (picked.isEmpty()) {
-                            failure = if (wantedPaint == PaintMode.MY_CANS) "Choose the cans to use under Paint."
-                            else "None of the allowed cans has a colour value to match."
+                if (separationHit == null) {
+                    var free = !wantedPaint.snapped
+                    val sepNotes = ArrayList<String>()
+                    if (wantedPaint.snapped) {
+                        if (cat == null) {
+                            sepNotes += (catalogueError ?: "The paint catalogue isn't available.") + " Using free colours."
+                            free = true
                         } else {
-                            asked = picked.size
-                            val made = withContext(Dispatchers.Default) { PaintPlan.separate(lit, wantedColor, picked, protect) }
-                            result = made?.separation
-                            layers = made?.layers.orEmpty()
+                            // Catalogue loading restores restrictions and clamps pickCount.
+                            // Snapshot only after it completes, never before the await.
+                            val wantedPick = pickCount
+                            val wantedAllowed = allowed
+                            val chosen = selected
+                            val picked = withContext(Dispatchers.Default) {
+                                PaintPlan.layersFor(wantedPaint, cat, lit, wantedPick, wantedAllowed, chosen)
+                            }
+                            if (picked.isEmpty()) {
+                                failure = if (wantedPaint == PaintMode.MY_CANS) "Choose the cans to use under Paint."
+                                else "None of the allowed cans has a colour value to match."
+                            } else {
+                                asked = picked.size
+                                val made = withContext(Dispatchers.Default) { PaintPlan.separate(lit, wantedColor, picked, protect) }
+                                result = made?.separation
+                                layers = made?.layers.orEmpty()
+                            }
                         }
                     }
-                }
-                if (free) {
-                    result = withContext(Dispatchers.Default) {
-                        when (wantedMode) {
-                            SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive)?.separation
-                            SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive)?.separation
+                    if (free) {
+                        result = withContext(Dispatchers.Default) {
+                            when (wantedMode) {
+                                SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive)?.separation
+                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive)?.separation
+                            }
                         }
                     }
+                    notes.addAll(sepNotes)
+                    if (!wantedPaint.snapped || cat != null) {
+                        separationCache = CachedStage(
+                            separationKey,
+                            SeparationStageValue(result, layers, asked, failure, sepNotes),
+                        )
+                    }
+                } else {
+                    result = separationHit.result
+                    layers = separationHit.layers
+                    asked = separationHit.asked
+                    failure = separationHit.failure
+                    notes.addAll(separationHit.notes)
                 }
                 if (generation != request) return@launch
                 profileStage("separation_ms")
@@ -1413,22 +1498,91 @@ class StencilState(
 
     /**
      * Initial source-based candidate, using the fine hierarchy without smoothing or physical
-     * repairs. The full evaluation always follows. Explicit palette colours remain exact.
+     * repairs. The full evaluation always follows. Explicit palette colours and chosen cans remain exact.
      * Never assign the returned pixels to [separation], even if inference later fails.
      */
     private fun initialComposite(
-        image: RgbaImage, mode: SeparationMode, tone: TonalParams, colour: ColorParams, crop: CropRect?,
+        image: RgbaImage,
+        mode: SeparationMode,
+        tone: TonalParams,
+        colour: ColorParams,
+        crop: CropRect?,
+        paintMode: PaintMode = PaintMode.FREE,
+        catalogue: PaintCatalogue? = null,
+        pickCount: Int = 4,
+        allowed: Set<String> = emptySet(),
+        selected: List<Can> = emptyList(),
     ): RgbaImage? {
         val box = crop?.within(image.width, image.height)
         val input = box?.let { Framing.keepInside(image, it) } ?: image
-        val candidate = when (mode) {
-            SeparationMode.TONE -> TonalSeparator.separate(input, tone.copy(smoothing = 1, closing = 1), progressive = true)?.separation
-            SeparationMode.COLOUR -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true)?.separation
+        val candidate = when {
+            mode == SeparationMode.TONE ->
+                TonalSeparator.separate(input, tone.copy(smoothing = 1, closing = 1), progressive = true)?.separation
+            paintMode.snapped -> {
+                val layers = when {
+                    catalogue != null -> PaintPlan.layersFor(paintMode, catalogue, input, pickCount, allowed, selected)
+                    paintMode == PaintMode.MY_CANS -> Selection(selected).distinctColours().take(ColorParams.MAX_SHEETS)
+                    else -> emptyList()
+                }
+                if (layers.isNotEmpty()) PaintPlan.separate(input, colour.copy(smoothing = 1, closing = 1), layers)?.separation
+                else null
+            }
+            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true)?.separation
         } ?: return null
         val excluded = Framing.outside(input.width, input.height, box)
         val result = if (excluded == null) candidate else candidate.excluding(excluded)
         return RgbaImage(result.width, result.height, result.render())
     }
+
+    private class CachedStage<K, V>(val key: K, val value: V)
+
+    private data class PreparedStageKey(
+        val source: RgbaImage,
+        val automatic: RgbaImage,
+        val rawDepth: FloatArray?,
+        val remove: Boolean,
+        val maskStrokes: List<MaskStroke>,
+        val crop: CropRect?,
+        val protectStrokes: List<MaskStroke>,
+        val depthEdits: DepthEdits,
+        val sourceAdjustments: ImageAdjustments,
+        val compensation: OriginalLightCompensation,
+        val flatLighting: LightingParams,
+        val lighting: LightingParams,
+        val preparedAdjustments: ImageAdjustments,
+    )
+
+    private class PreparedStageValue(
+        val isolated: RgbaImage,
+        val reliefScene: ReliefScene?,
+        val drawn: CropRect?,
+        val lit: RgbaImage,
+        val excluded: BooleanArray?,
+        val protect: BooleanArray?,
+        val notes: List<String>,
+    )
+
+    private data class SeparationStageKey(
+        val lit: RgbaImage,
+        val protect: BooleanArray?,
+        val mode: SeparationMode,
+        val progressive: Boolean,
+        val tone: TonalParams,
+        val color: ColorParams,
+        val paint: PaintMode,
+        val catalogue: PaintCatalogue?,
+        val pickCount: Int,
+        val allowed: Set<String>,
+        val selected: List<Can>,
+    )
+
+    private class SeparationStageValue(
+        val result: Separation?,
+        val layers: List<SnappedLayer>,
+        val asked: Int,
+        val failure: String,
+        val notes: List<String>,
+    )
 
     private fun RgbaImage.hasTransparency(): Boolean = pixels.any { it ushr 24 != 0xFF }
 

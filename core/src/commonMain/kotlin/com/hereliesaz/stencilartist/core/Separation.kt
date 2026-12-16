@@ -17,6 +17,21 @@ data class Sheet(val color: Int)
 enum class Coverage { OVERPAINT, EXCLUSIVE }
 
 /**
+ * How the physical stencil stack was consolidated from the fine virtual separation.
+ * [virtualLayers] is the number of occupied fine paint candidates before consolidation;
+ * [spatialRegions] is the number of 4-connected spatial components in the fine plane;
+ * [requestedSheets] is the target sheet count; [achievedSheets] is the resulting physical count;
+ * [protectedPixels] is the count of protected/edge pixels preserved during consolidation.
+ */
+data class ConsolidationProvenance(
+    val virtualLayers: Int,
+    val spatialRegions: Int,
+    val requestedSheets: Int,
+    val achievedSheets: Int,
+    val protectedPixels: Int = 0,
+)
+
+/**
  * An image separated into sheets.
  *
  * [sheets] are in PAINT ORDER: `sheets[0]` goes down first. There may be any number of them, in any
@@ -37,6 +52,8 @@ class Separation(
     private val independentMasks: List<BooleanArray>? = null,
     /** Local soft-edge locations for controlled lift-and-overspray guidance. */
     val liftZones: List<LiftZone> = emptyList(),
+    /** Summary of the fine virtual stack and consolidation outcome that produced this separation. */
+    val provenance: ConsolidationProvenance? = null,
 ) {
     init {
         require(index.size == width * height) { "expected ${width * height} pixels, got ${index.size}" }
@@ -78,6 +95,26 @@ class Separation(
     }
 
     /**
+     * View-only combined painting when sheets in [hidden] are turned off in the studio preview.
+     * Uses actual sheet openings ([covers]) from the highest visible sheet down to 0 so hiding a top
+     * sheet reveals the actual underpaint (including bridges and overpainted base) without changing
+     * this separation or any export.
+     */
+    fun renderVisible(hidden: Set<Int>): IntArray {
+        if (hidden.isEmpty()) return render()
+        return IntArray(index.size) { pixel ->
+            val last = index[pixel]
+            if (last == NONE) 0
+            else if (last !in hidden) sheets[last].color
+            else {
+                var top = last - 1
+                while (top >= 0 && (top in hidden || !covers(top, pixel))) top--
+                if (top < 0) 0 else sheets[top].color
+            }
+        }
+    }
+
+    /**
      * The painting after applying sheets 0 through [through], inclusive, in their actual order.
      * Earlier stock and concealed openings come from the real cuts, not a truncated visible rank.
      * Like [render], this is a flat-paint approximation; supplied ARGB is preserved.
@@ -101,12 +138,12 @@ class Separation(
         }
     }
 
-    /** Recolour an existing sheet, preserving all cuts, paint order, ranks and gradient guidance.
+    /** Recolour an existing sheet, preserving all cuts, paint order, ranks, provenance and gradient guidance.
      * A duplicate paint is valid here: the cut geometry has already been made. */
     fun withSheetColor(sheet: Int, color: Int): Separation {
         require(sheet in sheets.indices)
         return Separation(width, height, sheets.mapIndexed { i, old -> if (i == sheet) Sheet(color) else old },
-            index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList())
+            index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance)
     }
 
     /** Explicit user-erased background must not be filled by the automatic silhouette closure. */
@@ -115,12 +152,17 @@ class Separation(
         if (excluded.none { it }) return this
         val ranks = IntArray(index.size) { if (excluded[it]) NONE else index[it] }
         val masks = independentMasks?.map { cut -> BooleanArray(cut.size) { cut[it] && !excluded[it] } }
-        return Separation(width, height, sheets, ranks, masks, liftZones)
+        return Separation(width, height, sheets, ranks, masks, liftZones, provenance)
     }
 
     /** Attach gradient guidance without changing a single opening or its finished colour. */
     fun withLiftZones(zones: List<LiftZone>): Separation = Separation(
-        width, height, sheets.toList(), index.copyOf(), independentMasks?.map { it.copyOf() }, zones.toList(),
+        width, height, sheets.toList(), index.copyOf(), independentMasks?.map { it.copyOf() }, zones.toList(), provenance,
+    )
+
+    /** Attach consolidation provenance without changing any cut mask or colour. */
+    fun withProvenance(provenance: ConsolidationProvenance?): Separation = Separation(
+        width, height, sheets.toList(), index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance,
     )
 
     companion object {
@@ -142,6 +184,7 @@ class Separation(
             sheets: List<Sheet>,
             masks: List<BooleanArray>,
             liftZones: List<LiftZone> = emptyList(),
+            provenance: ConsolidationProvenance? = null,
         ): Separation {
             require(width >= 0 && height >= 0) { "negative stencil dimensions" }
             require(masks.size == sheets.size) { "expected ${sheets.size} masks, got ${masks.size}" }
@@ -152,7 +195,7 @@ class Separation(
             for (sheet in copies.indices) for (pixel in 0 until size) {
                 if (copies[sheet][pixel]) index[pixel] = sheet
             }
-            return Separation(width, height, sheets.toList(), index, copies, liftZones.toList())
+            return Separation(width, height, sheets.toList(), index, copies, liftZones.toList(), provenance)
         }
     }
 }

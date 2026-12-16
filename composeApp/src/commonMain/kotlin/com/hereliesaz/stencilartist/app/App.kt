@@ -37,8 +37,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
@@ -609,28 +607,25 @@ private const val MESSAGE_COOLDOWN_MS = 120_000L
 private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
     var expanded by remember { mutableStateOf(false) }
     val stencil = state.separation
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            Box {
-                Choice("Views", expanded) { expanded = !expanded }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    for (option in WorkspaceView.entries) {
-                        DropdownMenuItem(
-                            text = { Text("View " + option.label.lowercase()) },
-                            onClick = {
-                                ui.selectView(option)
-                                if (option == WorkspaceView.CUT_RISKS && state.shownSheet == null &&
-                                    stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
-                                expanded = false
-                            },
-                        )
-                    }
-                }
-            }
+            Choice("Views", expanded) { expanded = !expanded }
             Text(ui.view.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             if (ui.view.frontal && ui.view != WorkspaceView.PREVIEW) {
                 Choice("Compare with stencil", ui.compareCombined) { ui.compareCombined = !ui.compareCombined }
+            }
+        }
+        if (expanded) {
+            ChipRow {
+                for (option in WorkspaceView.entries) {
+                    Choice("View " + option.label.lowercase(), ui.view == option) {
+                        ui.selectView(option)
+                        if (option == WorkspaceView.CUT_RISKS && state.shownSheet == null &&
+                            stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
+                        expanded = false
+                    }
+                }
             }
         }
         if (stencil != null && ui.view.usesSheet) {
@@ -676,16 +671,23 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     val frame = state.frame
     // A displayed sheet is not the composite. Both are derived from the actual committed masks,
     // then positioned in the source extent for editing (not for export).
-    val composite = remember(source, stencil, frame) {
+    val activeDraft = ui.paletteDraft?.takeIf { (s, c) ->
+        stencil != null && s in stencil.sheets.indices && (stencil.sheets[s].color and 0xFFFFFF) != (c and 0xFFFFFF)
+    }
+    val hidden = if (stencil == null) emptySet() else ui.hiddenSheets.filterTo(HashSet()) { it in stencil.sheets.indices }
+    val composite = remember(source, stencil, frame, activeDraft, hidden) {
         stencil?.let {
-            val aligned = Framing.inSource(RgbaImage(it.width, it.height, it.render()), frame, source.width, source.height)
+            val previewStencil = activeDraft?.let { (s, c) -> it.withSheetColor(s, c) } ?: it
+            val pixels = if (hidden.isEmpty()) previewStencil.render() else previewStencil.renderVisible(hidden)
+            val aligned = Framing.inSource(RgbaImage(previewStencil.width, previewStencil.height, pixels), frame, source.width, source.height)
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         }
     }
-    val sheetBitmap = remember(source, stencil, frame, sheet, shown) {
+    val sheetBitmap = remember(source, stencil, frame, sheet, shown, activeDraft) {
         if ((shown == WorkspaceView.LAYERS || shown == WorkspaceView.PROGRESSION) && stencil != null && sheet != null) {
-            val pixels = if (shown == WorkspaceView.PROGRESSION) stencil.renderThrough(sheet) else stencil.render(sheet)
-            val aligned = Framing.inSource(RgbaImage(stencil.width, stencil.height, pixels), frame, source.width, source.height)
+            val previewStencil = activeDraft?.let { (s, c) -> stencil.withSheetColor(s, c) } ?: stencil
+            val pixels = if (shown == WorkspaceView.PROGRESSION) previewStencil.renderThrough(sheet) else previewStencil.render(sheet)
+            val aligned = Framing.inSource(RgbaImage(previewStencil.width, previewStencil.height, pixels), frame, source.width, source.height)
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         } else null
     }
@@ -706,6 +708,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         composite == null && lastResult == null && provisional != null -> "Provisional stencil"
         composite == null && lastResult != null -> "Last combined stencil"
         state.busy || pending -> "Last combined stencil"
+        activeDraft != null -> "Draft paint preview"
+        hidden.isNotEmpty() -> "Visible sheets preview"
         else -> "Combined stencil"
     }
     var lastPrepared by remember(source) { mutableStateOf<ImageBitmap?>(null) }
@@ -897,6 +901,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 val colour = state.colourAt(x - (crop?.x0 ?: 0), y - (crop?.y0 ?: 0)) ?: return@Pick
                 state.setSheetColor(layer, colour)
             }
+        ui.tool == StudioTool.CHECK ->
+            gesture = CanvasGesture.Pick { x, y -> ui.inspectedPoint = x to y }
     }
     // Frontal images use the whole source extent. Orbit is a separate projection.
     after?.let { width = it.width; height = it.height }
@@ -1127,11 +1133,37 @@ internal class StudioUi {
     var exportOneSheet: Boolean by mutableStateOf(false)
     /** Invalid export text belongs to the studio rather than a transient sheet composition. */
     var exportInvalidDrafts: Set<String> by mutableStateOf(emptySet())
+    private var _editingLayer by mutableStateOf<Int?>(null)
     /** The palette layer whose colour is open for editing; a tap on the canvas picks it. */
-    var editingLayer: Int? by mutableStateOf(null)
+    var editingLayer: Int?
+        get() = _editingLayer
+        set(value) {
+            if (_editingLayer != value) {
+                _editingLayer = value
+                paletteDraft = null
+            }
+        }
+    /** Live uncommitted palette/can colour draft `(sheetIndex, argbColor)` previewed on the combined canvas. */
+    var paletteDraft: Pair<Int, Int>? by mutableStateOf(null)
+    /** View-only hidden sheets omitted from the combined studio preview without affecting exports. */
+    var hiddenSheets: Set<Int> by mutableStateOf(emptySet())
+    /** Last tapped point in source coordinates for the region context inspector. */
+    var inspectedPoint: Pair<Int, Int>? by mutableStateOf(null)
     var advanced: Set<StudioTool> by mutableStateOf(emptySet())
     /** Last risk check, retained only with the identity of the geometry it inspected. */
     var inspection: Pair<InspectionRequest, Result<CutInspection>>? by mutableStateOf(null)
+
+    fun setPaletteDraft(sheet: Int, color: Int?) {
+        if (color == null) {
+            if (paletteDraft?.first == sheet) paletteDraft = null
+        } else {
+            paletteDraft = sheet to color
+        }
+    }
+
+    fun toggleSheetVisibility(sheet: Int) {
+        hiddenSheets = if (sheet in hiddenSheets) hiddenSheets - sheet else hiddenSheets + sheet
+    }
 
     /** Nothing is assessed while an authored change is pending; a stale heatmap is not a safety result. */
     fun inspectionRequest(state: StencilState): InspectionRequest? {
@@ -1162,6 +1194,7 @@ internal class StudioUi {
     /** Changing tools never changes the selected picture, layer, comparison or zoom. */
     fun openTool(next: StudioTool) {
         step = next.step
+        paletteDraft = null
     }
 
     /** An explicit view choice, independent of the active tool and its drafts. */
@@ -1174,7 +1207,8 @@ internal class StudioUi {
     fun newImage(image: RgbaImage) {
         step = StudioTool.SUBJECT.step; selectView(WorkspaceView.PREVIEW)
         maskDraft = emptyList(); depthDraft = DepthEdits(); protectDraft = emptyList(); protecting = false; protectErase = false
-        depthEditing = false; cropping = false; editingLayer = null
+        depthEditing = false; cropping = false; editingLayer = null; paletteDraft = null
+        hiddenSheets = emptySet(); inspectedPoint = null
         protectRadius = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
@@ -1203,7 +1237,8 @@ internal class StudioUi {
         selectView(saved.view)
         orbitView = ViewTransform.Identity
         depthEditing = tool == StudioTool.LIGHT && saved.view in DEPTH_VIEWS
-        protecting = false; cropping = false; editingLayer = null
+        protecting = false; cropping = false; editingLayer = null; paletteDraft = null
+        hiddenSheets = emptySet(); inspectedPoint = null
         maskDraft = saved.maskDraft
         depthDraft = saved.depthDraft
         maskRestore = saved.maskRestore
@@ -1245,4 +1280,74 @@ internal class StudioUi {
         exportOpen = false
         inspection = null
     }
+}
+
+/** Source-space readout of a point across source, prepared image, depth and covering stencil sheets. */
+internal data class PointInspection(
+    val x: Int,
+    val y: Int,
+    val sourceColor: Int?,
+    val preparedColor: Int?,
+    val depthPercent: Int?,
+    val insideCrop: Boolean,
+    val coveringSheets: List<Int>,
+    val visibleSheet: Int?,
+)
+
+/** Maps source ([x], [y]) into the framed separation and reads covering sheets in paint order. */
+internal fun inspectPoint(state: StencilState, x: Int, y: Int): PointInspection? {
+    val source = state.source ?: return null
+    return inspectPoint(
+        source = source,
+        prepared = state.prepared,
+        separation = state.separation,
+        frame = state.frame,
+        crop = state.crop,
+        inferredDepth = state.inferredDepth,
+        x = x,
+        y = y,
+    )
+}
+
+internal fun inspectPoint(
+    source: RgbaImage,
+    prepared: RgbaImage?,
+    separation: Separation?,
+    frame: CropRect?,
+    crop: CropRect?,
+    inferredDepth: FloatArray?,
+    x: Int,
+    y: Int,
+): PointInspection? {
+    if (x !in 0 until source.width || y !in 0 until source.height) return null
+    val sourceIndex = y * source.width + x
+    val rawSource = source.pixels[sourceIndex]
+    val sourceColor = if (rawSource ushr 24 == 0) null else rawSource
+    val insideCrop = crop?.contains(x, y) ?: true
+    val depthPercent = inferredDepth?.getOrNull(sourceIndex)?.let { (it.coerceIn(0f, 1f) * 100f).roundToInt() }
+    val fx = x - (frame?.x0 ?: 0)
+    val fy = y - (frame?.y0 ?: 0)
+    val preparedColor = if (prepared != null && fx in 0 until prepared.width && fy in 0 until prepared.height) {
+        prepared.pixels[fy * prepared.width + fx].takeIf { it ushr 24 != 0 }
+    } else null
+    val coveringSheets: List<Int>
+    val visibleSheet: Int?
+    if (separation != null && fx in 0 until separation.width && fy in 0 until separation.height) {
+        val framedIndex = fy * separation.width + fx
+        coveringSheets = separation.sheets.indices.filter { s -> separation.covers(s, framedIndex) }
+        visibleSheet = separation.index[framedIndex].takeIf { it in separation.sheets.indices }
+    } else {
+        coveringSheets = emptyList()
+        visibleSheet = null
+    }
+    return PointInspection(
+        x = x,
+        y = y,
+        sourceColor = sourceColor,
+        preparedColor = preparedColor,
+        depthPercent = depthPercent,
+        insideCrop = insideCrop,
+        coveringSheets = coveringSheets,
+        visibleSheet = visibleSheet,
+    )
 }

@@ -153,6 +153,57 @@ class SeparationTest {
     }
 
     @Test
+    fun viewOnlyRenderVisibleRevealsActualUnderpaintAndKeepsExportUnchanged() {
+        val independent = Separation.fromMasks(
+            width = 4,
+            height = 1,
+            sheets = listOf(Sheet(black), Sheet(grey), Sheet(white)),
+            masks = listOf(
+                booleanArrayOf(true, true, false, true),
+                booleanArrayOf(false, true, false, false),
+                booleanArrayOf(true, false, true, true),
+            ),
+        )
+        val committed = independent.render().copyOf()
+        assertContentEquals(committed, independent.renderVisible(emptySet()))
+        assertContentEquals(intArrayOf(black, grey, 0, black), independent.renderVisible(setOf(2)))
+        assertContentEquals(intArrayOf(black, black, 0, black), independent.renderVisible(setOf(1, 2)))
+        assertContentEquals(intArrayOf(0, 0, 0, 0), independent.renderVisible(setOf(0, 1, 2)))
+        assertContentEquals(committed, independent.render(), "view-only visibility must never alter committed export output")
+
+        val nested = three(listOf(black, grey, white))
+        assertContentEquals(intArrayOf(0, black, grey, grey), nested.renderVisible(setOf(2)))
+        assertContentEquals(intArrayOf(0, black, black, black), nested.renderVisible(setOf(1, 2)))
+        assertContentEquals(intArrayOf(0, 0, grey, white), nested.renderVisible(setOf(0)))
+    }
+
+    @Test
+    fun consolidationProvenanceSurvivesRecolourExclusionLiftZonesAndIslandRepair() {
+        val w = 9
+        val h = 9
+        val base = BooleanArray(w * h) { true }
+        val ring = BooleanArray(w * h)
+        for (y in 2..6) for (x in 2..6) {
+            if (x == 2 || x == 6 || y == 2 || y == 6) ring[y * w + x] = true
+        }
+        val top = BooleanArray(w * h).also { it[2 * w + 4] = true }
+        val expected = ConsolidationProvenance(
+            virtualLayers = 12,
+            spatialRegions = 19,
+            requestedSheets = 3,
+            achievedSheets = 3,
+            protectedPixels = 8,
+        )
+        val s = Separation.fromMasks(w, h, listOf(Sheet(black), Sheet(grey), Sheet(white)), listOf(base, ring, top), provenance = expected)
+        assertEquals(expected, s.provenance)
+        assertEquals(expected, s.withSheetColor(0, 0xFF112233.toInt()).provenance)
+        assertEquals(expected, s.excluding(BooleanArray(w * h) { it == 0 }).provenance)
+        assertEquals(expected, s.withLiftZones(listOf(LiftZone(4, 4, 1f, 0f))).provenance)
+        assertEquals(expected, s.withProvenance(expected).provenance)
+        assertEquals(expected, IslandPlanner.repair(s, minimumBridgePixels = 1).separation.provenance)
+    }
+
+    @Test
     fun aSheetThatIsNotThereIsRefused() {
         val s = three(listOf(black, grey, white))
         assertFailsWith<IllegalArgumentException> { s.render(3) }

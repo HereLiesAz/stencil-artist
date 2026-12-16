@@ -77,6 +77,34 @@ class TonalSeparatorTest {
         assertContentEquals(fine.index, separate(4).index)
     }
 
+    @Test fun progressiveToneTracksSpatialRegionsAndProtectsMarkedValueDetails() {
+        val w = 30
+        val h = 10
+        val values = listOf(32, 64, 176, 224)
+        val image = RgbaImage(w, h, IntArray(w * h) { i ->
+            val x = i % w
+            val v = when {
+                x < 12 -> values[0]
+                x < 21 -> values[1]
+                x < 26 -> values[2]
+                else -> values[3]
+            }
+            0xFF000000.toInt() or (v shl 16) or (v shl 8) or v
+        })
+        val protect = BooleanArray(w * h) { i -> i % w >= 26 }
+        val params = TonalParams(sheets = 3, smoothing = 1, closing = 1, base = Base.DARK)
+        val unprotected = assertNotNull(TonalSeparator.separate(image, params, progressive = true)).separation
+        val protected = assertNotNull(TonalSeparator.separate(image, params, protect = protect, progressive = true)).separation
+        assertEquals(unprotected.index[5 * w + 23], unprotected.index[5 * w + 28])
+        assertTrue(protected.index[5 * w + 23] != protected.index[5 * w + 28], "protected tonal detail must survive consolidation")
+        val prov = assertNotNull(protected.provenance)
+        assertEquals(4, prov.virtualLayers)
+        assertEquals(4, prov.spatialRegions)
+        assertEquals(3, prov.requestedSheets)
+        assertEquals(3, prov.achievedSheets)
+        assertEquals(40, prov.protectedPixels)
+    }
+
     @Test
     fun moreSheetsUseMoreOfThem() {
         val four = TonalSeparator.separate(darkSubject, TonalParams(sheets = 4))!!.separation

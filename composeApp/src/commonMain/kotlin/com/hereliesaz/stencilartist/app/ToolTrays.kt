@@ -125,6 +125,7 @@ import com.hereliesaz.stencilartist.core.export.TileSpec
 import com.hereliesaz.stencilartist.core.export.Tiling
 import com.hereliesaz.stencilartist.core.Sheet
 import com.hereliesaz.stencilartist.core.Separation
+import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.CutInspection
 import com.hereliesaz.stencilartist.core.StencilInspection
 import com.hereliesaz.stencilartist.core.StrokeStyler
@@ -200,13 +201,6 @@ private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
     ToggleRow("Cut out subject", state.removeBackground) { state.removeBackground(it) }
     ChipRow { Choice("Subject mask", view == WorkspaceView.MASKING) { selectView(WorkspaceView.MASKING) } }
     val source = state.source
-    Section("Crop") {
-        ToggleRow("Draw crop box", cropping) { cropping = it }
-        Hint(if (cropping) "Drag on the picture to draw the box. Everything outside it is removed."
-            else "Empty space is never printed: the stencil is trimmed to the subject, inside any box.")
-        SecondaryAction(onClick = { state.updateCrop(null) }, enabled = state.crop != null && !state.busy,
-            modifier = Modifier.touchTarget()) { Text("Reset crop") }
-    }
     if (state.removeBackground && source != null && !cropping) {
         if (state.automaticMask == null) Hint("Finding the subject…")
         else {
@@ -224,6 +218,13 @@ private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
             SecondaryAction(onClick = { maskDraft = emptyList() }, enabled = maskDraft.isNotEmpty() && !state.busy,
                 modifier = Modifier.touchTarget()) { Text("Reset mask") }
         }
+    }
+    Section("Crop") {
+        ToggleRow("Draw crop box", cropping) { cropping = it }
+        Hint(if (cropping) "Drag on the picture to draw the box. Everything outside it is removed."
+            else "Empty space is never printed: the stencil is trimmed to the subject, inside any box.")
+        SecondaryAction(onClick = { state.updateCrop(null) }, enabled = state.crop != null && !state.busy,
+            modifier = Modifier.touchTarget()) { Text("Reset crop") }
     }
     Advanced(StudioTool.SUBJECT in advanced, { advanced = if (it) advanced + StudioTool.SUBJECT else advanced - StudioTool.SUBJECT }) {
         if (state.removeBackground) ToggleRow("Use depth to find edges", state.depthAssistedBackground) { state.depthAssistedBackground(it) }
@@ -246,7 +247,7 @@ private fun ColourTray(state: StencilState, ui: StudioUi) = with(ui) {
         }
         if (!state.snapped) Stepper(state.sheetCount, 1..state.maxSheets, "layers") { editingLayer = null; state.setSheetCount(it) }
     }
-    PaintSection(state, editingLayer) { editingLayer = it }
+    PaintSection(state, editingLayer, { editingLayer = it }, ui::setPaletteDraft)
     Advanced(StudioTool.COLOUR in advanced, { advanced = if (it) advanced + StudioTool.COLOUR else advanced - StudioTool.COLOUR }) {
         if (state.mode == SeparationMode.TONE) Section("First coat") {
             ChipRow {
@@ -537,8 +538,27 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
         }
     }
     if (stencil == null) { Hint("Making the stencil…"); return@with }
+    stencil.provenance?.let { p ->
+        Hint(
+            "Consolidated ${p.virtualLayers} fine paint group${if (p.virtualLayers == 1) "" else "s"} " +
+                "(${p.spatialRegions} region${if (p.spatialRegions == 1) "" else "s"}) " +
+                "into ${p.achievedSheets} of ${p.requestedSheets} requested sheet${if (p.requestedSheets == 1) "" else "s"}.",
+        )
+    }
     // The global strip supplies sheet selection in all sheet-specific views.
     if (!shown.usesSheet) SheetStrip(stencil.sheets, state.shownSheet, state::show)
+    val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices }
+    if (sheet != null) {
+        ToggleRow("Show sheet ${sheet + 1} in combined preview", sheet !in hiddenSheets) {
+            toggleSheetVisibility(sheet)
+        }
+    }
+    if (hiddenSheets.any { it in stencil.sheets.indices }) {
+        Hint("Hidden sheets are view-only and remain in all exports.")
+        SecondaryAction(onClick = { hiddenSheets = emptySet() }, modifier = Modifier.touchTarget()) {
+            Text("Show all sheets")
+        }
+    }
     if (shown == WorkspaceView.CUT_RISKS) {
         if (state.shownSheet == null) Hint("Choose a sheet to check.")
         ScrubField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
@@ -548,8 +568,42 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
         checked?.getOrNull()?.let { CutLegend(it) }
             ?: checked?.exceptionOrNull()?.let { Text("Couldn't check this sheet. ${it.message.orEmpty()}", color = MaterialTheme.colorScheme.error) }
     }
+    RegionInspectorSection(state, ui)
     if (state.snapped) PaintListSection(state)
-    else Section("Paint colours") { FreePaletteEditor(state, existing = true) }
+    else Section("Paint colours") { FreePaletteEditor(state, existing = true, onDraftColor = ui::setPaletteDraft) }
+}
+
+@Composable
+private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section("Region inspector") {
+    val point = ui.inspectedPoint
+    val info = point?.let { (x, y) -> inspectPoint(state, x, y) }
+    if (info == null) {
+        Hint("Tap the picture to inspect the sheets covering that point.")
+        return@Section
+    }
+    val sourceHex = info.sourceColor?.let(PaletteColor::hex) ?: "transparent"
+    val preparedHex = info.preparedColor?.let(PaletteColor::hex) ?: "transparent"
+    val depthNote = info.depthPercent?.let { " · depth $it%" } ?: ""
+    val cropNote = if (info.insideCrop) "" else " · outside crop"
+    Text(
+        "Point (${info.x}, ${info.y})$cropNote",
+        style = MaterialTheme.typography.labelMedium,
+    )
+    Hint("Source $sourceHex · prepared $preparedHex$depthNote")
+    if (info.coveringSheets.isEmpty()) {
+        Hint("Not covered by any sheet (outside cut subject).")
+    } else {
+        val visible = info.visibleSheet
+        val summary = info.coveringSheets.joinToString(", ") { s ->
+            if (s == visible) "Sheet ${s + 1} (visible)" else "Sheet ${s + 1} (underpaint)"
+        }
+        Hint("Covered by: $summary")
+        ChipRow {
+            for (s in info.coveringSheets) {
+                Choice("Inspect sheet ${s + 1}", state.shownSheet == s) { state.show(s) }
+            }
+        }
+    }
 }
 
 /** The key to the cut-risk heatmap. These colours are never printed or exported. */

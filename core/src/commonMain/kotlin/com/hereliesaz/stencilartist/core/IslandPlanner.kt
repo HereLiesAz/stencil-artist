@@ -658,7 +658,7 @@ object IslandPlanner {
             }
         }
 
-        val after = Separation.fromMasks(w, h, original.sheets, cuts, original.liftZones)
+        val after = Separation.fromMasks(w, h, original.sheets, cuts, original.liftZones, original.provenance)
         val renderedAfter = after.render()
         for (pixel in 0 until n) {
             if (renderedBefore[pixel] == renderedAfter[pixel]) continue

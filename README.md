@@ -29,10 +29,14 @@ with `-PpaintsLicenceCleared=false`.
   ordered cuts; Compare with stencil puts a frontal diagnostic beside the combined artwork.
   Diagnostic views keep a combined reference that returns to the full artwork on tap. Frontal
   views share source coordinates (the actual printed/exported sheets remain framed).
-  New free-paint projects get a labelled provisional stencil before model acquisition, then the
-  final evaluated cuts. Provisional and pending-draft results cannot be exported. Changing physical
-  width regenerates the cut plan; inspection thresholds remain read-only diagnostics.
-  Risk images and legends are tied to the exact evaluated sheet and scale. Exports recheck their
+  New projects get a labelled provisional stencil before model acquisition (including snapped
+  catalogue modes once loaded), then the final evaluated cuts. Provisional and pending-draft
+  results cannot be exported. Changing physical width regenerates the cut plan; inspection
+  thresholds remain read-only diagnostics. Uncommitted hex/RGB and spray-can carousel choices
+  preview live on the combined canvas without replacing exports; Check shows consolidation
+  provenance, lets you hide individual sheets in the preview without changing exports, and lets
+  you tap any point to inspect its source/prepared colours, depth, and covering sheets in paint
+  order. Risk images and legends are tied to the exact evaluated sheet and scale. Exports recheck their
   captured artwork and relevant layout settings before handoff and after a live save chooser.
   Blank or invalid active print/cutter fields block export rather than silently using an older number.
   Android can recover an explicitly requested frozen export after activity or process recreation.
@@ -40,7 +44,7 @@ with `-PpaintsLicenceCleared=false`.
   Subject strokes (Erase, Restore, Erase area, Restore area) and depth strokes draw on frontal
   views and apply on their own a moment after the stroke ends. In Light, use Aim light, Paint depth
   or Paint protected areas to choose the gesture. While a paint colour is open in Colour, tap
-  the picture to pick from it. Export settings include a resizable combined preview.
+  the picture to pick from it; in Check, tap the picture to inspect that point. Export settings include a resizable combined preview.
   The area selector is deterministic, not a semantic object-recognition model.
 - **Undo and redo** in the top bar cover every tool: mask and depth strokes, looks, layer count,
   light, edges and paint colours. The menu (three bars) opens **Projects**, which keeps named versions of the work with thumbnails;

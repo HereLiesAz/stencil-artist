@@ -24,8 +24,13 @@ def control(page, name):
     # Every control exercised here is a real Compose Button or OutlinedButton.
     # Do not choose a text fallback based on an instantaneous count: modal removal
     # and stage navigation rebuild the accessibility tree asynchronously.
-    # The five studio tools are tabs (Role.Tab), everything else a button.
-    return page.get_by_role("button", name=name, exact=True).or_(page.get_by_role("tab", name=name, exact=True)).first
+    # The five studio tools are tabs (Role.Tab), sheet swatches are radios, everything else a button.
+    return (
+        page.get_by_role("button", name=name, exact=True)
+        .or_(page.get_by_role("tab", name=name, exact=True))
+        .or_(page.get_by_role("radio", name=name, exact=True))
+        .first
+    )
 
 
 def click(page, name, timeout=30000):
@@ -185,10 +190,10 @@ def smoke(browser, url, width, height, directory, profile=False):
         # View selection is global and must survive switching tools. Actual sheet progression
         # is reachable without going to Check and must retain a complete comparison.
         click(page, "Subject tool")
-        page.get_by_text("Views", exact=True).click()
-        page.get_by_text("View paint progression", exact=True).click()
-        page.get_by_label("Sheet 1 of 2", exact=True).click()
-        page.get_by_text("Compare with stencil", exact=True).click()
+        click(page, "Views")
+        click(page, "View paint progression")
+        click(page, "Sheet 1 of 2")
+        click(page, "Compare with stencil")
         click(page, "Light tool")
         expect(page.get_by_label("Combined stencil", exact=True).first).to_be_visible(timeout=10000)
         expect(page.get_by_label("Painted through sheet 1", exact=True).first).to_be_visible(timeout=10000)

@@ -107,9 +107,20 @@ object TonalSeparator {
 
         // Thresholds come from the same tones that are classified, so protected detail takes part in choosing them.
         val histogram = IntArray(256)
-        for (i in 0 until size) if (observed[i]) histogram[tone[i].toInt() and 0xFF]++
+        val protectedHistogram = if (protect != null) IntArray(256) else null
+        var protectedPixels = 0
+        for (i in 0 until size) {
+            if (!observed[i]) continue
+            val v = tone[i].toInt() and 0xFF
+            histogram[v]++
+            if (protect != null && protect[i]) {
+                protectedHistogram!![v]++
+                protectedPixels++
+            }
+        }
         val thresholds = (if (progressive && params.colors == null)
-            Tones.progressiveThresholds(histogram, params.sheets) else Tones.thresholds(histogram, params.sheets)) ?: return null
+            Tones.progressiveThresholds(histogram, params.sheets, protectedHistogram)
+        else Tones.thresholds(histogram, params.sheets)) ?: return null
         val actualSheets = thresholds.size + 1
         for (i in thresholds.indices) thresholds[i] = (thresholds[i] + params.bias).coerceIn(0, 255)
 
@@ -156,6 +167,39 @@ object TonalSeparator {
         }
 
         val sheets = params.colors?.map { Sheet(it) } ?: Tones.ramp(actualSheets, dark)
-        return TonalResult(Separation(w, h, sheets, index), dark)
+        val provenance = ConsolidationProvenance(
+            virtualLayers = histogram.count { it > 0 },
+            spatialRegions = countSpatialRegions(tone, observed, w, h),
+            requestedSheets = params.sheets,
+            achievedSheets = actualSheets,
+            protectedPixels = protectedPixels,
+        )
+        return TonalResult(Separation(w, h, sheets, index, provenance = provenance), dark)
+    }
+
+    private fun countSpatialRegions(tone: ByteArray, observed: BooleanArray, w: Int, h: Int): Int {
+        val n = tone.size
+        val remaining = IntArray(n) { if (observed[it]) tone[it].toInt() and 0xFF else -1 }
+        val queue = IntArray(n)
+        var regions = 0
+        for (start in 0 until n) {
+            val value = remaining[start]
+            if (value < 0) continue
+            regions++
+            remaining[start] = -1
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            while (head < tail) {
+                val p = queue[head++]
+                val x = p % w
+                val y = p / w
+                if (x > 0 && remaining[p - 1] == value) { remaining[p - 1] = -1; queue[tail++] = p - 1 }
+                if (x + 1 < w && remaining[p + 1] == value) { remaining[p + 1] = -1; queue[tail++] = p + 1 }
+                if (y > 0 && remaining[p - w] == value) { remaining[p - w] = -1; queue[tail++] = p - w }
+                if (y + 1 < h && remaining[p + w] == value) { remaining[p + w] = -1; queue[tail++] = p + w }
+            }
+        }
+        return regions
     }
 }

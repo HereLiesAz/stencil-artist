@@ -151,6 +151,6 @@ object NeuralStrokeMask {
             // supported gap, keep the original opening rather than create an uncut island.
             masks[sheet] = output
         }
-        return Separation.fromMasks(w, h, original.sheets, masks, original.liftZones)
+        return Separation.fromMasks(w, h, original.sheets, masks, original.liftZones, original.provenance)
     }
 }

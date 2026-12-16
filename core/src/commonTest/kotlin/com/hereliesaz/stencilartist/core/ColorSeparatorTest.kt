@@ -119,6 +119,49 @@ class ColorSeparatorTest {
         assertContentEquals(original.index, new.index)
     }
 
+    @Test fun progressiveConsolidationRecordsSpatialProvenanceAndWeightsProtectedDetails() {
+        val colourA = 0xFF203040.toInt()
+        val colourB = 0xFFD0A030.toInt()
+        val stripes = flatRegions(listOf(colourA, colourB, colourA), columns = 3, cell = 6)
+        val stripeSep = assertNotNull(ColorSeparator.separate(
+            stripes, ColorParams(sheets = 2, smoothing = 1, closing = 1), progressive = true,
+        )).separation
+        val stripeProv = assertNotNull(stripeSep.provenance)
+        assertEquals(2, stripeProv.virtualLayers)
+        assertEquals(3, stripeProv.spatialRegions, "disconnected blocks of the same colour remain distinct spatial regions")
+        assertEquals(2, stripeProv.requestedSheets)
+        assertEquals(2, stripeProv.achievedSheets)
+        assertEquals(0, stripeProv.protectedPixels)
+
+        // Four vertical bands in 30x10 (widths 12, 9, 5, 4): without protection the small bright band merges
+        // with its neighbour at 3 sheets; protecting it preserves it as its own consolidated sheet.
+        val bands = listOf(0xFF202020.toInt(), 0xFF404040.toInt(), 0xFFB0B0B0.toInt(), 0xFFE0E0E0.toInt())
+        val w = 30
+        val h = 10
+        val image = RgbaImage(w, h, IntArray(w * h) { i ->
+            val x = i % w
+            when {
+                x < 12 -> bands[0]
+                x < 21 -> bands[1]
+                x < 26 -> bands[2]
+                else -> bands[3]
+            }
+        })
+        val protect = BooleanArray(w * h) { i -> i % w >= 26 }
+        val params = ColorParams(sheets = 3, smoothing = 1, closing = 1)
+        val unprotected = assertNotNull(ColorSeparator.separate(image, params, progressive = true)).separation
+        val protected = assertNotNull(ColorSeparator.separate(image, params, protect = protect, progressive = true)).separation
+        assertEquals(unprotected.index[5 * w + 23], unprotected.index[5 * w + 28])
+        assertTrue(protected.index[5 * w + 23] != protected.index[5 * w + 28], "protected detail must survive consolidation")
+        assertEquals(0, channelGap(protected.sheets[protected.index[5 * w + 28]].color, bands[3]))
+        val prov = assertNotNull(protected.provenance)
+        assertEquals(4, prov.virtualLayers)
+        assertEquals(4, prov.spatialRegions)
+        assertEquals(3, prov.requestedSheets)
+        assertEquals(3, prov.achievedSheets)
+        assertEquals(40, prov.protectedPixels)
+    }
+
     @Test
     fun theSameImageGivesTheSameSheetsEveryTime() {
         val image = flatRegions(distinctColors(9), 3)

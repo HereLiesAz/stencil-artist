@@ -543,6 +543,6 @@ object StrokeStyler {
             }
             cuts[sheet] = rebuilt
         }
-        return Separation.fromMasks(w, h, original.sheets, cuts, original.liftZones)
+        return Separation.fromMasks(w, h, original.sheets, cuts, original.liftZones, original.provenance)
     }
 }
