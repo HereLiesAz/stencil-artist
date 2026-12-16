@@ -161,3 +161,38 @@ fun Separation.regionPaintTargets(source: RgbaImage, frame: CropRect?, constrain
     }
     return ranks
 }
+
+/** A manual opening/stock brush, addressed by exact paint identity rather than sheet ordinal.
+ * [stroke] uses immutable source coordinates; restore means open, erase means retained stock.
+ * Manual cuts may introduce weak or loose stock; inspection of the final cuts is mandatory. */
+data class ManualCutStroke(val color: Int, val stroke: MaskStroke)
+
+/** Replays manual cut strokes on actual independent masks without changing any untouched opening.
+ * Last stroke wins. Opening outside the eligible subject or addressing an absent/ambiguous paint
+ * is an explicit conflict. The caller supplies the pre-repair subject so a previous stock edit
+ * cannot prevent a later opening. */
+fun Separation.applyManualCuts(
+    source: RgbaImage, frame: CropRect?, eligible: BooleanArray, edits: List<ManualCutStroke>,
+): Separation {
+    if (edits.isEmpty()) return this
+    require(eligible.size == index.size)
+    require(sheets.size <= 16) { "Manual cut editing is limited to 16 sheets." }
+    val masks = sheets.indices.map { mask(it) }
+    for (edit in edits) {
+        val sheet = sheets.indexOfFirst { it.color == edit.color }
+        require(sheet >= 0 && sheets.count { it.color == edit.color } == 1) {
+            "Manual cut paint is missing or ambiguous. Restore its paint or clear the manual cuts."
+        }
+        val stroke = edit.stroke
+        require(!stroke.region)
+        visitBrushPixels(source.width, source.height, stroke.points, stroke.radius) { i, _ ->
+            val x = i % source.width - (frame?.x0 ?: 0)
+            val y = i / source.width - (frame?.y0 ?: 0)
+            if (x in 0 until width && y in 0 until height) {
+                val p = y * width + x
+                if (!stroke.restore || eligible[p]) masks[sheet][p] = stroke.restore
+            }
+        }
+    }
+    return Separation.fromMasks(width, height, sheets, masks, provenance = provenance)
+}

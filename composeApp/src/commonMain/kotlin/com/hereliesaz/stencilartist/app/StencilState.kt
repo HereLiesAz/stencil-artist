@@ -27,6 +27,8 @@ import com.hereliesaz.stencilartist.core.MaskStroke
 import com.hereliesaz.stencilartist.core.RegionPaintConstraint
 import com.hereliesaz.stencilartist.core.constrainRegions
 import com.hereliesaz.stencilartist.core.regionPaintTargets
+import com.hereliesaz.stencilartist.core.ManualCutStroke
+import com.hereliesaz.stencilartist.core.applyManualCuts
 import com.hereliesaz.stencilartist.core.ImageAdjustments
 import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.TonalParams
@@ -665,6 +667,28 @@ class StencilState(
         remake(settle = true)
     }
 
+    /** Manual cuts are authored state, not cached masks or view annotations. */
+    var manualCuts: List<ManualCutStroke> by mutableStateOf(emptyList())
+        private set
+
+    fun editCut(expected: Separation, sheet: Int, stroke: MaskStroke) {
+        if (busy || separation !== expected || sheet !in expected.sheets.indices ||
+            expected.sheets.size > 16 || lateColours.isNotEmpty() || stroke.region) return
+        val color = expected.sheets[sheet].color
+        if (expected.sheets.count { it.color == color } != 1) {
+            fail("Choose a uniquely coloured sheet before editing its cuts.")
+            return
+        }
+        manualCuts = manualCuts + ManualCutStroke(color, stroke.copy(points = stroke.points.toList()))
+        remake(settle = true)
+    }
+
+    fun clearManualCuts() {
+        if (manualCuts.isEmpty()) return
+        manualCuts = emptyList()
+        remake(settle = true)
+    }
+
     internal fun checkpoint(): StencilSnapshot? {
         val image = source ?: return null
         return StencilSnapshot(
@@ -672,6 +696,7 @@ class StencilState(
             mode = mode,
             progressive = progressive,
             regionPaintConstraints = regionPaintConstraints,
+            manualCuts = manualCuts,
             toneParams = toneParams,
             colorParams = colorParams,
             removeBackground = removeBackground,
@@ -717,6 +742,7 @@ class StencilState(
         mode = saved.mode
         progressive = saved.progressive
         regionPaintConstraints = saved.regionPaintConstraints
+        manualCuts = saved.manualCuts
         toneParams = saved.toneParams
         colorParams = saved.colorParams
         removeBackground = saved.removeBackground
@@ -764,6 +790,7 @@ class StencilState(
         mode = saved.mode
         progressive = saved.progressive
         regionPaintConstraints = saved.regionPaintConstraints
+        manualCuts = saved.manualCuts
         toneParams = saved.toneParams
         colorParams = saved.colorParams
         removeBackground = saved.removeBackground
@@ -843,6 +870,7 @@ class StencilState(
         source = image
         progressive = true
         regionPaintConstraints = emptyList()
+        manualCuts = emptyList()
         depthRequested = false
         lateColours = emptyList()
         maskStrokes = emptyList()
@@ -1013,6 +1041,10 @@ class StencilState(
      * these assignments rather than silently transferring them onto unrelated shapes. */
     fun recolorSheet(expected: Separation, sheet: Int, argb: Int): Boolean {
         if (busy || snapped || separation !== expected || sheet !in expected.sheets.indices) return false
+        if (manualCuts.isNotEmpty()) {
+            fail("Clear manual cuts before changing the paint identity.")
+            return false
+        }
         val color = argb or 0xFF000000.toInt()
         lateColours = lateColours.filterNot { it.sheet == sheet } + LateColour(
             sheet, color, expected.width, expected.height, expected.checkpointMask(sheet),
@@ -1105,6 +1137,7 @@ class StencilState(
         val wantedMode = mode
         val wantedProgressive = progressive
         val wantedRegionPaint = regionPaintConstraints
+        val wantedManualCuts = manualCuts
         val wantedTone = toneParams
         val wantedColor = colorParams
         val wantedLighting = lighting
@@ -1442,17 +1475,18 @@ class StencilState(
                         } else constrained
                         val correctedCuts = if (excluded == null) composed else composed.excluding(excluded)
                         val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth, protect = protect)
+                        val actual = bridgePlan.separation.applyManualCuts(image, drawn,
+                            BooleanArray(finished.index.size) { finished.index[it] != Separation.NONE }, wantedManualCuts)
                         if (wantedRegionPaint.isNotEmpty()) {
                             val targets = finished.regionPaintTargets(image, drawn, wantedRegionPaint)
-                            val actual = bridgePlan.separation
                             require(actual.sheets == finished.sheets && targets.indices.all { i ->
                                 targets[i] == Separation.NONE || targets[i] == actual.index[i]
                             }) {
                                 "Cut planning conflicts with a region paint assignment. Change the paint or clear the constraint."
                             }
                         }
-                        val softEdges = SoftGradientZones.locate(lit, bridgePlan.separation)
-                        bridgePlan to bridgePlan.separation.withLiftZones(softEdges)
+                        val softEdges = SoftGradientZones.locate(lit, actual)
+                        bridgePlan to actual.withLiftZones(softEdges)
                     }
                     if (generation != request) return@launch
                     val bridgePlan = planned.first
@@ -1466,6 +1500,9 @@ class StencilState(
                         for (saved in valid) output = output.withSheetColor(saved.sheet, saved.color)
                         lateColours = valid
                         if (valid.size != restoredColours.size) notes += "Some saved paint assignments no longer match the regenerated cuts."
+                    }
+                    if (wantedManualCuts.isNotEmpty()) {
+                        notes += "Manual cuts applied after automatic repair. Inspect the final sheets; automatic repair estimates do not certify these edits."
                     }
                     if (bridgePlan.sourceGuidedIslands > 0) {
                         notes += islands(bridgePlan.sourceGuidedIslands) + " rebuilt with matching paint marks. Check each layer before cutting."

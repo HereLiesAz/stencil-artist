@@ -120,6 +120,15 @@ class WorkspaceCodecTest {
         assertTrue(roundTrip(value).stencil.regionPaintConstraints.isEmpty())
     }
 
+    @Test fun manualCutStrokesSurviveVersionSevenCheckpoints() {
+        val value = populated()
+        val changed = value.copy(stencil = value.stencil.copy(progressive = true,
+            manualCuts = listOf(ManualCutStroke(-1, MaskStroke(listOf(MaskPoint(.5f, .5f)), .5f, false)))))
+        assertEquals("stencil-workspace/7", tokens(WorkspaceCodec.encode(changed, "k")).first())
+        assertSame(changed, roundTrip(changed))
+        assertTrue(roundTrip(value).stencil.manualCuts.isEmpty())
+    }
+
     @Test fun sourceKeyDependsOnContentAndSize() {
         val other = RgbaImage(2, 2, image.pixels.copyOf().also { it[3] = 1 })
         assertEquals(WorkspaceCodec.sourceKey(image), WorkspaceCodec.sourceKey(RgbaImage(2, 2, image.pixels.copyOf())))

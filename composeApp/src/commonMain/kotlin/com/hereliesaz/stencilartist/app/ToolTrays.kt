@@ -537,6 +537,10 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
             if (state.shownSheet == null && stencil != null) state.show(0)
         }
     }
+    if (state.manualCuts.isNotEmpty()) {
+        Hint("${state.manualCuts.size} manual cut strokes")
+        SecondaryAction(onClick = state::clearManualCuts) { Text("Clear manual cuts") }
+    }
     if (stencil == null) {
         RegionInspectorSection(state, ui)
         Hint(if (state.busy) "Making the stencil…" else "No completed stencil. Resolve the reported conflict.")
@@ -556,6 +560,16 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
         ToggleRow("Show sheet ${sheet + 1} in combined preview", sheet !in hiddenSheets) {
             toggleSheetVisibility(sheet)
         }
+    }
+    if (sheet != null && stencil.sheets.size <= 16) Section("Manual cuts") {
+        Hint("Draw openings or retained stock on the selected sheet. Retained stock can form a bridge. Inspect the resulting cuts before fabrication.")
+        ChipRow {
+            Choice("Inspect point", cutBrushOpen == null) { cutBrushOpen = null }
+            Choice("Open cut", cutBrushOpen == true) { cutBrushOpen = true; cutOverlay = true }
+            Choice("Retain stock", cutBrushOpen == false) { cutBrushOpen = false; cutOverlay = true }
+        }
+        if (cutBrushOpen != null) ScrubField("Cut brush radius", oneDecimal(cutRadius) + " px",
+            cutRadius, .5f..maxOf(3f, (state.source?.width ?: 180) / 6f)) { cutRadius = it }
     }
     if (hiddenSheets.any { it in stencil.sheets.indices }) {
         Hint("Hidden sheets are view-only and remain in all exports.")

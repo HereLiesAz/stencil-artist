@@ -635,8 +635,9 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
             ChipRow {
                 Choice("Cut boundaries", ui.cutOverlay) { ui.cutOverlay = !ui.cutOverlay }
                 Choice("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay }
+                Choice("Removed subject", ui.removedOverlay) { ui.removedOverlay = !ui.removedOverlay }
             }
-            if (ui.cutOverlay || ui.protectOverlay) ScrubField("Overlay opacity",
+            if (ui.cutOverlay || ui.protectOverlay || ui.removedOverlay) ScrubField("Overlay opacity",
                 "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
         }
         if (stencil != null && (ui.view.usesSheet || ui.cutOverlay)) {
@@ -919,6 +920,16 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 val colour = state.colourAt(x - (crop?.x0 ?: 0), y - (crop?.y0 ?: 0)) ?: return@Pick
                 state.setSheetColor(layer, colour)
             }
+        ui.tool == StudioTool.CHECK && ui.cutBrushOpen != null && stencil != null && sheet != null && !state.busy ->
+            gesture = CanvasGesture.Brush(
+                radius = ui.cutRadius,
+                ink = if (ui.cutBrushOpen == true) Color(0xAAFFFFFF) else Color(0xAAFF375F),
+                region = false, onLive = { liveStroke = it },
+                onStroke = { points ->
+                    liveStroke = emptyList()
+                    state.editCut(stencil, sheet, MaskStroke(points, ui.cutRadius, restore = ui.cutBrushOpen == true))
+                },
+            )
         ui.tool == StudioTool.CHECK ->
             gesture = CanvasGesture.Pick { x, y -> ui.inspectedPoint = x to y }
     }
@@ -935,7 +946,15 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             argbToImageBitmap(IntArray(mask.size) { if (mask[it]) 0xFFFFD070.toInt() else 0 }, source.width, source.height)
         } else null
     }
-    val overlays = if (frontal) listOfNotNull(cutOverlay, protectOverlay) else emptyList()
+    val removedOverlay = remember(source, state.automaticMask, ui.maskDraft, state.removeBackground, ui.removedOverlay) {
+        if (ui.removedOverlay && state.removeBackground) state.automaticMask?.let { automatic ->
+            val corrected = MaskCorrections.apply(source, automatic, ui.maskDraft).image
+            argbToImageBitmap(IntArray(source.pixels.size) { i ->
+                if (source.pixels[i] ushr 24 > 0 && corrected.pixels[i] ushr 24 == 0) 0xFFFF1830.toInt() else 0
+            }, source.width, source.height)
+        } else null
+    }
+    val overlays = if (frontal) listOfNotNull(cutOverlay, protectOverlay, removedOverlay) else emptyList()
     val compare = frontal && shown != WorkspaceView.PREVIEW && ui.compareCombined && reference != null
     val before = if (compare) reference else if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
     val beforeLabel = if (compare) referenceLabel else "Original"
@@ -1181,6 +1200,10 @@ internal class StudioUi {
     var hiddenSheets: Set<Int> by mutableStateOf(emptySet())
     /** Display-only source-aligned diagnostic overlays. */
     var cutOverlay by mutableStateOf(false)
+    /** Null inspects points; true opens cuts; false retains stock. */
+    var cutBrushOpen: Boolean? by mutableStateOf(null)
+    var cutRadius by mutableStateOf(3f)
+    var removedOverlay by mutableStateOf(false)
     var protectOverlay by mutableStateOf(false)
     var overlayOpacity by mutableStateOf(.7f)
     /** Last tapped point in source coordinates for the region context inspector. */
@@ -1253,6 +1276,7 @@ internal class StudioUi {
         maskDraft = emptyList(); depthDraft = DepthEdits(); protectDraft = emptyList(); protecting = false; protectErase = false
         depthEditing = false; cropping = false; editingLayer = null; paletteDraft = null
         hiddenSheets = emptySet(); inspectedPoint = null
+        cutBrushOpen = null; removedOverlay = false
         protectRadius = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
@@ -1283,6 +1307,7 @@ internal class StudioUi {
         depthEditing = tool == StudioTool.LIGHT && saved.view in DEPTH_VIEWS
         protecting = false; cropping = false; editingLayer = null; paletteDraft = null
         hiddenSheets = emptySet(); inspectedPoint = null
+        cutBrushOpen = null; removedOverlay = false
         maskDraft = saved.maskDraft
         depthDraft = saved.depthDraft
         maskRestore = saved.maskRestore

@@ -42,6 +42,7 @@ internal data class StencilSnapshot(
     val progressive: Boolean = false,
     /** Explicit source anchors with exact paint identities; absent in older checkpoints. */
     val regionPaintConstraints: List<RegionPaintConstraint> = emptyList(),
+    val manualCuts: List<ManualCutStroke> = emptyList(),
 )
 
 internal data class StudioUiSnapshot(
@@ -109,6 +110,7 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  * The beam of each light (width and height, as shares of the picture) is a second optional tail after the protect
  * strokes: four floats, flat then 3D, written only when either light is a beam. Absent, both are open.
  *
+ * v7 adds manual cut strokes after source-region assignments, before optional tails.
  * v6 stores source-region paint constraints before the optional tails. v5 remains the
  * format for progressive work without constraints.
  * v5 adds the progressive flag after the studio block and before optional tails. Legacy
@@ -123,7 +125,8 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  * ([CorruptWorkspace]); the caller keeps an unreadable file as a backup rather than overwriting it.
  */
 internal object WorkspaceCodec {
-    private const val VERSION = "stencil-workspace/6"
+    private const val VERSION = "stencil-workspace/7"
+    private const val VERSION_6 = "stencil-workspace/6"
     private const val VERSION_5 = "stencil-workspace/5"
     private const val VERSION_4 = "stencil-workspace/4"
     private const val VERSION_3 = "stencil-workspace/3"
@@ -169,14 +172,17 @@ internal object WorkspaceCodec {
     }
 
     fun encode(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
-        string(if (value.stencil.regionPaintConstraints.isNotEmpty()) VERSION else if (value.stencil.progressive) VERSION_5 else VERSION_4)
+        string(if (value.stencil.manualCuts.isNotEmpty()) VERSION else if (value.stencil.regionPaintConstraints.isNotEmpty()) VERSION_6 else if (value.stencil.progressive) VERSION_5 else VERSION_4)
         string(sourceKey)
         writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
-        if (value.stencil.regionPaintConstraints.isNotEmpty()) {
+        if (value.stencil.regionPaintConstraints.isNotEmpty() || value.stencil.manualCuts.isNotEmpty()) {
             bool(value.stencil.progressive)
             list(value.stencil.regionPaintConstraints) { region -> int(region.x); int(region.y); int(region.color) }
         } else if (value.stencil.progressive) bool(true)
+        if (value.stencil.manualCuts.isNotEmpty()) list(value.stencil.manualCuts) { edit ->
+            int(edit.color); writeMaskStroke(edit.stroke)
+        }
         val beamed = value.stencil.flatLighting.beamed || value.stencil.lighting.beamed
         if (value.stencil.crop != null || value.stencil.protectStrokes.isNotEmpty() || beamed) {
             val box = value.stencil.crop
@@ -209,7 +215,7 @@ internal object WorkspaceCodec {
 
     /** The source blob key a v3 [encoded] checkpoint refers to; null for legacy (inline image) or unreadable input. */
     fun sourceKeyOf(encoded: String): String? = try {
-        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_5 || it == VERSION_4 || it == VERSION_3 }) string() else null }
+        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_6 || it == VERSION_5 || it == VERSION_4 || it == VERSION_3 }) string() else null }
     } catch (_: Exception) { null }
 
     /**
@@ -218,21 +224,27 @@ internal object WorkspaceCodec {
      */
     fun decode(encoded: String, sourceBlob: String? = null): WorkspaceSnapshot = Reader(encoded).run {
         val version = string()
-        if (version != VERSION && version != VERSION_5 && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
+        if (version != VERSION && version != VERSION_6 && version != VERSION_5 && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
         legacy = version == VERSION_1
-        lightingExtras = version == VERSION || version == VERSION_5 || version == VERSION_4
+        lightingExtras = version == VERSION || version == VERSION_6 || version == VERSION_5 || version == VERSION_4
         val source: RgbaImage
-        if (version == VERSION || version == VERSION_5 || version == VERSION_4 || version == VERSION_3) {
+        if (version == VERSION || version == VERSION_6 || version == VERSION_5 || version == VERSION_4 || version == VERSION_3) {
             string() // key
             source = Reader(sourceBlob ?: throw CorruptWorkspace("Saved source image is missing")).readRgbaImage()
         } else source = readRgbaImage()
         val stencil = readStencilSnapshot(source)
         val ui = readStudioUiSnapshot()
-        val progressive = if (version == VERSION || version == VERSION_5) bool() else false
-        val regionPaint = if (version == VERSION) list {
+        val progressive = if (version == VERSION || version == VERSION_6 || version == VERSION_5) bool() else false
+        val regionPaint = if (version == VERSION || version == VERSION_6) list {
             val x = int(); val y = int(); val color = int()
             if (x !in 0 until source.width || y !in 0 until source.height) throw CorruptWorkspace("Invalid region anchor")
             RegionPaintConstraint(x, y, color)
+        } else emptyList()
+        val manualCuts = if (version == VERSION) list {
+            val color = int()
+            val stroke = readMaskStroke() ?: throw CorruptWorkspace("Invalid manual cut stroke")
+            if (stroke.region) throw CorruptWorkspace("Invalid manual cut region")
+            ManualCutStroke(color, stroke)
         } else emptyList()
         var crop: CropRect? = null
         var protect: List<MaskStroke> = emptyList()
@@ -249,6 +261,7 @@ internal object WorkspaceCodec {
                 protectStrokes = protect,
                 progressive = progressive,
                 regionPaintConstraints = regionPaint,
+                manualCuts = manualCuts,
                 flatLighting = beams?.let { stencil.flatLighting.copy(beamWidth = it[0], beamHeight = it[1]) } ?: stencil.flatLighting,
                 lighting = beams?.let { stencil.lighting.copy(beamWidth = it[2], beamHeight = it[3]) } ?: stencil.lighting,
                 shownSheet = stencil.shownSheet?.takeIf { it >= 0 },

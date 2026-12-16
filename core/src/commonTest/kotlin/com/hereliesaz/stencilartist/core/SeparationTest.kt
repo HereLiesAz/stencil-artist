@@ -221,6 +221,23 @@ class SeparationTest {
     }
 
     @Test
+    fun manualCutsChangeOnlyTheNamedSheetAndNeverOpenExcludedPixels() {
+        val source = RgbaImage(4, 1, intArrayOf(black, black, white, white))
+        val base = Separation.fromMasks(4, 1, listOf(Sheet(black), Sheet(white)), listOf(
+            booleanArrayOf(true, true, false, false), booleanArrayOf(false, true, true, false)))
+        val eligible = booleanArrayOf(true, true, true, false)
+        fun stroke(x: Float, open: Boolean) = ManualCutStroke(white, MaskStroke(listOf(MaskPoint(x, .5f)), .5f, open))
+        val changed = base.applyManualCuts(source, null, eligible, listOf(stroke(.5f, true), stroke(1.5f, false), stroke(3.5f, true)))
+        assertContentEquals(booleanArrayOf(true, false, true, false), changed.mask(1))
+        assertContentEquals(booleanArrayOf(true, true, false, false), changed.mask(0))
+        assertContentEquals(intArrayOf(white, black, white, 0), changed.render())
+        assertContentEquals(booleanArrayOf(false, true, true, false), base.mask(1))
+        assertFailsWith<IllegalArgumentException> {
+            base.applyManualCuts(source, null, eligible, listOf(ManualCutStroke(grey, stroke(.5f, true).stroke)))
+        }
+    }
+
+    @Test
     fun aSheetThatIsNotThereIsRefused() {
         val s = three(listOf(black, grey, white))
         assertFailsWith<IllegalArgumentException> { s.render(3) }
