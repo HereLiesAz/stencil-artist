@@ -129,6 +129,63 @@ class WorkspaceCodecTest {
         assertTrue(roundTrip(value).stencil.manualCuts.isEmpty())
     }
 
+    @Test fun versionSevenCutsDecodeWithoutIdentityAndKeepTheirOtherAuthoredState() {
+        val value = populated()
+        val cut = MaskStroke(listOf(MaskPoint(.5f, .5f)), .5f, false)
+        val changed = value.copy(stencil = value.stencil.copy(
+            progressive = true,
+            regionPaintConstraints = listOf(RegionPaintConstraint(0, 0, -1)),
+            manualCuts = listOf(ManualCutStroke(-1, cut, listOf(123))),
+            crop = CropRect(0, 0, 1, 2),
+        ))
+        val key = WorkspaceCodec.sourceKey(changed.stencil.source)
+        val encoded = WorkspaceCodec.encodeV7(changed, key)
+        assertEquals("stencil-workspace/7", tokens(encoded).first())
+        assertEquals(key, WorkspaceCodec.sourceKeyOf(encoded))
+        val decoded = WorkspaceCodec.decode(encoded, WorkspaceCodec.encodeSource(changed.stencil.source))
+        assertEquals(1, decoded.stencil.manualCuts.size)
+        assertEquals(cut, decoded.stencil.manualCuts.first().stroke)
+        assertEquals(emptyList<Int>(), decoded.stencil.manualCuts.first().expected)
+        assertEquals(changed.stencil.regionPaintConstraints, decoded.stencil.regionPaintConstraints)
+        assertEquals(changed.stencil.crop, decoded.stencil.crop)
+        assertTrue(decoded.stencil.progressive)
+    }
+
+    @Test fun everyOptionalTailCombinationSurvivesCurrentAndVersionSevenCheckpoints() {
+        val base = populated()
+        val crop = CropRect(0, 0, 1, 2)
+        val protect = listOf(MaskStroke(listOf(MaskPoint(1f, 1f)), 2f, true, false))
+        val beamed = base.stencil.flatLighting.copy(beamWidth = .4f, beamHeight = .3f)
+        val combinations = listOf(
+            Triple<CropRect?, List<MaskStroke>, LightingParams>(null, emptyList(), base.stencil.flatLighting),
+            Triple(crop, emptyList(), base.stencil.flatLighting),
+            Triple(null, protect, base.stencil.flatLighting),
+            Triple(crop, protect, base.stencil.flatLighting),
+            Triple(null, emptyList(), beamed),
+            Triple(crop, emptyList(), beamed),
+            Triple(null, protect, beamed),
+            Triple(crop, protect, beamed),
+        )
+        combinations.forEachIndexed { index, (box, guard, light) ->
+            val value = base.copy(stencil = base.stencil.copy(
+                crop = box, protectStrokes = guard, flatLighting = light,
+                manualCuts = listOf(ManualCutStroke(-1, guard.firstOrNull() ?: cutOf(), emptyList())),
+            ))
+            val key = WorkspaceCodec.sourceKey(value.stencil.source)
+            val blob = WorkspaceCodec.encodeSource(value.stencil.source)
+            val v8 = WorkspaceCodec.decode(WorkspaceCodec.encode(value, key), blob)
+            assertEquals(box, v8.stencil.crop, "v8 crop, combination $index")
+            assertEquals(guard, v8.stencil.protectStrokes, "v8 protect, combination $index")
+            assertEquals(light.beamWidth, v8.stencil.flatLighting.beamWidth, "v8 beam, combination $index")
+            val v7 = WorkspaceCodec.decode(WorkspaceCodec.encodeV7(value, key), blob)
+            assertEquals(box, v7.stencil.crop, "v7 crop, combination $index")
+            assertEquals(guard, v7.stencil.protectStrokes, "v7 protect, combination $index")
+            assertEquals(light.beamWidth, v7.stencil.flatLighting.beamWidth, "v7 beam, combination $index")
+        }
+    }
+
+    private fun cutOf() = MaskStroke(listOf(MaskPoint(.5f, .5f)), .5f, false)
+
     @Test fun sourceKeyDependsOnContentAndSize() {
         val other = RgbaImage(2, 2, image.pixels.copyOf().also { it[3] = 1 })
         assertEquals(WorkspaceCodec.sourceKey(image), WorkspaceCodec.sourceKey(RgbaImage(2, 2, image.pixels.copyOf())))

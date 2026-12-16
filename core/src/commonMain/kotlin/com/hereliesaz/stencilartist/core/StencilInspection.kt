@@ -504,5 +504,41 @@ object StencilInspection {
         return CutInspection(RgbaImage(w, h, pixels), islands, fine, narrow, weak)
     }
 
+    /**
+     * Counts for one sheet. Kept as integers only: no heatmap is retained, so an aggregate over many
+     * sheets costs O(sheets) memory regardless of picture size.
+     */
+    fun summariseAll(
+        separation: Separation,
+        physicalWidthMm: Double,
+        minimumStockMm: Double,
+        board: Posterboard = Posterboard(),
+    ): AggregateRiskSummary {
+        val rows = ArrayList<SheetRiskCounts>(separation.sheets.size)
+        for (sheet in separation.sheets.indices) {
+            val one = inspect(separation, sheet, physicalWidthMm, minimumStockMm, board)
+            rows += SheetRiskCounts(sheet, one.islands, one.weakIslands, one.fineCuts, one.narrowStockPixels)
+            // `one.image` is deliberately dropped here; only one sheet's raster is transiently live.
+        }
+        return AggregateRiskSummary(rows)
+    }
+
     private const val FINE_CUT_MM = 1.5
 }
+
+/** Bounded, display-only summary of every actual sheet. Never a substitute for inspecting a chosen sheet. */
+data class AggregateRiskSummary(val sheets: List<SheetRiskCounts>) {
+    val looseIslands: Int get() = sheets.sumOf { it.looseIslands }
+    val weakIslands: Int get() = sheets.sumOf { it.weakIslands }
+    val fineCuts: Int get() = sheets.sumOf { it.fineCuts }
+    val narrowStockPixels: Int get() = sheets.sumOf { it.narrowStockPixels }
+}
+
+/** One sheet's counts from [StencilInspection.summariseAll]. [sheet] is a zero-based actual sheet index. */
+data class SheetRiskCounts(
+    val sheet: Int,
+    val looseIslands: Int,
+    val weakIslands: Int,
+    val fineCuts: Int,
+    val narrowStockPixels: Int,
+)

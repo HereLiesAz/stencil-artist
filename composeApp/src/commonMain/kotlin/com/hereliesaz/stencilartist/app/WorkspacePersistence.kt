@@ -75,8 +75,10 @@ internal class WorkspaceSaver(private val store: WorkspaceStore) {
         try {
             val keep = HashSet<String>()
             keep += WorkspaceNames.source(current)
-            store.read(WorkspaceNames.UNREADABLE)?.let { WorkspaceCodec.sourceKeyOf(it) }
-                ?.let { keep += WorkspaceNames.source(it) }
+            val backups = store.names().filter { it == WorkspaceNames.UNREADABLE || it.endsWith("-unreadable") }
+            backups.forEach { name ->
+                store.read(name)?.let { WorkspaceCodec.sourceKeyOf(it) }?.let { keep += WorkspaceNames.source(it) }
+            }
             val saved = ProjectLibrary(store).referencedSources() ?: return
             saved.forEach { keep += WorkspaceNames.source(it) }
             store.names().filter { it !in keep }.forEach { store.delete(it) }

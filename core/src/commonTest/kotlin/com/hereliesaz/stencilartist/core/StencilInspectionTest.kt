@@ -41,6 +41,24 @@ class StencilInspectionTest {
     }
 
     @Test
+    fun aggregateSummaryRetainsOnlyCountsAndSumsEverySheet() {
+        val cut = BooleanArray(35) { i -> i % 7 == 2 || i % 7 == 4 }
+        val stencil = Separation.fromMasks(7, 5, listOf(paint, Sheet(0xFF222222.toInt())),
+            listOf(cut, BooleanArray(35) { false }))
+        val one = StencilInspection.inspect(stencil, 0, 7.0, 1.5)
+        val summary = StencilInspection.summariseAll(stencil, 7.0, 1.5)
+        assertEquals(2, summary.sheets.size)
+        assertEquals(one.islands, summary.sheets[0].looseIslands)
+        assertEquals(one.fineCuts, summary.sheets[0].fineCuts)
+        assertEquals(one.narrowStockPixels, summary.sheets[0].narrowStockPixels)
+        assertEquals(0, summary.sheets[1].looseIslands)
+        assertEquals(one.islands, summary.looseIslands)
+        assertEquals(one.fineCuts, summary.fineCuts)
+        assertEquals(one.narrowStockPixels, summary.narrowStockPixels)
+        assertContentEquals(cut, stencil.mask(0), "an aggregate must not change committed cuts")
+    }
+
+    @Test
     fun crossingStockRunsAreCountedOnlyOnce() {
         val cut = BooleanArray(9) { it in setOf(1, 3, 5, 7) }
         val stencil = Separation.fromMasks(3, 3, listOf(paint), listOf(cut))

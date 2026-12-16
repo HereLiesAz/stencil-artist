@@ -43,6 +43,8 @@ internal data class StencilSnapshot(
     /** Explicit source anchors with exact paint identities; absent in older checkpoints. */
     val regionPaintConstraints: List<RegionPaintConstraint> = emptyList(),
     val manualCuts: List<ManualCutStroke> = emptyList(),
+    /** Authored sheet locks: a locked sheet refuses recolour, reorder, removal and cut edits. */
+    val lockedSheets: Set<Int> = emptySet(),
 )
 
 internal data class StudioUiSnapshot(
@@ -126,6 +128,7 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  * ([CorruptWorkspace]); the caller keeps an unreadable file as a backup rather than overwriting it.
  */
 internal object WorkspaceCodec {
+    private const val VERSION_9 = "stencil-workspace/9"
     private const val VERSION = "stencil-workspace/8"
     private const val VERSION_7 = "stencil-workspace/7"
     private const val VERSION_6 = "stencil-workspace/6"
@@ -174,7 +177,10 @@ internal object WorkspaceCodec {
     }
 
     fun encode(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
-        string(if (value.stencil.manualCuts.isNotEmpty()) VERSION else if (value.stencil.regionPaintConstraints.isNotEmpty()) VERSION_6 else if (value.stencil.progressive) VERSION_5 else VERSION_4)
+        string(if (value.stencil.lockedSheets.isNotEmpty()) VERSION_9
+            else if (value.stencil.manualCuts.isNotEmpty()) VERSION
+            else if (value.stencil.regionPaintConstraints.isNotEmpty()) VERSION_6
+            else if (value.stencil.progressive) VERSION_5 else VERSION_4)
         string(sourceKey)
         writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
@@ -186,17 +192,39 @@ internal object WorkspaceCodec {
             int(edit.color); writeMaskStroke(edit.stroke)
             list(edit.expected) { int(it) }
         }
-        val beamed = value.stencil.flatLighting.beamed || value.stencil.lighting.beamed
-        if (value.stencil.crop != null || value.stencil.protectStrokes.isNotEmpty() || beamed) {
-            val box = value.stencil.crop
+        writeOptionalTail(value.stencil)
+        // v9 tail: authored locks only. View-only hidden sheets are deliberately not artwork state.
+        if (value.stencil.lockedSheets.isNotEmpty()) list(value.stencil.lockedSheets.sorted()) { int(it) }
+    }.finish()
+
+    /** The optional crop/protect/beam tail, shared so every version writes the identical structure. */
+    private fun Writer.writeOptionalTail(stencil: StencilSnapshot) {
+        val beamed = stencil.flatLighting.beamed || stencil.lighting.beamed
+        if (stencil.crop != null || stencil.protectStrokes.isNotEmpty() || beamed) {
+            val box = stencil.crop
             bool(box != null)
             if (box != null) writeCrop(box)
-            list(value.stencil.protectStrokes) { element -> writeMaskStroke(element) }
+            list(stencil.protectStrokes) { element -> writeMaskStroke(element) }
             if (beamed) {
-                float(value.stencil.flatLighting.beamWidth); float(value.stencil.flatLighting.beamHeight)
-                float(value.stencil.lighting.beamWidth); float(value.stencil.lighting.beamHeight)
+                float(stencil.flatLighting.beamWidth); float(stencil.flatLighting.beamHeight)
+                float(stencil.lighting.beamWidth); float(stencil.lighting.beamHeight)
             }
         }
+    }
+
+    /**
+     * v7 writer: manual cut strokes without exact identity, as older builds emitted them. Kept so the
+     * read-only legacy branch has a fixture; v8 remains the format used for new saves.
+     */
+    internal fun encodeV7(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
+        string(VERSION_7)
+        string(sourceKey)
+        writeStencilSnapshot(value.stencil, includeSource = false)
+        writeStudioUiSnapshot(value.ui)
+        bool(value.stencil.progressive)
+        list(value.stencil.regionPaintConstraints) { region -> int(region.x); int(region.y); int(region.color) }
+        list(value.stencil.manualCuts) { edit -> int(edit.color); writeMaskStroke(edit.stroke) }
+        writeOptionalTail(value.stencil)
     }.finish()
 
     /** v3 writer (no smoothing or detail), kept so the previous read path stays testable. */
@@ -218,7 +246,7 @@ internal object WorkspaceCodec {
 
     /** The source blob key a v3 [encoded] checkpoint refers to; null for legacy (inline image) or unreadable input. */
     fun sourceKeyOf(encoded: String): String? = try {
-        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_7 || it == VERSION_6 || it == VERSION_5 || it == VERSION_4 || it == VERSION_3 }) string() else null }
+        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_9 || it == VERSION_7 || it == VERSION_6 || it == VERSION_5 || it == VERSION_4 || it == VERSION_3 }) string() else null }
     } catch (_: Exception) { null }
 
     /**
@@ -227,27 +255,28 @@ internal object WorkspaceCodec {
      */
     fun decode(encoded: String, sourceBlob: String? = null): WorkspaceSnapshot = Reader(encoded).run {
         val version = string()
-        if (version != VERSION && version != VERSION_7 && version != VERSION_6 && version != VERSION_5 && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
+        if (version != VERSION && version != VERSION_9 && version != VERSION_7 && version != VERSION_6 && version != VERSION_5 && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
+        val modern = version == VERSION || version == VERSION_9
         legacy = version == VERSION_1
-        lightingExtras = version == VERSION || version == VERSION_7 || version == VERSION_6 || version == VERSION_5 || version == VERSION_4
+        lightingExtras = modern || version == VERSION_7 || version == VERSION_6 || version == VERSION_5 || version == VERSION_4
         val source: RgbaImage
-        if (version == VERSION || version == VERSION_7 || version == VERSION_6 || version == VERSION_5 || version == VERSION_4 || version == VERSION_3) {
+        if (modern || version == VERSION_7 || version == VERSION_6 || version == VERSION_5 || version == VERSION_4 || version == VERSION_3) {
             string() // key
             source = Reader(sourceBlob ?: throw CorruptWorkspace("Saved source image is missing")).readRgbaImage()
         } else source = readRgbaImage()
         val stencil = readStencilSnapshot(source)
         val ui = readStudioUiSnapshot()
-        val progressive = if (version == VERSION || version == VERSION_7 || version == VERSION_6 || version == VERSION_5) bool() else false
-        val regionPaint = if (version == VERSION || version == VERSION_7 || version == VERSION_6) list {
+        val progressive = if (modern || version == VERSION_7 || version == VERSION_6 || version == VERSION_5) bool() else false
+        val regionPaint = if (modern || version == VERSION_7 || version == VERSION_6) list {
             val x = int(); val y = int(); val color = int()
             if (x !in 0 until source.width || y !in 0 until source.height) throw CorruptWorkspace("Invalid region anchor")
             RegionPaintConstraint(x, y, color)
         } else emptyList()
-        val manualCuts = if (version == VERSION || version == VERSION_7) list {
+        val manualCuts = if (modern || version == VERSION_7) list {
             val color = int()
             val stroke = readMaskStroke() ?: throw CorruptWorkspace("Invalid manual cut stroke")
             if (stroke.region) throw CorruptWorkspace("Invalid manual cut region")
-            val expected = if (version == VERSION) list {
+            val expected = if (modern) list {
                 val signed = int()
                 if (signed == 0 || signed == Int.MIN_VALUE || kotlin.math.abs(signed) > source.pixels.size)
                     throw CorruptWorkspace("Invalid cut identity")
@@ -263,9 +292,12 @@ internal object WorkspaceCodec {
             protect = list { readMaskStroke() }.filterNotNull()
             if (!done()) beams = List(4) { float(LightingParams.BEAM_MIN, LightingParams.BEAM_OPEN, LightingParams.BEAM_OPEN) }
         }
+        val lockedSheets = if (version == VERSION_9 && !done()) list { int() }
+            .filter { it >= 0 && it < ColorParams.MAX_SHEETS }.toSet() else emptySet()
         if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
         WorkspaceSnapshot(
             stencil.copy(
+                lockedSheets = lockedSheets,
                 crop = crop,
                 protectStrokes = protect,
                 progressive = progressive,

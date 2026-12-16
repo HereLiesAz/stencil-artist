@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +58,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -99,6 +110,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hereliesaz.stencilartist.core.Base
+import com.hereliesaz.stencilartist.core.AggregateRiskSummary
+import com.hereliesaz.stencilartist.core.ConsolidationProvenance
+import com.hereliesaz.stencilartist.core.DiagnosticOverlays
 import com.hereliesaz.stencilartist.core.CropRect
 import com.hereliesaz.stencilartist.core.Framing
 import com.hereliesaz.stencilartist.core.LightPointer
@@ -111,6 +125,8 @@ import com.hereliesaz.stencilartist.core.MaskCorrections
 import com.hereliesaz.stencilartist.core.MaskPoint
 import com.hereliesaz.stencilartist.core.MaskStroke
 import com.hereliesaz.stencilartist.core.ProtectedAreas
+import com.hereliesaz.stencilartist.core.RegionPaintConstraint
+import com.hereliesaz.stencilartist.core.regionPaintTargets
 import com.hereliesaz.stencilartist.core.DepthBrush
 import com.hereliesaz.stencilartist.core.DepthStroke
 import com.hereliesaz.stencilartist.core.DepthEdits
@@ -342,6 +358,17 @@ fun App() {
     } }
 }
 
+/**
+ * Keyboard alternatives to the history buttons: Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z redoes, and
+ * Ctrl+Y redoes on platforms without the shift convention. Pure so the mapping is unit testable
+ * without launching a Compose hierarchy; [Studio] forwards the root key event to the same buttons.
+ */
+internal fun isUndoShortcut(key: Key, ctrl: Boolean, meta: Boolean, shift: Boolean): Boolean =
+    !shift && (ctrl || meta) && key == Key.Z
+
+internal fun isRedoShortcut(key: Key, ctrl: Boolean, meta: Boolean, shift: Boolean): Boolean =
+    (ctrl || meta) && ((shift && key == Key.Z) || (!meta && !shift && key == Key.Y))
+
 /** How long an edit must rest before it becomes an undo step. */
 private const val HISTORY_SETTLE_MS = 400L
 
@@ -390,8 +417,21 @@ private fun Studio(
     onRedo: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // Key events from the focused child bubble to this root; take focus once so shortcuts also work
+    // before a control has been tapped. Neither the gesture mode nor a draft changes this routing.
+    val keyFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
     // No Hero here: the studio is editing, and Export lives in the menu. The Export sheet carries its own.
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().focusRequester(keyFocus).focusable().onKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) false
+            else if (isUndoShortcut(event.key, event.isCtrlPressed, event.isMetaPressed, event.isShiftPressed)) {
+                onUndo(); true
+            } else if (isRedoShortcut(event.key, event.isCtrlPressed, event.isMetaPressed, event.isShiftPressed)) {
+                onRedo(); true
+            } else false
+        },
+    ) {
         val wide = maxWidth >= WIDE_LAYOUT
         val trayMax = maxHeight * .42f
         Column(Modifier.fillMaxSize()) {
@@ -637,10 +677,23 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
                 Choice("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay }
                 Choice("Removed subject", ui.removedOverlay) { ui.removedOverlay = !ui.removedOverlay }
                 Choice("Cut risk overlay", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay }
+                Choice("Crop", ui.cropOverlay) { ui.cropOverlay = !ui.cropOverlay }
+                Choice("Depth contours", ui.depthOverlay) { ui.depthOverlay = !ui.depthOverlay }
+                Choice("Light direction", ui.lightOverlay) { ui.lightOverlay = !ui.lightOverlay }
+                Choice("Bridges", ui.bridgeOverlay) { ui.bridgeOverlay = !ui.bridgeOverlay }
+                Choice("Gradient guidance", ui.gradientOverlay) { ui.gradientOverlay = !ui.gradientOverlay }
+                Choice("Candidate difference", ui.differenceOverlay) { ui.differenceOverlay = !ui.differenceOverlay }
+                Choice("Assess all sheets", ui.assessAllSheets) { ui.assessAllSheets = !ui.assessAllSheets }
             }
             if (ui.cutOverlay) ScrubField("Cut boundary opacity", "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
             if (ui.protectOverlay) ScrubField("Protection opacity", "${(ui.protectOpacity * 100).roundToInt()}%", ui.protectOpacity, 0f..1f) { ui.protectOpacity = it }
             if (ui.removedOverlay) ScrubField("Removed subject opacity", "${(ui.removedOpacity * 100).roundToInt()}%", ui.removedOpacity, 0f..1f) { ui.removedOpacity = it }
+            if (ui.cropOverlay) ScrubField("Crop overlay opacity", "${(ui.cropOpacity * 100).roundToInt()}%", ui.cropOpacity, 0f..1f) { ui.cropOpacity = it }
+            if (ui.depthOverlay) ScrubField("Depth contour opacity", "${(ui.depthOpacity * 100).roundToInt()}%", ui.depthOpacity, 0f..1f) { ui.depthOpacity = it }
+            if (ui.lightOverlay) ScrubField("Light guide opacity", "${(ui.lightOpacity * 100).roundToInt()}%", ui.lightOpacity, 0f..1f) { ui.lightOpacity = it }
+            if (ui.bridgeOverlay) ScrubField("Bridge overlay opacity", "${(ui.bridgeOpacity * 100).roundToInt()}%", ui.bridgeOpacity, 0f..1f) { ui.bridgeOpacity = it }
+            if (ui.gradientOverlay) ScrubField("Gradient overlay opacity", "${(ui.gradientOpacity * 100).roundToInt()}%", ui.gradientOpacity, 0f..1f) { ui.gradientOpacity = it }
+            if (ui.differenceOverlay) ScrubField("Difference overlay opacity", "${(ui.differenceOpacity * 100).roundToInt()}%", ui.differenceOpacity, 0f..1f) { ui.differenceOpacity = it }
             if (ui.riskOverlay) {
                 ScrubField("Cut risk opacity", "${(ui.riskOpacity * 100).roundToInt()}%", ui.riskOpacity, 0f..1f) { ui.riskOpacity = it }
                 val assessment = ui.currentInspection(ui.inspectionRequest(state))
@@ -651,9 +704,27 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
                     else -> "Selected sheet: yellow caution, red danger."
                 }, style = MaterialTheme.typography.labelSmall)
             }
+            if (ui.assessAllSheets) {
+                val all = ui.currentAggregateInspection(ui.aggregateInspectionRequest(state))
+                Text(when {
+                    all == null -> "All-sheet risks not yet assessed."
+                    all.isFailure -> "All-sheet risk assessment failed."
+                    else -> {
+                        val summary = all.getOrThrow()
+                        "All sheets: ${summary.looseIslands} loose islands, ${summary.weakIslands} weakly held, " +
+                            "${summary.fineCuts} fine openings, ${summary.narrowStockPixels} narrow-stock pixels. Estimates only."
+                    }
+                }, style = MaterialTheme.typography.labelSmall)
+            }
+            if (ui.bridgeOverlay) Text("Bridges: blue concealed, orange exposed, red weak. Estimates, not material guarantees.",
+                style = MaterialTheme.typography.labelSmall)
+            if (ui.gradientOverlay) Text("Gradient arrows point towards the unpainted tail; guidance only, never a cut.",
+                style = MaterialTheme.typography.labelSmall)
+            if (ui.differenceOverlay) Text("Difference: transparent where candidate and reference agree; tint marks divergence.",
+                style = MaterialTheme.typography.labelSmall)
         }
         if (stencil != null && (ui.view.usesSheet || ui.cutOverlay || ui.riskOverlay)) {
-            SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true)
+            SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true, locked = state.lockedSheets)
         }
     }
 }
@@ -757,6 +828,19 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             })
         } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { Result.failure(error) }
         if (ui.inspectionRequest(state) == request) ui.inspection = request to result
+    }
+    // Aggregate assessment is lazy and bounded: only counts are retained, never per-sheet heatmaps.
+    val aggregateRequest = if (ui.assessAllSheets) ui.aggregateInspectionRequest(state) else null
+    LaunchedEffect(aggregateRequest) {
+        ui.aggregateInspection = null
+        val request = aggregateRequest ?: return@LaunchedEffect
+        delay(150)
+        val result = try {
+            Result.success(withContext(Dispatchers.Default) {
+                StencilInspection.summariseAll(request.stencil, request.widthMm.toDouble(), request.bridgeMm.toDouble())
+            })
+        } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { Result.failure(error) }
+        if (ui.aggregateInspectionRequest(state) == request) ui.aggregateInspection = request to result
     }
 
     var after: ImageBitmap?
@@ -977,11 +1061,50 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         } else null
     }
+    val cropOverlayImage = remember(source, state.crop, ui.cropOverlay) {
+        if (!ui.cropOverlay) null else {
+            val r = DiagnosticOverlays.crop(source.width, source.height, state.crop)
+            argbToImageBitmap(r.pixels, r.width, r.height)
+        }
+    }
+    val depthOverlayImage = remember(source, state.inferredDepth, ui.depthOverlay) {
+        if (!ui.depthOverlay) null else DiagnosticOverlays.depthContours(source, state.inferredDepth)?.let {
+            argbToImageBitmap(it.pixels, it.width, it.height)
+        }
+    }
+    val bridgeOverlayImage = remember(source, stencil, frame, sheet, ui.bridgeOverlay, ui.printWidthMm) {
+        if (!ui.bridgeOverlay || stencil == null || sheet == null) null else {
+            val r = DiagnosticOverlays.bridges(stencil, sheet, ui.printWidthMm.toDouble())
+            val aligned = Framing.inSource(r, frame, source.width, source.height)
+            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+        }
+    }
+    val gradientOverlayImage = remember(source, stencil, frame, sheet, ui.gradientOverlay) {
+        if (!ui.gradientOverlay || stencil == null || sheet == null) null else {
+            val aligned = Framing.inSource(DiagnosticOverlays.gradient(stencil, sheet), frame, source.width, source.height)
+            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+        }
+    }
+    val differenceOverlayImage = remember(source, stencil, frame, activeDraft, hidden, state.prepared, ui.differenceOverlay) {
+        if (!ui.differenceOverlay || stencil == null) null else {
+            val preview = activeDraft?.let { (s, c) -> stencil.withSheetColor(s, c) } ?: stencil
+            val composed = if (hidden.isEmpty()) preview.render() else preview.renderVisible(hidden)
+            val candidate = Framing.inSource(RgbaImage(preview.width, preview.height, composed), frame, source.width, source.height)
+            val referenceRgba = state.prepared?.let { Framing.inSource(it, frame, source.width, source.height) } ?: source
+            val diff = DiagnosticOverlays.difference(referenceRgba, candidate)
+            argbToImageBitmap(diff.pixels, diff.width, diff.height)
+        }
+    }
     val overlays = if (frontal) listOfNotNull(
         cutOverlay?.let { it to ui.overlayOpacity },
         protectOverlay?.let { it to ui.protectOpacity },
         removedOverlay?.let { it to ui.removedOpacity },
         riskOverlay?.let { it to ui.riskOpacity },
+        cropOverlayImage?.let { it to ui.cropOpacity },
+        depthOverlayImage?.let { it to ui.depthOpacity },
+        bridgeOverlayImage?.let { it to ui.bridgeOpacity },
+        gradientOverlayImage?.let { it to ui.gradientOpacity },
+        differenceOverlayImage?.let { it to ui.differenceOpacity },
     ) else emptyList()
     val compare = frontal && shown != WorkspaceView.PREVIEW && ui.compareCombined && reference != null
     val before = if (compare) reference else if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
@@ -992,8 +1115,10 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     var adjusting by remember { mutableStateOf(false) }
     LaunchedEffect(ui.lightPoke) { if (ui.lightPoke > 0) { adjusting = true; delay(900); adjusting = false } }
     val flat = state.flatLighting
-    val guideOn = gesture is CanvasGesture.PlaceLight && flat.enabled && lightGuideVisible(adjusting, state.updating)
-    val guideAlpha by animateFloatAsState(if (guideOn) 1f else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
+    // The guide can also be a persistent, view-only overlay, independent of the light gesture.
+    val guideOn = flat.enabled && (ui.lightOverlay ||
+        (gesture is CanvasGesture.PlaceLight && lightGuideVisible(adjusting, state.updating)))
+    val guideAlpha by animateFloatAsState(if (guideOn) ui.lightOpacity else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
     // Each image opens where it was last left: its whole picture the first time.
     val viewStore = rememberKeyValueStore()
     var viewKey by remember(source) { mutableStateOf<String?>(null) }
@@ -1147,6 +1272,9 @@ internal enum class WorkspaceView(val label: String) {
 /** Identity of a read-only risk calculation. Separation uses reference identity, not dimensions. */
 internal data class InspectionRequest(val stencil: Separation, val sheet: Int, val widthMm: Float, val bridgeMm: Float)
 
+/** All-sheet summary request: no sheet, but the same geometry/scale/threshold identity. */
+internal data class AggregateInspectionRequest(val stencil: Separation, val widthMm: Float, val bridgeMm: Float)
+
 /** One owner for drafts and studio choices, independent of screen size or active tool. */
 internal class StudioUi {
     val print = PrintSettings()
@@ -1234,15 +1362,31 @@ internal class StudioUi {
     var removedOverlay by mutableStateOf(false)
     var riskOverlay by mutableStateOf(false)
     var protectOverlay by mutableStateOf(false)
+    /** Additional aligned, read-only diagnostics. Each has its own visibility and opacity. */
+    var cropOverlay by mutableStateOf(false)
+    var depthOverlay by mutableStateOf(false)
+    var lightOverlay by mutableStateOf(false)
+    var bridgeOverlay by mutableStateOf(false)
+    var gradientOverlay by mutableStateOf(false)
+    var differenceOverlay by mutableStateOf(false)
     var overlayOpacity by mutableStateOf(.7f)
     var protectOpacity by mutableStateOf(.7f)
     var removedOpacity by mutableStateOf(.7f)
     var riskOpacity by mutableStateOf(.7f)
+    var cropOpacity by mutableStateOf(.7f)
+    var depthOpacity by mutableStateOf(.7f)
+    var lightOpacity by mutableStateOf(.7f)
+    var bridgeOpacity by mutableStateOf(.7f)
+    var gradientOpacity by mutableStateOf(.7f)
+    var differenceOpacity by mutableStateOf(.7f)
     /** Last tapped point in source coordinates for the region context inspector. */
     var inspectedPoint: Pair<Int, Int>? by mutableStateOf(null)
     var advanced: Set<StudioTool> by mutableStateOf(emptySet())
     /** Last risk check, retained only with the identity of the geometry it inspected. */
     var inspection: Pair<InspectionRequest, Result<CutInspection>>? by mutableStateOf(null)
+    /** All-sheet work is opt-in so a high actual count does no work until the artist asks. */
+    var assessAllSheets: Boolean by mutableStateOf(false)
+    var aggregateInspection: Pair<AggregateInspectionRequest, Result<AggregateRiskSummary>>? by mutableStateOf(null)
 
     fun setPaletteDraft(sheet: Int, color: Int?) {
         if (color == null) {
@@ -1263,6 +1407,12 @@ internal class StudioUi {
         hiddenSheets = if (sheet in hiddenSheets) hiddenSheets - sheet else hiddenSheets + sheet
     }
 
+    /** View-only overlays never survive a new or restored picture; none of them is artwork. */
+    fun resetDiagnosticOverlays() {
+        cutOverlay = false; protectOverlay = false; cropOverlay = false; depthOverlay = false
+        lightOverlay = false; bridgeOverlay = false; gradientOverlay = false; differenceOverlay = false
+    }
+
     /** Nothing is assessed while an authored change is pending; a stale heatmap is not a safety result. */
     fun inspectionRequest(state: StencilState): InspectionRequest? {
         if ((view != WorkspaceView.CUT_RISKS && !riskOverlay) || state.busy || pendingArtDrafts(state)) return null
@@ -1274,6 +1424,28 @@ internal class StudioUi {
     /** Both canvas and legend reject results calculated for any other cut plan. */
     fun currentInspection(request: InspectionRequest?): Result<CutInspection>? =
         inspection?.takeIf { request != null && it.first == request }?.second
+
+    /** The selected sheet is always prioritized; the all-sheet summary is computed only on request. */
+    fun aggregateInspectionRequest(state: StencilState): AggregateInspectionRequest? {
+        if (!assessAllSheets || state.busy || pendingArtDrafts(state)) return null
+        val stencil = state.separation ?: return null
+        return AggregateInspectionRequest(stencil, printWidthMm, safeBridgeWidthMm)
+    }
+
+    /** Both the summary text and its cache reject results from another cut plan or scale. */
+    fun currentAggregateInspection(request: AggregateInspectionRequest?): Result<AggregateRiskSummary>? =
+        aggregateInspection?.takeIf { request != null && it.first == request }?.second
+
+    /** A lazy, revision-keyed phrase for the region inspector; unassessed is not the same as safe. */
+    fun riskLabel(state: StencilState): String? {
+        val request = inspectionRequest(state) ?: return null
+        val result = currentInspection(request) ?: return "Not assessed for these cuts and dimensions"
+        val c = result.getOrNull() ?: return "Assessment failed"
+        return buildString {
+            append("Loose islands ${c.islands}, fine openings ${c.fineCuts}, narrow stock ${c.narrowStockPixels} px")
+            if (c.weakIslands > 0) append(", weakly held islands ${c.weakIslands}")
+        }
+    }
 
     /** True from the first draft change, before the debounce commits it to the evaluator. */
     fun pendingArtDrafts(state: StencilState): Boolean = state.source != null && (
@@ -1309,12 +1481,14 @@ internal class StudioUi {
         depthEditing = false; cropping = false; editingLayer = null; paletteDraft = null
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = false; riskOverlay = false
+        resetDiagnosticOverlays()
         protectRadius = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
         maskRestore = false; maskOverlay = true; maskRegion = true; depthMode = DepthBrush.RAISE
         yaw = 35f; pitch = 20f; orbitView = ViewTransform.Identity
-        exportOpen = false; exportOneSheet = false; exportInvalidDrafts = emptySet(); inspection = null
+        exportOpen = false; exportOneSheet = false; exportInvalidDrafts = emptySet()
+        inspection = null; aggregateInspection = null; assessAllSheets = false
     }
 
     fun checkpoint(): StudioUiSnapshot = StudioUiSnapshot(
@@ -1340,6 +1514,7 @@ internal class StudioUi {
         protecting = false; cropping = false; editingLayer = null; paletteDraft = null
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = false; riskOverlay = false
+        resetDiagnosticOverlays()
         maskDraft = saved.maskDraft
         depthDraft = saved.depthDraft
         maskRestore = saved.maskRestore
@@ -1380,10 +1555,17 @@ internal class StudioUi {
         print.borderIn = saved.borderIn
         exportOpen = false
         inspection = null
+        aggregateInspection = null
+        assessAllSheets = false
     }
 }
 
-/** Source-space readout of a point across source, prepared image, depth and covering stencil sheets. */
+/**
+ * Source-space readout of a point across source, prepared image, depth and covering stencil sheets.
+ * [provenance] describes how the covering sheets were consolidated; [assignedSheet] is the exact
+ * sheet named by a local paint anchor whose region covers this point; [riskLabel] is deliberately
+ * nullable so an unassessed or failed check is never presented as "safe".
+ */
 internal data class PointInspection(
     val x: Int,
     val y: Int,
@@ -1393,10 +1575,13 @@ internal data class PointInspection(
     val insideCrop: Boolean,
     val coveringSheets: List<Int>,
     val visibleSheet: Int?,
+    val provenance: ConsolidationProvenance? = null,
+    val assignedSheet: Int? = null,
+    val riskLabel: String? = null,
 )
 
 /** Maps source ([x], [y]) into the framed separation and reads covering sheets in paint order. */
-internal fun inspectPoint(state: StencilState, x: Int, y: Int): PointInspection? {
+internal fun inspectPoint(state: StencilState, x: Int, y: Int, riskLabel: String? = null): PointInspection? {
     val source = state.source ?: return null
     return inspectPoint(
         source = source,
@@ -1405,8 +1590,10 @@ internal fun inspectPoint(state: StencilState, x: Int, y: Int): PointInspection?
         frame = state.frame,
         crop = state.crop,
         inferredDepth = state.inferredDepth,
+        regionConstraints = state.regionPaintConstraints,
         x = x,
         y = y,
+        riskLabel = riskLabel,
     )
 }
 
@@ -1419,6 +1606,8 @@ internal fun inspectPoint(
     inferredDepth: FloatArray?,
     x: Int,
     y: Int,
+    regionConstraints: List<RegionPaintConstraint> = emptyList(),
+    riskLabel: String? = null,
 ): PointInspection? {
     if (x !in 0 until source.width || y !in 0 until source.height) return null
     val sourceIndex = y * source.width + x
@@ -1433,13 +1622,22 @@ internal fun inspectPoint(
     } else null
     val coveringSheets: List<Int>
     val visibleSheet: Int?
+    val provenance: ConsolidationProvenance?
+    val assignedSheet: Int?
     if (separation != null && fx in 0 until separation.width && fy in 0 until separation.height) {
         val framedIndex = fy * separation.width + fx
         coveringSheets = separation.sheets.indices.filter { s -> separation.covers(s, framedIndex) }
         visibleSheet = separation.index[framedIndex].takeIf { it in separation.sheets.indices }
+        provenance = separation.provenance
+        // A missing or ambiguous paint identity is a conflict, never a guess: leave it unassigned.
+        assignedSheet = if (regionConstraints.isEmpty()) null else runCatching {
+            separation.regionPaintTargets(source, frame, regionConstraints)[framedIndex]
+        }.getOrNull()?.takeIf { it in separation.sheets.indices }
     } else {
         coveringSheets = emptyList()
         visibleSheet = null
+        provenance = null
+        assignedSheet = null
     }
     return PointInspection(
         x = x,
@@ -1450,5 +1648,8 @@ internal fun inspectPoint(
         insideCrop = insideCrop,
         coveringSheets = coveringSheets,
         visibleSheet = visibleSheet,
+        provenance = provenance,
+        assignedSheet = assignedSheet,
+        riskLabel = riskLabel,
     )
 }

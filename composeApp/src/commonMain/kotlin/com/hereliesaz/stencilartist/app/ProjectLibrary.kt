@@ -89,7 +89,15 @@ internal class ProjectLibrary(private val store: WorkspaceStore) {
         val encoded = store.read(WorkspaceNames.version(id)) ?: throw CorruptWorkspace("This version is missing")
         val key = WorkspaceCodec.sourceKeyOf(encoded)
         val blob = key?.let { store.read(WorkspaceNames.source(it)) }
-        return LoadedWorkspace(withContext(Dispatchers.Default) { WorkspaceCodec.decode(encoded, blob) }, key)
+        try {
+            return LoadedWorkspace(withContext(Dispatchers.Default) { WorkspaceCodec.decode(encoded, blob) }, key)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            // A structurally invalid migration must not destroy the only copy of the old bytes.
+            try { store.write(WorkspaceNames.unreadableVersion(id), encoded) } catch (_: Throwable) { /* best effort */ }
+            throw error
+        }
     }
 
     /**

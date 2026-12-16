@@ -43,6 +43,19 @@ internal fun flatRegions(colors: List<Int>, columns: Int, cell: Int = 12): RgbaI
 
 class ColorSeparatorTest {
 
+    /** Count changes are reversible and deterministic: P5.7/P0.4 property evidence on a flat fixture. */
+    @Test fun countRoundtripAndResetProduceIdenticalCommittedCuts() {
+        val image = flatRegions(distinctColors(6), columns = 3, cell = 20)
+        fun index(n: Int) = assertNotNull(
+            ColorSeparator.separate(image, ColorParams(sheets = n), progressive = true),
+        ).separation.index
+        val first = index(4)
+        index(2) // an intervening reduction must not change the source or cache the reduced result
+        assertContentEquals(first, index(4))
+        assertContentEquals(first, index(4))
+        assertContentEquals(first, index(4))
+    }
+
     private val CELL = 30
 
     private val w = Golden.SUBJECT_W

@@ -88,6 +88,10 @@ class StencilState(
     var progressive: Boolean by mutableStateOf(false)
         private set
 
+    /** Authored sheet locks: distinct from view-only hiding and from the palette editor's selection. */
+    var lockedSheets: Set<Int> by mutableStateOf(emptySet())
+        private set
+
     /** The settings of the tonal separator, used in [SeparationMode.TONE]. */
     var toneParams: TonalParams by mutableStateOf(TonalParams())
         private set
@@ -682,6 +686,7 @@ class StencilState(
     fun editCut(expected: Separation, sheet: Int, stroke: MaskStroke) {
         if (busy || separation !== expected || sheet !in expected.sheets.indices ||
             expected.sheets.size > 16 || lateColours.isNotEmpty() || stroke.region) return
+        if (refuseLocked(sheet)) return
         val color = expected.sheets[sheet].color
         if (expected.sheets.count { it.color == color } != 1) {
             fail("Choose a uniquely coloured sheet before editing its cuts.")
@@ -715,6 +720,7 @@ class StencilState(
             progressive = progressive,
             regionPaintConstraints = regionPaintConstraints,
             manualCuts = manualCuts,
+            lockedSheets = lockedSheets,
             toneParams = toneParams,
             colorParams = colorParams,
             removeBackground = removeBackground,
@@ -756,11 +762,13 @@ class StencilState(
         }
         preparedCache = null
         separationCache = null
+        cacheStats.reset()
         source = saved.source
         mode = saved.mode
         progressive = saved.progressive
         regionPaintConstraints = saved.regionPaintConstraints
         manualCuts = saved.manualCuts
+        lockedSheets = saved.lockedSheets
         toneParams = saved.toneParams
         colorParams = saved.colorParams
         removeBackground = saved.removeBackground
@@ -809,6 +817,7 @@ class StencilState(
         progressive = saved.progressive
         regionPaintConstraints = saved.regionPaintConstraints
         manualCuts = saved.manualCuts
+        lockedSheets = saved.lockedSheets
         toneParams = saved.toneParams
         colorParams = saved.colorParams
         removeBackground = saved.removeBackground
@@ -879,16 +888,21 @@ class StencilState(
     private var preparedCache: CachedStage<PreparedStageKey, PreparedStageValue>? = null
     private var separationCache: CachedStage<SeparationStageKey, SeparationStageValue>? = null
 
+    /** Observable account of dependency-keyed stage reuse; reset with the work, never changed by view actions. */
+    internal val cacheStats = StageCacheStats()
+
     /** Monotonic evaluator identity, captured with exports before asynchronous work begins. */
     internal val evaluationRevision: Long get() = generation
 
     fun open(image: RgbaImage) {
         preparedCache = null
         separationCache = null
+        cacheStats.reset()
         source = image
         progressive = true
         regionPaintConstraints = emptyList()
         manualCuts = emptyList()
+        lockedSheets = emptySet()
         depthRequested = false
         lateColours = emptyList()
         maskStrokes = emptyList()
@@ -1012,11 +1026,24 @@ class StencilState(
      * and every other slot; lock the palette on the first edit. Tonal slots are in paint order;
      * colour matching may independently reorder the rendered sheets. Refuse duplicate RGB.
      */
+    /** Locks are authored state, not view-only hiding; a locked sheet refuses every structural edit. */
+    fun toggleSheetLock(sheet: Int) {
+        if (sheet !in editablePalette.indices) return
+        lockedSheets = if (sheet in lockedSheets) lockedSheets - sheet else lockedSheets + sheet
+    }
+
+    private fun refuseLocked(vararg sheets: Int): Boolean {
+        val hit = sheets.firstOrNull { it in lockedSheets } ?: return false
+        message = "Sheet ${hit + 1} is locked. Unlock it first."
+        return true
+    }
+
     fun setSheetColor(sheet: Int, argb: Int) {
         if (snapped) {
             message = "The colours come from the cans. Change the cans instead."
             return
         }
+        if (refuseLocked(sheet)) return
         val current = editablePalette
         if (sheet !in current.indices) return
         val colors = current.toMutableList().also { it[sheet] = argb or 0xFF000000.toInt() }
@@ -1035,8 +1062,10 @@ class StencilState(
         if (snapped) { message = "The colours come from the cans. Change the cans instead."; return }
         val current = editablePalette
         if (sheet !in current.indices) return
+        if (refuseLocked(sheet)) return
         if (current.size <= 1) { message = "A stencil needs at least one layer."; return }
         setPalette(current.filterIndexed { i, _ -> i != sheet })
+        lockedSheets = lockedSheets.filter { it != sheet }.map { if (it > sheet) it - 1 else it }.toSet()
     }
 
     /** Moves layer [from] to position [to] in paint order; the colours keep their layers' colours. */
@@ -1044,7 +1073,15 @@ class StencilState(
         if (snapped) { message = "The colours come from the cans. Change the cans instead."; return }
         val current = editablePalette
         if (from !in current.indices || to !in current.indices || from == to) return
+        if (refuseLocked(from, to)) return
         setPalette(current.toMutableList().also { it.add(to, it.removeAt(from)) })
+        lockedSheets = lockedSheets.map { locked ->
+            when (locked) {
+                from -> to
+                in minOf(from, to)..maxOf(from, to) -> if (from < to) locked - 1 else locked + 1
+                else -> locked
+            }
+        }.toSet()
     }
 
     private fun setPalette(colors: List<Int>) {
@@ -1059,6 +1096,7 @@ class StencilState(
      * these assignments rather than silently transferring them onto unrelated shapes. */
     fun recolorSheet(expected: Separation, sheet: Int, argb: Int): Boolean {
         if (busy || snapped || separation !== expected || sheet !in expected.sheets.indices) return false
+        if (refuseLocked(sheet)) return false
         if (manualCuts.isNotEmpty()) {
             fail("Clear manual cuts before changing the paint identity.")
             return false
@@ -1283,6 +1321,9 @@ class StencilState(
                     preparedAdjustments = wantedPreparedAdjustments,
                 )
                 val preparedHit = preparedCache?.takeIf { it.key == preparedKey }?.value
+                if (generation == request) {
+                    if (preparedHit == null) cacheStats.preparedMisses++ else cacheStats.preparedHits++
+                }
                 val lit: RgbaImage
                 val drawn: CropRect?
                 val excluded: BooleanArray?
@@ -1403,6 +1444,9 @@ class StencilState(
                     selected = if (wantedPaint.snapped) selected else emptyList(),
                 )
                 val separationHit = separationCache?.takeIf { it.key == separationKey }?.value
+                if (generation == request) {
+                    if (separationHit == null) cacheStats.separationMisses++ else cacheStats.separationHits++
+                }
                 var asked = if (wantedMode == SeparationMode.TONE) wantedTone.sheets else wantedColor.sheets
                 var layers: List<SnappedLayer> = emptyList()
                 var failure = "Couldn't make a stencil from this image."
@@ -1539,6 +1583,8 @@ class StencilState(
                         notes += "The image has only ${output.sheets.size} distinct colour" +
                             (if (output.sheets.size == 1) "" else "s") + ", so that is how many sheets it makes."
                     }
+                    cacheStats.approxBytes = lit.pixels.size.toLong() * 4L +
+                        output.index.size.toLong() * 4L + (protect?.size ?: 0).toLong()
                     // Keep the old separation and its frame paired until the new cuts are ready.
                     processed = lit
                     frame = drawn
@@ -1583,6 +1629,7 @@ class StencilState(
                                     "relief_available=${reliefScene != null} " +
                                     "status=${if (separation != null) "ok" else "failed"} " +
                                     "total_ms=${started.elapsedNow().inWholeMilliseconds} " +
+                                    cacheStats.summary() + " " +
                                     timings.orEmpty().joinToString(" "),
                             )
                         }
@@ -1628,6 +1675,30 @@ class StencilState(
         val excluded = Framing.outside(input.width, input.height, box)
         val result = if (excluded == null) candidate else candidate.excluding(excluded)
         return RgbaImage(result.width, result.height, result.render())
+    }
+
+    /**
+     * Hit/miss and retained-size accounting for the two dependency-keyed stages. Counts are an
+     * evaluation diagnostic, not artwork: view-only gestures and overlays never touch them. [approxBytes]
+     * is a lower-bound estimate over the published prepared pixels, sheet index and protection mask,
+     * not a measured heap total.
+     */
+    internal data class StageCacheStats(
+        var preparedHits: Int = 0,
+        var preparedMisses: Int = 0,
+        var separationHits: Int = 0,
+        var separationMisses: Int = 0,
+        var approxBytes: Long = 0,
+    ) {
+        fun reset() {
+            preparedHits = 0; preparedMisses = 0
+            separationHits = 0; separationMisses = 0
+            approxBytes = 0L
+        }
+
+        fun summary(): String =
+            "cache=prepared:${preparedHits}h/${preparedMisses}m separation:${separationHits}h/${separationMisses}m " +
+                "approx_bytes=$approxBytes"
     }
 
     private class CachedStage<K, V>(val key: K, val value: V)

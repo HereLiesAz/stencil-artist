@@ -152,6 +152,42 @@ class StencilStateTest {
     }
 
     @Test
+    fun aLockedSheetRefusesEveryStructuralEditUntilUnlocked() {
+        val s = state()
+        s.selectMode(SeparationMode.TONE)
+        s.setSheetCount(3)
+        val before = s.editablePalette
+        s.toggleSheetLock(1)
+        s.setSheetColor(1, 0xFF112233.toInt())
+        assertEquals(before, s.editablePalette)
+        assertEquals("Sheet 2 is locked. Unlock it first.", s.message)
+        s.removeSheet(1)
+        assertEquals(3, s.sheetCount)
+        s.moveSheet(1, 2)
+        assertEquals(before, s.editablePalette)
+        s.toggleSheetLock(1)
+        s.setSheetColor(1, 0xFF112233.toInt())
+        assertEquals(0xFF112233, s.editablePalette[1] and 0xFFFFFF)
+    }
+
+    @Test
+    fun stageCacheAccountingReportsHitsAndMissesAndResetsWithTheWork() {
+        val stats = StencilState.StageCacheStats()
+        assertEquals("cache=prepared:0h/0m separation:0h/0m approx_bytes=0", stats.summary())
+        stats.preparedHits++
+        stats.preparedMisses += 2
+        stats.separationHits += 3
+        stats.separationMisses++
+        stats.approxBytes = 4096L
+        assertEquals(
+            "cache=prepared:1h/2m separation:3h/1m approx_bytes=4096",
+            stats.summary(),
+        )
+        stats.reset()
+        assertEquals("cache=prepared:0h/0m separation:0h/0m approx_bytes=0", stats.summary())
+    }
+
+    @Test
     fun lightGuideShowsOnlyWhileAdjustingOrUpdating() {
         assertTrue(lightGuideVisible(adjusting = true, updating = false))
         assertTrue(lightGuideVisible(adjusting = false, updating = true))

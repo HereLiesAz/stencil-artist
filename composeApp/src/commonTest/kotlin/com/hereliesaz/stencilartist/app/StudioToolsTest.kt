@@ -1,10 +1,15 @@
 package com.hereliesaz.stencilartist.app
 
+import androidx.compose.ui.input.key.Key
+import com.hereliesaz.stencilartist.core.AggregateRiskSummary
+import com.hereliesaz.stencilartist.core.ConsolidationProvenance
 import com.hereliesaz.stencilartist.core.CropRect
 import com.hereliesaz.stencilartist.core.LightingParams
 import com.hereliesaz.stencilartist.core.MaskPoint
 import com.hereliesaz.stencilartist.core.RgbaImage
+import com.hereliesaz.stencilartist.core.RegionPaintConstraint
 import com.hereliesaz.stencilartist.core.Separation
+import com.hereliesaz.stencilartist.core.SheetRiskCounts
 import com.hereliesaz.stencilartist.core.Sheet
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -159,6 +164,72 @@ class StudioToolsTest {
         assertEquals(WorkspaceView.PREVIEW, ui.view)
         assertEquals(0f, ui.wipe)
         assertFalse(ui.depthEditing)
+    }
+
+    @Test fun aggregateInspectionRejectsStaleKeysAndUnassessedIsNeverSafe() {
+        val ui = StudioUi()
+        val stencil = Separation(1, 1, listOf(Sheet(-1)), intArrayOf(0))
+        val request = AggregateInspectionRequest(stencil, 200f, 1f)
+        val result = Result.success(AggregateRiskSummary(listOf(SheetRiskCounts(0, 0, 0, 0, 0))))
+        ui.aggregateInspection = request to result
+        assertEquals(result, ui.currentAggregateInspection(request))
+        assertNull(ui.currentAggregateInspection(null))
+        assertNull(ui.currentAggregateInspection(request.copy(widthMm = 201f)))
+        assertNull(ui.currentAggregateInspection(request.copy(bridgeMm = 2f)))
+        assertNull(ui.currentAggregateInspection(request.copy(stencil = stencil.withSheetColor(0, -1))))
+        assertTrue(ui.currentAggregateInspection(request)?.getOrNull()?.sheets?.size == 1)
+    }
+
+    @Test fun regionInspectorExposesProvenanceExactAssignmentAndUnassessedRisk() {
+        val provenance = ConsolidationProvenance(
+            virtualLayers = 12, spatialRegions = 9, requestedSheets = 3,
+            achievedSheets = 2, protectedPixels = 5,
+        )
+        val stencil = Separation.fromMasks(
+            3, 3,
+            listOf(Sheet(0xFF000000.toInt()), Sheet(0xFFFFFFFF.toInt())),
+            listOf(BooleanArray(9) { false }, BooleanArray(9) { true }),
+            provenance = provenance,
+        )
+        val source = RgbaImage(3, 3, IntArray(9) { 0xFF112233.toInt() })
+        val constraint = RegionPaintConstraint(1, 1, 0xFF000000.toInt())
+        val hit = assertNotNull(inspectPoint(source, null, stencil, null, null, null, 1, 1, listOf(constraint), "Not assessed"))
+        assertEquals(provenance, hit.provenance)
+        assertEquals(0, hit.assignedSheet)
+        assertEquals("Not assessed", hit.riskLabel)
+        val plain = assertNotNull(inspectPoint(source, null, stencil, null, null, null, 1, 1))
+        assertNull(plain.assignedSheet)
+        assertNull(plain.riskLabel, "an absent risk result must not read as safe")
+    }
+
+    @Test fun diagnosticOverlaysAreViewOnlyAndIndependentOfToolsAndPictures() {
+        val ui = StudioUi()
+        ui.cropOverlay = true; ui.depthOverlay = true; ui.lightOverlay = true
+        ui.bridgeOverlay = true; ui.gradientOverlay = true; ui.differenceOverlay = true
+        ui.lightOpacity = .25f
+        ui.openTool(StudioTool.LIGHT)
+        ui.selectView(WorkspaceView.CUT_RISKS)
+        assertTrue(ui.cropOverlay && ui.depthOverlay && ui.lightOverlay &&
+            ui.bridgeOverlay && ui.gradientOverlay && ui.differenceOverlay)
+        assertEquals(.25f, ui.lightOpacity)
+        ui.newImage(RgbaImage(1, 1, intArrayOf(-1)))
+        assertFalse(ui.cropOverlay || ui.depthOverlay || ui.lightOverlay ||
+            ui.bridgeOverlay || ui.gradientOverlay || ui.differenceOverlay)
+    }
+
+    @Test fun undoAndRedoHaveKeyboardAlternativesThatNeverInvertEachOther() {
+        assertTrue(isUndoShortcut(Key.Z, ctrl = true, meta = false, shift = false))
+        assertTrue(isUndoShortcut(Key.Z, ctrl = false, meta = true, shift = false))
+        assertFalse(isUndoShortcut(Key.Z, ctrl = false, meta = false, shift = false))
+        assertFalse(isUndoShortcut(Key.Z, ctrl = true, meta = false, shift = true))
+        assertFalse(isUndoShortcut(Key.Y, ctrl = true, meta = false, shift = false))
+        assertTrue(isRedoShortcut(Key.Z, ctrl = true, meta = false, shift = true))
+        assertTrue(isRedoShortcut(Key.Z, ctrl = false, meta = true, shift = true))
+        assertTrue(isRedoShortcut(Key.Y, ctrl = true, meta = false, shift = false))
+        assertFalse(isRedoShortcut(Key.Y, ctrl = false, meta = true, shift = false))
+        for (shift in listOf(false, true)) for (ctrl in listOf(false, true)) for (meta in listOf(false, true)) {
+            assertFalse(isUndoShortcut(Key.Z, ctrl, meta, shift) && isRedoShortcut(Key.Z, ctrl, meta, shift))
+        }
     }
 
     @Test fun fourMaskBrushesCoverEveryEraseAndRestoreCombination() {

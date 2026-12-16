@@ -319,7 +319,13 @@ internal fun PrintSection(
 
 /** "All", then one swatch per sheet in paint order. It scrolls, so the number of sheets is not its problem. */
 @Composable
-internal fun SheetStrip(sheets: List<Sheet>, shown: Int?, onShow: (Int?) -> Unit, alwaysScroll: Boolean = false) {
+internal fun SheetStrip(
+    sheets: List<Sheet>,
+    shown: Int?,
+    onShow: (Int?) -> Unit,
+    alwaysScroll: Boolean = false,
+    locked: Set<Int> = emptySet(),
+) {
     @Composable
     fun swatch(i: Int) {
             val selected = shown == i
@@ -334,12 +340,17 @@ internal fun SheetStrip(sheets: List<Sheet>, shown: Int?, onShow: (Int?) -> Unit
                         shape = MaterialTheme.shapes.small,
                     )
                     .clickable(role = Role.RadioButton) { onShow(i) }
-                    .semantics { contentDescription = "Sheet ${i + 1} of ${sheets.size}" },
+                    .semantics { contentDescription = "Sheet ${i + 1} of ${sheets.size}" + if (i in locked) ", locked" else "" },
                 contentAlignment = Alignment.Center,
             ) {
                 // The number is drawn in whichever of black and white reads better against the swatch.
                 Text("${i + 1}", color = if (Color(sheets[i].color).isLight()) Color.Black else Color.White,
                     style = MaterialTheme.typography.labelMedium)
+                if (i in locked) {
+                    Text("L", color = if (Color(sheets[i].color).isLight()) Color.Black else Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.align(Alignment.TopEnd).semantics { contentDescription = "locked" })
+                }
             }
     }
     // Up to this many sheets wrap, so a mouse can reach every swatch without dragging a row sideways

@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hereliesaz.stencilartist.core.Base
+import com.hereliesaz.stencilartist.core.ConsolidationQuality
 import com.hereliesaz.stencilartist.core.LightPointer
 import com.hereliesaz.stencilartist.core.ViewTransform
 import com.hereliesaz.stencilartist.core.LightingParams
@@ -554,12 +555,23 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
                 "into ${p.achievedSheets} of ${p.requestedSheets} requested sheet${if (p.requestedSheets == 1) "" else "s"}.",
         )
     }
+    // Quantify the appearance tradeoff against the prepared target, without touching the committed art.
+    val target = state.prepared
+    if (target != null && target.width == stencil.width && target.height == stencil.height) {
+        val q = ConsolidationQuality.reconstructionError(target, stencil)
+        fun rounded(v: Double) = (v * 1000.0).toLong() / 1000.0
+        Hint("Appearance vs target: mean Oklab difference ${rounded(q.meanDeltaE)}, " +
+            "max ${rounded(q.maxDeltaE)}, ${q.alphaMismatch} transparency mismatches. Estimate, not a safety result.")
+    }
     // The global strip supplies sheet selection in all sheet-specific views.
-    if (!shown.usesSheet) SheetStrip(stencil.sheets, state.shownSheet, state::show)
+    if (!shown.usesSheet) SheetStrip(stencil.sheets, state.shownSheet, state::show, locked = state.lockedSheets)
     val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices }
     if (sheet != null) {
         ToggleRow("Show sheet ${sheet + 1} in combined preview", sheet !in hiddenSheets) {
             toggleSheetVisibility(sheet)
+        }
+        ToggleRow("Lock sheet ${sheet + 1}", sheet in state.lockedSheets) {
+            state.toggleSheetLock(sheet)
         }
     }
     if (sheet != null && stencil.sheets.size <= 16) Section("Manual cuts") {
@@ -600,7 +612,7 @@ private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section(
         SecondaryAction(onClick = state::clearRegionPaintConstraints) { Text("Clear local paint assignments") }
     }
     val point = ui.inspectedPoint
-    val info = point?.let { (x, y) -> inspectPoint(state, x, y) }
+    val info = point?.let { (x, y) -> inspectPoint(state, x, y, ui.riskLabel(state)) }
     if (info == null) {
         Hint("Tap the picture to inspect the sheets covering that point.")
         return@Section
@@ -614,6 +626,11 @@ private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section(
         style = MaterialTheme.typography.labelMedium,
     )
     Hint("Source $sourceHex · prepared $preparedHex$depthNote")
+    info.provenance?.let { p ->
+        Hint("Consolidation: ${p.virtualLayers} fine groups → ${p.requestedSheets} requested → ${p.achievedSheets} actual sheets · ${p.protectedPixels} protected pixels")
+    }
+    info.assignedSheet?.let { sheet -> Hint("A local paint assignment names sheet ${sheet + 1} for this source region.") }
+    info.riskLabel?.let { risk -> Hint("Cut risk: $risk") }
     if (info.sourceColor != null) ChipRow {
         Choice("Protect source region", false) {
             ui.protectDraft = ui.protectDraft + com.hereliesaz.stencilartist.core.MaskStroke(

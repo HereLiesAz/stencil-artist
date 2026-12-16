@@ -14,6 +14,8 @@ internal object WorkspaceNames {
     const val LIBRARY = "library-index"
     fun version(id: String) = "version-$id"
     fun thumb(id: String) = "thumb-$id"
+    /** A gallery version whose checkpoint could not be decoded, retained verbatim before the error is reported. */
+    fun unreadableVersion(id: String) = "version-$id-unreadable"
 }
 
 /**

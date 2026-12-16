@@ -49,6 +49,19 @@ class ProjectLibraryTest {
         assertNotNull(library.thumbnail(first.id))
     }
 
+    @Test fun anUnreadableGalleryVersionIsKeptVerbatimBeforeTheErrorIsReported() = runBlocking<Unit> {
+        val store = LibraryTestStore()
+        val library = ProjectLibrary(store)
+        val source = image(3)
+        val entry = library.save(snapshot(source), "Legacy", source)
+        val name = WorkspaceNames.version(entry.id)
+        val broken = store.entries[name]!!.dropLast(12)
+        store.entries[name] = broken
+        assertFailsWith<CorruptWorkspace> { library.load(entry.id) }
+        assertEquals(broken, store.entries[WorkspaceNames.unreadableVersion(entry.id)],
+            "the original bytes survive a structurally invalid migration")
+    }
+
     @Test fun renameAndDelete() = runBlocking<Unit> {
         val store = LibraryTestStore()
         val library = ProjectLibrary(store)
