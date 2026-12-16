@@ -138,6 +138,19 @@ class StudioToolsTest {
         assertFalse(cutter == ui.exportLayoutIdentity(null, invalid = setOf("feed")))
     }
 
+    @Test fun fullArtworkRestoresAllSheetsWithoutChangingTool() {
+        val ui = StudioUi()
+        ui.openTool(StudioTool.CHECK)
+        ui.toggleSheetVisibility(1)
+        ui.setPaletteDraft(0, -1)
+        ui.selectView(WorkspaceView.LAYERS)
+        ui.showCompleteArtwork()
+        assertTrue(ui.hiddenSheets.isEmpty())
+        assertEquals(null, ui.paletteDraft)
+        assertEquals(StudioTool.CHECK, ui.tool)
+        assertEquals(WorkspaceView.PREVIEW, ui.view)
+    }
+
     @Test fun aNewImageStartsOnTheCombinedView() {
         val ui = StudioUi()
         ui.selectView(WorkspaceView.DEPTH)

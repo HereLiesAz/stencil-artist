@@ -138,6 +138,17 @@ class Separation(
         }
     }
 
+    /** Transparent display-only contour of actual openings, including hidden underpaint. */
+    fun cutBoundaryPixels(sheet: Int): IntArray {
+        val open = mask(sheet)
+        return IntArray(open.size) { i ->
+            val x = i % width
+            val y = i / width
+            if (open[i] && (x == 0 || y == 0 || x == width - 1 || y == height - 1 ||
+                !open[i - 1] || !open[i + 1] || !open[i - width] || !open[i + width])) 0xFFFF375F.toInt() else 0
+        }
+    }
+
     /** Recolour an existing sheet, preserving all cuts, paint order, ranks, provenance and gradient guidance.
      * A duplicate paint is valid here: the cut geometry has already been made. */
     fun withSheetColor(sheet: Int, color: Int): Separation {

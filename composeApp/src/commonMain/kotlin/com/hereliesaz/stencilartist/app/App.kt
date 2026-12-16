@@ -449,7 +449,7 @@ private fun TopBar(
     @Composable fun RowScope.Previews() {
         val artwork = ui.view == WorkspaceView.PREVIEW
         PreviewButton("1", "Original picture", artwork && ui.wipe >= 1f) { ui.selectView(WorkspaceView.PREVIEW, 1f) }
-        PreviewButton("2", "Stencil", artwork && ui.wipe <= 0f) { ui.selectView(WorkspaceView.PREVIEW) }
+        PreviewButton("2", "Stencil", artwork && ui.wipe <= 0f) { ui.showCompleteArtwork() }
         PreviewButton("1/2", "Original and stencil side by side", artwork && ui.wipe > 0f && ui.wipe < 1f) {
             ui.selectView(WorkspaceView.PREVIEW, .5f)
         }
@@ -607,11 +607,13 @@ private const val MESSAGE_COOLDOWN_MS = 120_000L
 @Composable
 private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
     var expanded by remember { mutableStateOf(false) }
+    var overlaysExpanded by remember { mutableStateOf(false) }
     val stencil = state.separation
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             Choice("Views", expanded) { expanded = !expanded }
+            Choice("Overlays", overlaysExpanded) { overlaysExpanded = !overlaysExpanded }
             Text(ui.view.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             if (ui.view.frontal && ui.view != WorkspaceView.PREVIEW) {
                 Choice("Compare with stencil", ui.compareCombined) { ui.compareCombined = !ui.compareCombined }
@@ -629,7 +631,15 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
                 }
             }
         }
-        if (stencil != null && ui.view.usesSheet) {
+        if (overlaysExpanded) {
+            ChipRow {
+                Choice("Cut boundaries", ui.cutOverlay) { ui.cutOverlay = !ui.cutOverlay }
+                Choice("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay }
+            }
+            if (ui.cutOverlay || ui.protectOverlay) ScrubField("Overlay opacity",
+                "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
+        }
+        if (stencil != null && (ui.view.usesSheet || ui.cutOverlay)) {
             SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true)
         }
     }
@@ -676,7 +686,14 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         stencil != null && s in stencil.sheets.indices && (stencil.sheets[s].color and 0xFFFFFF) != (c and 0xFFFFFF)
     }
     val hidden = if (stencil == null) emptySet() else ui.hiddenSheets.filterTo(HashSet()) { it in stencil.sheets.indices }
-    val composite = remember(source, stencil, frame, activeDraft, hidden) {
+    val composite = remember(source, stencil, frame) {
+        stencil?.let {
+            val aligned = Framing.inSource(RgbaImage(it.width, it.height, it.render()), frame, source.width, source.height)
+            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+        }
+    }
+    val editedPreview = remember(source, stencil, frame, activeDraft, hidden, composite) {
+        if (activeDraft == null && hidden.isEmpty()) composite else
         stencil?.let {
             val previewStencil = activeDraft?.let { (s, c) -> it.withSheetColor(s, c) } ?: it
             val pixels = if (hidden.isEmpty()) previewStencil.render() else previewStencil.renderVisible(hidden)
@@ -709,8 +726,6 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         composite == null && lastResult == null && provisional != null -> "Provisional stencil"
         composite == null && lastResult != null -> "Last combined stencil"
         state.busy || pending -> "Last combined stencil"
-        activeDraft != null -> "Draft paint preview"
-        hidden.isNotEmpty() -> "Visible sheets preview"
         else -> "Combined stencil"
     }
     var lastPrepared by remember(source) { mutableStateOf<ImageBitmap?>(null) }
@@ -840,9 +855,11 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             } else if (reference != null) referenceLabel else "Original picture — stencil pending"
         }
         WorkspaceView.PREVIEW -> {
-            after = reference ?: sourceBitmap
+            after = editedPreview ?: reference ?: sourceBitmap
             label = when {
                 ui.wipe >= 1f -> "Original picture"
+                activeDraft != null -> "Draft paint preview"
+                hidden.isNotEmpty() -> "Visible sheets preview"
                 reference != null -> referenceLabel
                 else -> "Original picture — stencil pending"
             }
@@ -907,6 +924,18 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     }
     // Frontal images use the whole source extent. Orbit is a separate projection.
     after?.let { width = it.width; height = it.height }
+    val cutOverlay = remember(source, stencil, frame, sheet, ui.cutOverlay) {
+        if (ui.cutOverlay && stencil != null && sheet != null) {
+            val aligned = Framing.inSource(RgbaImage(stencil.width, stencil.height, stencil.cutBoundaryPixels(sheet)), frame, source.width, source.height)
+            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+        } else null
+    }
+    val protectOverlay = remember(source, ui.protectDraft, ui.protectOverlay) {
+        if (ui.protectOverlay) ProtectedAreas.mask(source, ui.protectDraft)?.let { mask ->
+            argbToImageBitmap(IntArray(mask.size) { if (mask[it]) 0xFFFFD070.toInt() else 0 }, source.width, source.height)
+        } else null
+    }
+    val overlays = if (frontal) listOfNotNull(cutOverlay, protectOverlay) else emptyList()
     val compare = frontal && shown != WorkspaceView.PREVIEW && ui.compareCombined && reference != null
     val before = if (compare) reference else if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
     val beforeLabel = if (compare) referenceLabel else "Original"
@@ -952,6 +981,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     StudioCanvas(
                         after = after, before = null, imageW = width, imageH = height, label = label, gesture = gesture,
+                        overlays = overlays, overlayOpacity = ui.overlayOpacity,
                         wipe = 0f, onWipe = {}, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -960,15 +990,16 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
         } else StudioCanvas(
             after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
+            overlays = overlays, overlayOpacity = ui.overlayOpacity,
             wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
             modifier = Modifier.fillMaxSize(),
         )
-        if (!compare && (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f)) {
+        if (!compare && (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f || activeDraft != null || hidden.isNotEmpty())) {
             // Keep the complete artwork present without replacing the selected diagnostic or tool.
             if (reference != null) Column(
                 Modifier.align(Alignment.BottomStart).padding(Space.xs).width(112.dp)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = .95f), MaterialTheme.shapes.small)
-                    .clickable(role = Role.Button) { ui.selectView(WorkspaceView.PREVIEW) }
+                    .clickable(role = Role.Button) { ui.showCompleteArtwork() }
                     .semantics { contentDescription = "Show combined stencil" }
                     .padding(Space.xs),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1148,6 +1179,10 @@ internal class StudioUi {
     var paletteDraft: Pair<Int, Int>? by mutableStateOf(null)
     /** View-only hidden sheets omitted from the combined studio preview without affecting exports. */
     var hiddenSheets: Set<Int> by mutableStateOf(emptySet())
+    /** Display-only source-aligned diagnostic overlays. */
+    var cutOverlay by mutableStateOf(false)
+    var protectOverlay by mutableStateOf(false)
+    var overlayOpacity by mutableStateOf(.7f)
     /** Last tapped point in source coordinates for the region context inspector. */
     var inspectedPoint: Pair<Int, Int>? by mutableStateOf(null)
     var advanced: Set<StudioTool> by mutableStateOf(emptySet())
@@ -1160,6 +1195,13 @@ internal class StudioUi {
         } else {
             paletteDraft = sheet to color
         }
+    }
+
+    /** Restore the complete committed artwork without changing the selected tool. */
+    fun showCompleteArtwork() {
+        hiddenSheets = emptySet()
+        paletteDraft = null
+        selectView(WorkspaceView.PREVIEW)
     }
 
     fun toggleSheetVisibility(sheet: Int) {
@@ -1181,6 +1223,7 @@ internal class StudioUi {
     /** True from the first draft change, before the debounce commits it to the evaluator. */
     fun pendingArtDrafts(state: StencilState): Boolean = state.source != null && (
         (state.removeBackground && maskDraft != state.maskStrokes) ||
+            paletteDraft != null ||
             protectDraft != state.protectStrokes ||
             (state.inferredDepth != null && depthDraft != state.depthEdits)
         )
