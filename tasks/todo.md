@@ -5,6 +5,12 @@ Source: GraffitiXR `StencilTones.kt`, `StencilProcessor.kt`, `SubjectIsolator.kt
 
 Status: **full depth/extrusion, lighting, material and stencil-preparation plan approved; continue implementation and verification without another phase approval.** What has not been verified on real hardware is listed under Review.
 
+## Unified studio / progressive consolidation (2026-12-16)
+
+**Current design direction:** [Unified stencil studio: progressive consolidation](../docs/UNIFIED_STENCIL_STUDIO.md). The artist requires the full combined stencil composition to remain available for every editable option, and an initially excessive virtual separation progressively consolidated into the desired physical sheet count. The linked document owns the granular implementation backlog and release-blocking invariants. No implementation checkpoint is complete merely because the plan exists.
+
+The historical sequential UI requirements below are superseded where they force isolated editing or previews, including the fixed Image → Subject → Palette → Light → Adjust → Edges → Inspect order and blocking processing modal. Their original purposes (lighting-before-separation, constrained paints, coherent generation/export and cutting guidance) remain binding. Existing feature and verification checkpoints remain open or complete as recorded; do not discard prior work.
+
 ## Guided studio redesign (2026-11-23)
 
 - [x] Split the one-screen settings column into eight named, focused stages with context explaining each decision; preserve the underlying processing and export code.
