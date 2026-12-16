@@ -66,6 +66,19 @@ object Tones {
         return out
     }
 
+    /** Boundaries between the occupied fine value groups; empty gaps are split midway. */
+    internal fun progressiveThresholds(histogram: IntArray, wanted: Int): IntArray? {
+        require(histogram.size == 256 && histogram.all { it >= 0 } && wanted in 1..256)
+        val values = histogram.indices.filter { histogram[it] > 0 }
+        if (values.isEmpty()) return null
+        val owners = ProgressivePaintGroups.partition(
+            arrayOf(DoubleArray(values.size) { values[it].toDouble() }),
+            DoubleArray(values.size) { histogram[values[it]].toDouble() }, wanted,
+        )
+        return (1 until values.size).filter { owners[it] != owners[it - 1] }
+            .map { (values[it] + values[it - 1]) / 2 }.toIntArray()
+    }
+
     /** Luminance of an RGB pixel in 0..1, the weights GraffitiXR's stencil tool used. */
     fun luma(r: Int, g: Int, b: Int): Double = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
 

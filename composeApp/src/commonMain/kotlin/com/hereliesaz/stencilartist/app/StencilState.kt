@@ -77,6 +77,10 @@ class StencilState(
     var mode: SeparationMode by mutableStateOf(SeparationMode.COLOUR)
         private set
 
+    /** Persisted algorithm selection; old projects keep their original geometry. */
+    var progressive: Boolean by mutableStateOf(false)
+        private set
+
     /** The settings of the tonal separator, used in [SeparationMode.TONE]. */
     var toneParams: TonalParams by mutableStateOf(TonalParams())
         private set
@@ -629,6 +633,7 @@ class StencilState(
         return StencilSnapshot(
             source = image,
             mode = mode,
+            progressive = progressive,
             toneParams = toneParams,
             colorParams = colorParams,
             removeBackground = removeBackground,
@@ -661,6 +666,7 @@ class StencilState(
     internal fun restoreCheckpoint(saved: StencilSnapshot) {
         source = saved.source
         mode = saved.mode
+        progressive = saved.progressive
         toneParams = saved.toneParams
         colorParams = saved.colorParams
         removeBackground = saved.removeBackground
@@ -706,6 +712,7 @@ class StencilState(
             isolationTried = false
         }
         mode = saved.mode
+        progressive = saved.progressive
         toneParams = saved.toneParams
         colorParams = saved.colorParams
         removeBackground = saved.removeBackground
@@ -776,6 +783,7 @@ class StencilState(
 
     fun open(image: RgbaImage) {
         source = image
+        progressive = true
         depthRequested = false
         lateColours = emptyList()
         maskStrokes = emptyList()
@@ -1036,6 +1044,7 @@ class StencilState(
         val restoredColours = lateColours
         val wantedDepthRequest = depthRequested
         val wantedMode = mode
+        val wantedProgressive = progressive
         val wantedTone = toneParams
         val wantedColor = colorParams
         val wantedLighting = lighting
@@ -1241,8 +1250,8 @@ class StencilState(
                 if (free) {
                     result = withContext(Dispatchers.Default) {
                         when (wantedMode) {
-                            SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect)?.separation
-                            SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect)?.separation
+                            SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive)?.separation
+                            SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive)?.separation
                         }
                     }
                 }

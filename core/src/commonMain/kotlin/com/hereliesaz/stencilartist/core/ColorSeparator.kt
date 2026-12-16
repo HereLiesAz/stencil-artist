@@ -111,8 +111,13 @@ object ColorSeparator {
     /** The most Lloyd iterations of the clustering. */
     const val MAX_ITERATIONS = 40
 
-    /** Returns null when the image is too small or has no visible pixel to separate. */
-    fun separate(image: RgbaImage, params: ColorParams = ColorParams(), protect: BooleanArray? = null): ColorResult? {
+    /**
+     * Returns null for empty or too-small images. With [progressive], automatic colours are a
+     * frontier of the same fine hierarchy at any target count; given colours still use exact
+     * nearest-paint assignment. Legacy projects retain the weighted k-means path.
+     */
+    fun separate(image: RgbaImage, params: ColorParams = ColorParams(), protect: BooleanArray? = null,
+        progressive: Boolean = false): ColorResult? {
         val w = image.width
         val h = image.height
         if (w < 2 || h < 2) return null
@@ -144,6 +149,42 @@ object ColorSeparator {
             }
             area = assign(planes, observed, centres, cluster, null)
             colors = given
+        } else if (progressive) {
+            // Occupied fine cells are virtual paint layers, not physical masks.
+            val fine = histogram(planes, observed)
+            val groups = ProgressivePaintGroups.partition(arrayOf(fine.l, fine.a, fine.b), fine.weight, params.sheets)
+            val byCell = IntArray(1 shl 15) { -1 }
+            for (i in fine.cells.indices) byCell[fine.cells[i]] = groups[i]
+            val count = groups.maxOrNull()!! + 1
+            val totals = IntArray(count)
+            val sums = Array(3) { DoubleArray(count) }
+            val lab = DoubleArray(3)
+            var lastRgb = -1
+            for (i in observed.indices) {
+                if (!observed[i]) continue
+                val r = planes[0][i].toInt() and 255
+                val g = planes[1][i].toInt() and 255
+                val b = planes[2][i].toInt() and 255
+                val rgb = (r shl 16) or (g shl 8) or b
+                if (rgb != lastRgb) { Oklab.fromRgb(r, g, b, lab); lastRgb = rgb }
+                val group = byCell[cellOf(r, g, b)]
+                cluster[i] = group
+                totals[group]++
+                for (axis in 0..2) sums[axis][group] += lab[axis]
+            }
+            // Rounded identical paints share one physical sheet.
+            val unique = LinkedHashMap<Int, Int>()
+            val renumber = IntArray(count)
+            val mergedArea = IntArray(count)
+            for (i in 0 until count) {
+                val paint = Oklab.toArgb(sums[0][i] / totals[i], sums[1][i] / totals[i], sums[2][i] / totals[i])
+                val id = unique.getOrPut(paint) { unique.size }
+                renumber[i] = id
+                mergedArea[id] += totals[i]
+            }
+            for (i in cluster.indices) if (cluster[i] >= 0) cluster[i] = renumber[cluster[i]]
+            colors = unique.keys.toList()
+            area = mergedArea.copyOf(colors.size)
         } else {
             val centres = cluster(planes, observed, params.sheets)
             val sum = Array(3) { DoubleArray(centres.l.size) }
@@ -334,8 +375,15 @@ object ColorSeparator {
         return counts
     }
 
-    /** Weighted k-means of the subject's colour histogram; at most [wanted] centres, fewer if the image has fewer colours. */
-    private fun cluster(planes: Array<ByteArray>, observed: BooleanArray, wanted: Int): Centres {
+    /** Occupied virtual colour layers and weighted Oklab evidence. */
+    private class FineHistogram(
+        val cells: List<Int>, val l: DoubleArray, val a: DoubleArray, val b: DoubleArray, val weight: DoubleArray,
+    )
+
+    private fun cellOf(r: Int, g: Int, b: Int): Int = ((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3)
+
+    /** Shared compact evidence; no full mask per virtual colour. */
+    private fun histogram(planes: Array<ByteArray>, observed: BooleanArray): FineHistogram {
         val cells = 1 shl 15
         val count = LongArray(cells)
         val sums = Array(3) { LongArray(cells) }
@@ -344,7 +392,7 @@ object ColorSeparator {
             val r = planes[0][i].toInt() and 0xFF
             val g = planes[1][i].toInt() and 0xFF
             val b = planes[2][i].toInt() and 0xFF
-            val cell = ((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3)
+            val cell = cellOf(r, g, b)
             count[cell]++
             sums[0][cell] += r.toLong(); sums[1][cell] += g.toLong(); sums[2][cell] += b.toLong()
         }
@@ -363,6 +411,14 @@ object ColorSeparator {
             weight[j] = c.toDouble()
         }
 
+        return FineHistogram(used, pl, pa, pb, weight)
+    }
+
+    /** Legacy weighted k-means, retained for saved projects. */
+    private fun cluster(planes: Array<ByteArray>, observed: BooleanArray, wanted: Int): Centres {
+        val fine = histogram(planes, observed)
+        val pl = fine.l; val pa = fine.a; val pb = fine.b; val weight = fine.weight
+        val n = weight.size
         // Greedy seeding: the heaviest cell, then repeatedly the cell with the most count x distance^2.
         val nearestSeed = DoubleArray(n) { Double.MAX_VALUE }
         val seeds = ArrayList<Int>()
@@ -474,5 +530,77 @@ object ColorSeparator {
             distance = bestD
             return best
         }
+    }
+}
+
+/**
+ * Weighted binary hierarchy of fine virtual paint layers. Split balanced ranges on their
+ * greatest weighted feature variance, then choose the frontier with greatest error reduction.
+ * Cutting the same tree at any count is equivalent to joining its fine leaves: decreasing
+ * the count cannot split an existing group. O(n) tree storage, no dense pairwise distances or
+ * per-leaf masks. This first objective uses appearance only, not spatial or fabrication costs.
+ */
+internal object ProgressivePaintGroups {
+    private class Node(val id: Int, val first: Int, val end: Int, val error: Double,
+        val left: Node? = null, val right: Node? = null) {
+        val gain: Double get() = if (left == null || right == null) 0.0
+            else (error - left.error - right.error).coerceAtLeast(0.0)
+    }
+
+    /** A contiguous group ID for each original fine cell; inputs are not mutated. */
+    fun partition(features: Array<DoubleArray>, weights: DoubleArray, wanted: Int): IntArray {
+        require(wanted > 0 && features.isNotEmpty() && features.all { it.size == weights.size })
+        require(weights.all { it.isFinite() && it > 0.0 })
+        require(features.all { axis -> axis.all { it.isFinite() } })
+        val n = weights.size
+        if (wanted >= n) return IntArray(n) { it }
+        val order = IntArray(n) { it }
+        var serial = 0
+        fun build(first: Int, end: Int): Node {
+            val id = serial++
+            val sums = DoubleArray(features.size)
+            var total = 0.0
+            for (i in first until end) {
+                val leaf = order[i]; val w = weights[leaf]
+                total += w
+                for (axis in features.indices) sums[axis] += w * features[axis][leaf]
+            }
+            for (axis in sums.indices) sums[axis] /= total
+            val variance = DoubleArray(features.size)
+            for (i in first until end) {
+                val leaf = order[i]
+                for (axis in features.indices) {
+                    val d = features[axis][leaf] - sums[axis]
+                    variance[axis] += weights[leaf] * d * d
+                }
+            }
+            val error = variance.sum()
+            if (end - first == 1) return Node(id, first, end, error)
+            val axis = variance.indices.maxByOrNull { variance[it] } ?: 0
+            val sorted = (first until end).map { order[it] }
+                .sortedWith(compareBy<Int>({ features[axis][it] }, { it }))
+            for (i in sorted.indices) order[first + i] = sorted[i]
+            val mid = first + (end - first) / 2
+            return Node(id, first, end, error, build(first, mid), build(mid, end))
+        }
+        val frontier = mutableListOf(build(0, n))
+        while (frontier.size < wanted) {
+            var best = -1
+            for (i in frontier.indices) {
+                val node = frontier[i]
+                if (node.left == null) continue
+                if (best < 0 || node.gain > frontier[best].gain ||
+                    (node.gain == frontier[best].gain && node.id < frontier[best].id)) best = i
+            }
+            if (best < 0) break
+            val node = frontier.removeAt(best)
+            frontier.add(best, requireNotNull(node.right))
+            frontier.add(best, requireNotNull(node.left))
+        }
+        val result = IntArray(n)
+        for ((group, node) in frontier.withIndex()) {
+            for (i in node.first until node.end) result[order[i]] = group
+        }
+        return result
     }
 }

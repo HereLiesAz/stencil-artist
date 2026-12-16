@@ -87,6 +87,38 @@ class ColorSeparatorTest {
     @Test
     fun smoothingMovesSheetColoursOnlyByWhatItsMixedCornerPixelsAdd() = checkRegions(smoothing = 9, tolerance = 14)
 
+    @Test fun progressiveColourJoinsFineGroupsAndRecoversThem() {
+        val paints = listOf(0xFF101010.toInt(), 0xFF303030.toInt(), 0xFF505050.toInt(),
+            0xFF909090.toInt(), 0xFFB0B0B0.toInt(), 0xFFF0F0F0.toInt())
+        val image = flatRegions(paints, columns = 3)
+        fun separate(n: Int) = assertNotNull(ColorSeparator.separate(
+            image, ColorParams(sheets = n, smoothing = 1, closing = 1), progressive = true,
+        )).separation
+        val fine = separate(6); val middle = separate(4); val coarse = separate(2)
+        assertEquals(paints.toSet(), fine.sheets.map { it.color }.toSet())
+        assertEquals(4, middle.sheets.size)
+        assertEquals(2, coarse.sheets.size)
+        for ((finer, reduced) in listOf(fine to middle, middle to coarse)) {
+            val groups = HashMap<Int, Int>()
+            for (i in finer.index.indices) {
+                val leaf = finer.index[i]; val group = reduced.index[i]
+                assertEquals(group, groups.getOrPut(leaf) { group }, "a fine group split at a lower count")
+            }
+        }
+        assertContentEquals(fine.index, separate(6).index)
+        assertEquals(fine.sheets, separate(6).sheets)
+        assertEquals(paints.toSet(), image.pixels.toSet())
+    }
+
+    @Test fun progressiveLockedColoursRemainExact() {
+        val image = flatRegions(listOf(0xFF112233.toInt(), 0xFFEECC99.toInt()), columns = 2)
+        val params = ColorParams(2, 1, 1, colors = listOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt()))
+        val original = assertNotNull(ColorSeparator.separate(image, params)).separation
+        val new = assertNotNull(ColorSeparator.separate(image, params, progressive = true)).separation
+        assertEquals(original.sheets, new.sheets)
+        assertContentEquals(original.index, new.index)
+    }
+
     @Test
     fun theSameImageGivesTheSameSheetsEveryTime() {
         val image = flatRegions(distinctColors(9), 3)

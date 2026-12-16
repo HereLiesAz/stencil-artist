@@ -98,6 +98,19 @@ class WorkspaceCodecTest {
         assertSame(value, roundTrip(value))
     }
 
+    @Test fun progressiveAlgorithmIdentitySurvivesReopening() {
+        val legacy = populated()
+        assertEquals("stencil-workspace/4", tokens(WorkspaceCodec.encode(legacy, "k")).first())
+        assertEquals(false, roundTrip(legacy).stencil.progressive)
+        val progressive = legacy.copy(stencil = legacy.stencil.copy(progressive = true,
+            crop = CropRect(0, 0, 1, 2), protectStrokes = legacy.stencil.maskStrokes,
+            flatLighting = legacy.stencil.flatLighting.copy(beamWidth = .5f)))
+        assertEquals("stencil-workspace/5", tokens(WorkspaceCodec.encode(progressive, "k")).first())
+        assertSame(progressive, roundTrip(progressive))
+        assertEquals(false, WorkspaceCodec.decode(WorkspaceCodec.encodeV3(progressive, "k"),
+            WorkspaceCodec.encodeSource(image)).stencil.progressive)
+    }
+
     @Test fun sourceKeyDependsOnContentAndSize() {
         val other = RgbaImage(2, 2, image.pixels.copyOf().also { it[3] = 1 })
         assertEquals(WorkspaceCodec.sourceKey(image), WorkspaceCodec.sourceKey(RgbaImage(2, 2, image.pixels.copyOf())))

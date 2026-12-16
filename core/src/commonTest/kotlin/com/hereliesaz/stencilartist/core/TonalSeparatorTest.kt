@@ -61,6 +61,22 @@ class TonalSeparatorTest {
         }
     }
 
+    @Test fun progressiveToneConsolidatesOccupiedLevels() {
+        val values = listOf(16, 48, 144, 240)
+        val image = RgbaImage(8, 2, IntArray(16) { i ->
+            val v = values[(i % 8) / 2]
+            0xFF000000.toInt() or (v shl 16) or (v shl 8) or v
+        })
+        fun separate(n: Int) = assertNotNull(TonalSeparator.separate(
+            image, TonalParams(n, 1, 1, base = Base.DARK), progressive = true,
+        )).separation
+        val fine = separate(256)
+        assertEquals(4, fine.sheets.size)
+        assertEquals(listOf(0, 0, 1, 1, 2, 2, 3, 3), fine.index.take(8))
+        assertEquals(listOf(0, 0, 0, 0, 1, 1, 1, 1), separate(2).index.take(8))
+        assertContentEquals(fine.index, separate(4).index)
+    }
+
     @Test
     fun moreSheetsUseMoreOfThem() {
         val four = TonalSeparator.separate(darkSubject, TonalParams(sheets = 4))!!.separation

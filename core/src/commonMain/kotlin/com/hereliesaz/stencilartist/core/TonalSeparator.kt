@@ -77,8 +77,10 @@ class TonalResult(val separation: Separation, val dark: Boolean)
  */
 object TonalSeparator {
 
-    /** Returns null when the image is too small or has no visible pixel to separate. */
-    fun separate(image: RgbaImage, params: TonalParams = TonalParams(), protect: BooleanArray? = null): TonalResult? {
+    /** Returns null for an empty/too-small image. [progressive] consolidates occupied value leaves
+     * for automatic paints; explicit ramps and legacy projects retain their existing thresholds. */
+    fun separate(image: RgbaImage, params: TonalParams = TonalParams(), protect: BooleanArray? = null,
+        progressive: Boolean = false): TonalResult? {
         require(protect == null || protect.size == image.pixels.size) { "the protected area is not the picture's size" }
         val w = image.width
         val h = image.height
@@ -106,7 +108,9 @@ object TonalSeparator {
         // Thresholds come from the same tones that are classified, so protected detail takes part in choosing them.
         val histogram = IntArray(256)
         for (i in 0 until size) if (observed[i]) histogram[tone[i].toInt() and 0xFF]++
-        val thresholds = Tones.thresholds(histogram, params.sheets) ?: return null
+        val thresholds = (if (progressive && params.colors == null)
+            Tones.progressiveThresholds(histogram, params.sheets) else Tones.thresholds(histogram, params.sheets)) ?: return null
+        val actualSheets = thresholds.size + 1
         for (i in thresholds.indices) thresholds[i] = (thresholds[i] + params.bias).coerceIn(0, 255)
 
         val dark = when (params.base) {
@@ -124,10 +128,10 @@ object TonalSeparator {
         // shows the last sheet open over it. Taking the last, not the first that is shut, is what
         // keeps each sheet at least as large as the one after it once their edges are closed.
         val index = IntArray(size) { if (silhouette[it]) 0 else Separation.NONE }
-        for (s in 1 until params.sheets) {
+        for (s in 1 until actualSheets) {
             val open = BooleanArray(size) { i ->
                 val v = tone[i].toInt() and 0xFF
-                if (dark) v > thresholds[s - 1] else v <= thresholds[params.sheets - 1 - s]
+                if (dark) v > thresholds[s - 1] else v <= thresholds[actualSheets - 1 - s]
             }
             val closed = Raster.close(open, w, h, params.closing)
             // A filled-in hole was never seen, so it has no tone of its own: it stays on the base.
@@ -137,7 +141,7 @@ object TonalSeparator {
             }
         }
 
-        val sheets = params.colors?.map { Sheet(it) } ?: Tones.ramp(params.sheets, dark)
+        val sheets = params.colors?.map { Sheet(it) } ?: Tones.ramp(actualSheets, dark)
         return TonalResult(Separation(w, h, sheets, index), dark)
     }
 }

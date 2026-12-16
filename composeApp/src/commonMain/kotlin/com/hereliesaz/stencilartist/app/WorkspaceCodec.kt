@@ -38,6 +38,8 @@ internal data class StencilSnapshot(
     val crop: CropRect? = null,
     /** Areas to protect from smoothing, simplification and bridges, in source pixels. Same optional tail as [crop]. */
     val protectStrokes: List<MaskStroke> = emptyList(),
+    /** Algorithm identity: old checkpoints remain on their original separator. */
+    val progressive: Boolean = false,
 )
 
 internal data class StudioUiSnapshot(
@@ -105,7 +107,9 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  * The beam of each light (width and height, as shares of the picture) is a second optional tail after the protect
  * strokes: four floats, flat then 3D, written only when either light is a beam. Absent, both are open.
  *
- * v4 (current) is v3 plus each lighting block's depth smoothing and relief detail, which v3 dropped (a custom
+ * v5 adds the progressive flag after the studio block and before optional tails. Legacy
+ * projects are still written as v4, without the flag.
+ * v4 is v3 plus each lighting block's depth smoothing and relief detail, which v3 dropped (a custom
  * detail reset on reopen). v3 files still read, with those two at their defaults.
  *
  * v3 keeps the source image out of the checkpoint: [encode] writes a [sourceKey] and the image
@@ -115,7 +119,8 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  * ([CorruptWorkspace]); the caller keeps an unreadable file as a backup rather than overwriting it.
  */
 internal object WorkspaceCodec {
-    private const val VERSION = "stencil-workspace/4"
+    private const val VERSION = "stencil-workspace/5"
+    private const val VERSION_4 = "stencil-workspace/4"
     private const val VERSION_3 = "stencil-workspace/3"
     private const val VERSION_2 = "stencil-workspace/2"
     private const val VERSION_1 = "stencil-workspace/1"
@@ -159,10 +164,11 @@ internal object WorkspaceCodec {
     }
 
     fun encode(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
-        string(VERSION)
+        string(if (value.stencil.progressive) VERSION else VERSION_4)
         string(sourceKey)
         writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
+        if (value.stencil.progressive) bool(true)
         val beamed = value.stencil.flatLighting.beamed || value.stencil.lighting.beamed
         if (value.stencil.crop != null || value.stencil.protectStrokes.isNotEmpty() || beamed) {
             val box = value.stencil.crop
@@ -195,7 +201,7 @@ internal object WorkspaceCodec {
 
     /** The source blob key a v3 [encoded] checkpoint refers to; null for legacy (inline image) or unreadable input. */
     fun sourceKeyOf(encoded: String): String? = try {
-        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_3 }) string() else null }
+        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_4 || it == VERSION_3 }) string() else null }
     } catch (_: Exception) { null }
 
     /**
@@ -204,16 +210,17 @@ internal object WorkspaceCodec {
      */
     fun decode(encoded: String, sourceBlob: String? = null): WorkspaceSnapshot = Reader(encoded).run {
         val version = string()
-        if (version != VERSION && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
+        if (version != VERSION && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
         legacy = version == VERSION_1
-        lightingExtras = version == VERSION
+        lightingExtras = version == VERSION || version == VERSION_4
         val source: RgbaImage
-        if (version == VERSION || version == VERSION_3) {
+        if (version == VERSION || version == VERSION_4 || version == VERSION_3) {
             string() // key
             source = Reader(sourceBlob ?: throw CorruptWorkspace("Saved source image is missing")).readRgbaImage()
         } else source = readRgbaImage()
         val stencil = readStencilSnapshot(source)
         val ui = readStudioUiSnapshot()
+        val progressive = if (version == VERSION) bool() else false
         var crop: CropRect? = null
         var protect: List<MaskStroke> = emptyList()
         var beams: List<Float>? = null
@@ -227,6 +234,7 @@ internal object WorkspaceCodec {
             stencil.copy(
                 crop = crop,
                 protectStrokes = protect,
+                progressive = progressive,
                 flatLighting = beams?.let { stencil.flatLighting.copy(beamWidth = it[0], beamHeight = it[1]) } ?: stencil.flatLighting,
                 lighting = beams?.let { stencil.lighting.copy(beamWidth = it[2], beamHeight = it[3]) } ?: stencil.lighting,
                 shownSheet = stencil.shownSheet?.takeIf { it >= 0 },
