@@ -128,6 +128,8 @@ Print paper, orientation, mounting board, tiling, margins/overlap and cutter bed
 
 ## 6. Granular implementation backlog
 
+Checklist legend: `[x]` = implementation complete; `[-]` = partially implemented (not complete); `[ ]` = no established implementation progress. GitHub does not support native indeterminate task boxes, so `[-]` is an explicit textual half-check.
+
 Items remain open until their full acceptance evidence is recorded. Checked items below are implementation-complete by source inspection; this does not certify integrated CI or release readiness.
 
 **Checklist reconciliation (2026-12-16):** P1.1 — `App.kt:1294–1297` and tool tab caller at `App.kt:671`; `StudioToolsTest.switchingToolsPreservesTheExplicitViewAndPaletteSelection` covers view, palette selection and zoom, and legacy stage tests cover identifiers. P1.3 — image picker calls `newImage` at `App.kt:287`, default combined view at `App.kt:1306–1317`, global selector at `App.kt:608–632`; `StudioToolsTest.aNewImageStartsOnTheCombinedView`. P1.7 — `Tutorial.kt:23–36` explains arbitrary tool order, combined comparison and cutting; `App.kt` calls `tutorialScreenFor` and visits the current tutorial screen. P7.2 — `Separation.kt:87–130` implements isolated and cumulative actual-mask rendering; `App.kt` calls `renderThrough` and `render` in the sheet bitmap path; `SeparationTest` asserts literal pixel arrays for independent and nested masks. All other items remain unchecked where acceptance is broader than the inspected implementation, including P0.5 (migration boundary exists but the full documentation/caller audit is not established). Test execution and cold GLEE were not available during this documentation reconciliation.
@@ -139,88 +141,88 @@ Items remain open until their full acceptance evidence is recorded. Checked item
 - [ ] P0.1 Pin current main, review outstanding roadmap and lessons; inventory every reachable control including advanced, nested paint/can dialogs, export, onboarding and accessibility alternatives; record file:line, state mutation, downstream dependency and test ID.
 - [ ] P0.2 Capture representative existing project/checkpoint fixtures and current outputs for no-depth, tonal/colour, locked palettes, independent masks, 3D and all export formats; retain historical expected bytes independently.
 - [ ] P0.3 Record actual Android/desktop/PWA screen captures and timing/memory baselines per existing protocols; distinguish measured baselines from targets.
-- [ ] P0.4 Write release-blocking invariant tests that initially expose tool-forced view changes, stale drafts and mismatched frames. Keep failures explicitly tracked until fixed.
-- [ ] P0.5 Establish a feature migration boundary in existing project state; no new public workflow or external service. Audit documentation assertions against actual callers.
+- [-] P0.4 Write release-blocking invariant tests that initially expose tool-forced view changes, stale drafts and mismatched frames. Keep failures explicitly tracked until fixed. — **Partial:** Tool/view, export identity and framed-point tests exist; complete invariant suite pending.
+- [-] P0.5 Establish a feature migration boundary in existing project state; no new public workflow or external service. Audit documentation assertions against actual callers. — **Partial:** Persisted progressive flag and legacy decoding exist; comprehensive caller audit pending.
 
 ### P1 — Independent view, selection and gestures (depends P0)
 
 - [x] P1.1 Refactor StudioUi/StudioTool/shownView/openTool so tool selection does not change base view, overlay, selected sheet or zoom. Preserve saved stage identifiers.
-- [ ] P1.2 Split selected sheet, palette editor selection, view-only visibility and actual sheet inclusion; composite always means all physical sheets.
+- [-] P1.2 Split selected sheet, palette editor selection, view-only visibility and actual sheet inclusion; composite always means all physical sheets. — **Partial:** Separate palette selection, sheet selection and preview visibility exist; authored inclusion incomplete.
 - [x] P1.3 Default new image to combined art; keep original, prepared, sheet and diagnostics selectable globally.
-- [ ] P1.4 Extract gesture resolution from CanvasHost display branches into shared routing; reuse existing CanvasGesture and editors; make brush/light/pick/crop/protect available against composition.
-- [ ] P1.5 Place view controls and live composite comparison outside ToolTray; support nested settings, can chooser, advanced editors, print/cutter configuration without losing the draft.
-- [ ] P1.6 Keep touch targets, scrub travel, keyboard navigation, semantic labels, and Convey Hero audits; verify wide/narrow layouts and orientation changes.
+- [-] P1.4 Extract gesture resolution from CanvasHost display branches into shared routing; reuse existing CanvasGesture and editors; make brush/light/pick/crop/protect available against composition. — **Partial:** Frontal gesture dispatch is independent of base bitmap; complete routing extraction pending.
+- [-] P1.5 Place view controls and live composite comparison outside ToolTray; support nested settings, can chooser, advanced editors, print/cutter configuration without losing the draft. — **Partial:** Global selector and draft comparisons exist; nested-editor coverage incomplete.
+- [-] P1.6 Keep touch targets, scrub travel, keyboard navigation, semantic labels, and Convey Hero audits; verify wide/narrow layouts and orientation changes. — **Partial:** Narrow tray and inline controls improved; full accessibility and orientation verification pending.
 - [x] P1.7 Update tutorial to explain independent tools/views and no required edit order, retain useful cutting guidance.
 
 ### P2 — Spatial alignment (depends P1)
 
-- [ ] P2.1 Extend CanvasGeometry with explicit source↔frame↔view transforms, offsets, clipping and focal point. Use one transform for frontal base, overlays, hit tests and comparison.
-- [ ] P2.2 Preserve source-coordinate strokes through crop, restore, frame shrink/expand, zoom, rotations of device and different panel sizes.
-- [ ] P2.3 Implement comparison (any supported pair, side-by-side/wipe) with aligned source point and independent overlay configuration.
-- [ ] P2.4 Add source extent display when restoring outside frame; crop rectangle and brush overlays must align before and after regeneration.
-- [ ] P2.5 Isolate orbit camera from output camera and frontal edit mapping; add tests for odd aspect, nonzero frame offsets, transparent borders and multi-touch cancellation.
+- [-] P2.1 Extend CanvasGeometry with explicit source↔frame↔view transforms, offsets, clipping and focal point. Use one transform for frontal base, overlays, hit tests and comparison. — **Partial:** Source-aligned framing and point mapping exist; unified transform contract incomplete.
+- [-] P2.2 Preserve source-coordinate strokes through crop, restore, frame shrink/expand, zoom, rotations of device and different panel sizes. — **Partial:** Source-coordinate strokes and frame guards exist; rotation and panel-size verification pending.
+- [-] P2.3 Implement comparison (any supported pair, side-by-side/wipe) with aligned source point and independent overlay configuration. — **Partial:** Combined/diagnostic side-by-side and original wipe exist; arbitrary pairing incomplete.
+- [-] P2.4 Add source extent display when restoring outside frame; crop rectangle and brush overlays must align before and after regeneration. — **Partial:** Full-source frontal canvas and restoration routing exist; regeneration alignment verification pending.
+- [-] P2.5 Isolate orbit camera from output camera and frontal edit mapping; add tests for odd aspect, nonzero frame offsets, transparent borders and multi-touch cancellation. — **Partial:** Separate orbit transform and tests exist; full geometry and cancellation matrix pending.
 
 ### P3 — Revisioned evaluator (depends P1/P2)
 
-- [ ] P3.1 Define immutable authored and derived revision contracts in existing state model; include physical constraints and pending drafts.
-- [ ] P3.2 Replace scattered draft/busy coordination with revisioned latest-wins scheduler, debounce/coalescing, cancellation and guarded status.
-- [ ] P3.3 Split remake into dependency-keyed existing computation stages without changing baseline output; cache immutable stage outputs; instrument cache hits, latency and memory.
-- [ ] P3.4 Publish prepared appearance, frame, masks, paint mapping and provenance coherently; lazy diagnostics keyed to revision.
-- [ ] P3.5 Keep last valid composition labelled, current provisional preview and exact commit; handle failures, empty images, image swap, inference unavailable and out-of-memory.
-- [ ] P3.6 Harden ExportController, share, PDF/cutter/raster and file chooser lifecycles against stale draft, revision, scale or layout. Tests with controlled blocked workers, not sleeps.
+- [-] P3.1 Define immutable authored and derived revision contracts in existing state model; include physical constraints and pending drafts. — **Partial:** Authored snapshots and evaluator generation identity exist; full immutable revision contract incomplete.
+- [-] P3.2 Replace scattered draft/busy coordination with revisioned latest-wins scheduler, debounce/coalescing, cancellation and guarded status. — **Partial:** Generation cancellation and draft handling exist; unified scheduler incomplete.
+- [-] P3.3 Split remake into dependency-keyed existing computation stages without changing baseline output; cache immutable stage outputs; instrument cache hits, latency and memory. — **Partial:** Prepared and separation stage caches exist; full instrumentation pending.
+- [-] P3.4 Publish prepared appearance, frame, masks, paint mapping and provenance coherently; lazy diagnostics keyed to revision. — **Partial:** Revision-keyed diagnostics and guarded publication exist; complete coherent revision contract pending.
+- [-] P3.5 Keep last valid composition labelled, current provisional preview and exact commit; handle failures, empty images, image swap, inference unavailable and out-of-memory. — **Partial:** Provisional and last-result labels exist; complete failure and resource verification pending.
+- [-] P3.6 Harden ExportController, share, PDF/cutter/raster and file chooser lifecycles against stale draft, revision, scale or layout. Tests with controlled blocked workers, not sleeps. — **Partial:** Export revision/layout/draft guards exist; controlled race and recreation verification pending.
 - [ ] P3.7 Verify no-depth, source-alpha, fixed camera, locked palette and existing export compatibility.
 
 ### P4 — Fine virtual separation (depends P3)
 
-- [ ] P4.1 Prototype compact deterministic fine colour/value quantization with recoverable source pixels, alpha and stable lineage; compare alternative spatial segmentation on representative art.
-- [ ] P4.2 Create connected-region/runs and sparse adjacency; derive feature stats and boundary weights; profile adversarial noise/flat/transparent inputs.
-- [ ] P4.3 Represent virtual paint layers without full masks; render virtual composite and quantify source reconstruction independently.
-- [ ] P4.4 Refresh features and refine local atoms on mask/lighting/adjustment changes; keep excluded source evidence for restoration. Preserve raw depth and independent optional relight.
-- [ ] P4.5 Add bounded cache and deterministic IDs/tie-breaking; verify same source/options produce reproducible virtual results on supported targets.
-- [ ] P4.6 Wire into real import and current project revision behind migration boundary; provide actual provisional target-count result without waiting on inference.
+- [-] P4.1 Prototype compact deterministic fine colour/value quantization with recoverable source pixels, alpha and stable lineage; compare alternative spatial segmentation on representative art. — **Partial:** Fine colour/value grouping exists; comparative segmentation and lineage validation pending.
+- [-] P4.2 Create connected-region/runs and sparse adjacency; derive feature stats and boundary weights; profile adversarial noise/flat/transparent inputs. — **Partial:** Connected component counts and boundary evidence exist; sparse region graph and profiling pending.
+- [-] P4.3 Represent virtual paint layers without full masks; render virtual composite and quantify source reconstruction independently. — **Partial:** Compact fine groups exist; virtual composite and independent reconstruction measurement pending.
+- [-] P4.4 Refresh features and refine local atoms on mask/lighting/adjustment changes; keep excluded source evidence for restoration. Preserve raw depth and independent optional relight. — **Partial:** Prepared features are rebuilt from source; stable local atom refinement incomplete.
+- [-] P4.5 Add bounded cache and deterministic IDs/tie-breaking; verify same source/options produce reproducible virtual results on supported targets. — **Partial:** Deterministic grouping and stage caches exist; virtual cache and cross-target reproducibility pending.
+- [-] P4.6 Wire into real import and current project revision behind migration boundary; provide actual provisional target-count result without waiting on inference. — **Partial:** New-project progressive mode and provisional import exist; full virtual representation integration pending.
 
 ### P5 — Progressive consolidation (depends P4)
 
-- [ ] P5.1 Define constraints, target/actual count, feasible/infeasible outcome and explanatory merge provenance.
-- [ ] P5.2 Prototype cost terms and deterministic candidate queue/assignment; validate synthetic regions with hand-computed expected relationships.
-- [ ] P5.3 Support tonal ordering, free colours, custom locked slots, catalogue-only selection, available cans and explicit late paint assignment. Reuse existing colour and paint logic where possible.
-- [ ] P5.4 Implement adjustable count and detail, source/prepared feature refresh, local protection and shape constraints; test reduction and recovery against source.
-- [ ] P5.5 Handle disconnected regions sharing paint, hard conflicts, duplicates, too few distinct colours and empty subject. No fabricated sheets or silent lock breaking.
-- [ ] P5.6 Materialize actual masks via Separation; compare actual full composition against target appearance and legacy baseline, with explicit tradeoffs.
-- [ ] P5.7 Wire every existing appearance control to shared consolidation intent/evaluation; retain fallback/compatibility until parity. Add property tests for independent edit-order equivalence, reset, undo and count roundtrip.
+- [-] P5.1 Define constraints, target/actual count, feasible/infeasible outcome and explanatory merge provenance. — **Partial:** Count provenance and local constraint conflicts exist; full merge explanation model incomplete.
+- [-] P5.2 Prototype cost terms and deterministic candidate queue/assignment; validate synthetic regions with hand-computed expected relationships. — **Partial:** Weighted appearance, boundary and protection costs exist; full cost validation pending.
+- [-] P5.3 Support tonal ordering, free colours, custom locked slots, catalogue-only selection, available cans and explicit late paint assignment. Reuse existing colour and paint logic where possible. — **Partial:** Existing paint modes and late assignment retained; complete progressive constrained-paint parity pending.
+- [-] P5.4 Implement adjustable count and detail, source/prepared feature refresh, local protection and shape constraints; test reduction and recovery against source. — **Partial:** Count, protection and local assignments exist; full recovery and shape validation pending.
+- [-] P5.5 Handle disconnected regions sharing paint, hard conflicts, duplicates, too few distinct colours and empty subject. No fabricated sheets or silent lock breaking. — **Partial:** Local paint conflicts and disconnected grouping supported; full feasibility matrix pending.
+- [-] P5.6 Materialize actual masks via Separation; compare actual full composition against target appearance and legacy baseline, with explicit tradeoffs. — **Partial:** Actual Separation masks produced; comparative appearance/legacy tradeoff measurements pending.
+- [-] P5.7 Wire every existing appearance control to shared consolidation intent/evaluation; retain fallback/compatibility until parity. Add property tests for independent edit-order equivalence, reset, undo and count roundtrip. — **Partial:** Progressive evaluation integrated with existing pipeline; exhaustive control and property tests pending.
 
 ### P6 — Physical planning and overlays (depends P2/P5)
 
-- [ ] P6.1 Unify authored physical dimensions, material/bridge/opening policy and export scale; replace width side-effect-only propagation with explicit invalidation.
-- [ ] P6.2 Reuse IslandPlanner, StencilInspection and soft-gradient guidance. Record before/after mask differences, repair provenance and actual visual changes; bounded search and explicit skipped/unresolved results.
-- [ ] P6.3 Generate per-sheet cut contours, mask/protect/crop/depth/light overlays and transparent risk overlays in aligned coordinates.
-- [ ] P6.4 Add bridge/gradient/difference overlays, accessible legends, opacity and visibility; diagnostics must not modify art or masks.
-- [ ] P6.5 Prioritize selected sheet/visible region; compute aggregate risk summaries lazily with not-assessed state. Keep memory bounded for high actual counts.
-- [ ] P6.6 Re-evaluate on material/size/paint order changes; show contextual repair alternatives, full composite and actual cuts before acceptance. Preserve print annotation clearance.
+- [-] P6.1 Unify authored physical dimensions, material/bridge/opening policy and export scale; replace width side-effect-only propagation with explicit invalidation. — **Partial:** Physical width invalidates evaluation; unified material and opening policy incomplete.
+- [-] P6.2 Reuse IslandPlanner, StencilInspection and soft-gradient guidance. Record before/after mask differences, repair provenance and actual visual changes; bounded search and explicit skipped/unresolved results. — **Partial:** Existing island planning and diagnostics reused; full repair provenance and alternatives pending.
+- [-] P6.3 Generate per-sheet cut contours, mask/protect/crop/depth/light overlays and transparent risk overlays in aligned coordinates. — **Partial:** Cut, protect, removed-subject and risk overlays exist; remaining aligned overlays incomplete.
+- [-] P6.4 Add bridge/gradient/difference overlays, accessible legends, opacity and visibility; diagnostics must not modify art or masks. — **Partial:** Independent opacity and visibility exist; bridge/gradient/difference overlays incomplete.
+- [-] P6.5 Prioritize selected sheet/visible region; compute aggregate risk summaries lazily with not-assessed state. Keep memory bounded for high actual counts. — **Partial:** Selected-sheet lazy inspection and not-assessed state exist; aggregate summaries pending.
+- [-] P6.6 Re-evaluate on material/size/paint order changes; show contextual repair alternatives, full composite and actual cuts before acceptance. Preserve print annotation clearance. — **Partial:** Width replanning exists; material/order alternatives and acceptance workflow incomplete.
 - [ ] P6.7 Independently verify actual geometry/scale and that repair/diagnostic data never leaks into PNG, StencilPack, PDF cut lines, SVG, DXF, HPGL or G-code.
 
 ### P7 — Stack, region and direct-cut editing (depends P5/P6)
 
-- [ ] P7.1 Persistent layer stack with colour/order/lock/visibility/selection and risk. Preserve palette picker access on all platforms.
+- [-] P7.1 Persistent layer stack with colour/order/lock/visibility/selection and risk. Preserve palette picker access on all platforms. — **Partial:** Sheet strip, selection and visibility exist; full persistent stack and lock/risk controls incomplete.
 - [x] P7.2 Implement cumulative paint and isolated actual sheet views using actual openings; full composite remains available. Test concealed underpaint and non-nested masks.
-- [ ] P7.3 Implement source-space region inspector with all covering sheets, provenance, appearance, risk and selectable constraints.
-- [ ] P7.4 Add non-destructive local merge/split/keep/reassign/protect actions and preview-before-commit for conflicting changes.
+- [-] P7.3 Implement source-space region inspector with all covering sheets, provenance, appearance, risk and selectable constraints. — **Partial:** Source point inspection and local constraints exist; complete provenance and risk presentation pending.
+- [-] P7.4 Add non-destructive local merge/split/keep/reassign/protect actions and preview-before-commit for conflicting changes. — **Partial:** Local paint assignment and protection exist; general split/merge and precommit alternatives incomplete.
 - [ ] P7.5 Implement reorder preview for fixed masks and replan policy, including bridge visibility changes.
-- [ ] P7.6 Add direct opening/retained-stock/bridge edits, stable provenance, validation and explicit conflict resolution on upstream changes.
-- [ ] P7.7 Ensure undo/redo, keyboard/touch/stylus and per-control live full composition across all actions. Verify manual cuts never migrate silently to a different layer.
+- [-] P7.6 Add direct opening/retained-stock/bridge edits, stable provenance, validation and explicit conflict resolution on upstream changes. — **Partial:** Manual cut brushes, footprint guards and conflict removal exist; bridge editing and full lineage incomplete.
+- [-] P7.7 Ensure undo/redo, keyboard/touch/stylus and per-control live full composition across all actions. Verify manual cuts never migrate silently to a different layer. — **Partial:** Authored history and manual-cut identity guards exist; full interaction verification pending.
 
 ### P8 — Persistence, migration and rollout (depends P3/P5/P7; implement incrementally earlier)
 
-- [ ] P8.1 Extend existing checkpoint and history for all authored constraints; ensure transient view state and derived jobs do not pollute artwork history.
-- [ ] P8.2 Add versioned decoding fixtures for every supported legacy version and optional-tail combination; retain original blob on failed migration.
-- [ ] P8.3 Add deterministic upgrade preview and recoverable legacy project copy/compatibility path; no silent visual changes on opening old work.
+- [-] P8.1 Extend existing checkpoint and history for all authored constraints; ensure transient view state and derived jobs do not pollute artwork history. — **Partial:** Checkpoint and history support local assignments and cuts; remaining authored constraints incomplete.
+- [-] P8.2 Add versioned decoding fixtures for every supported legacy version and optional-tail combination; retain original blob on failed migration. — **Partial:** Legacy fixtures and progressive round trips exist; full version/tail matrix and failure retention pending.
+- [-] P8.3 Add deterministic upgrade preview and recoverable legacy project copy/compatibility path; no silent visual changes on opening old work. — **Partial:** Legacy algorithm preserved; deterministic upgrade preview incomplete.
 - [ ] P8.4 Verify project gallery, save/restore, reopen, crash recovery, source identity, stale draft and catalogue/model unavailable cases on all targets.
-- [ ] P8.5 Retire old tool-forced view and duplicated processing paths only after caller audit and parity; update docs/KDocs and keep migration tests.
+- [-] P8.5 Retire old tool-forced view and duplicated processing paths only after caller audit and parity; update docs/KDocs and keep migration tests. — **Partial:** Tool-forced views removed; complete parity and redundant pipeline retirement pending.
 
 ### P9 — Verification and release (depends all)
 
-- [ ] P9.1 Complete every-control matrix; automated tests cover all reachable controls and fail for newly added unclassified controls. Exercise each on a fixture where its effect is expected, or explicitly assert view-only/no-op.
-- [ ] P9.2 Run common JVM/Wasm tests, app host/desktop tests, Android builds/lint, browser and Android artist-workflow tests; inspect actual centralized results, not hand-off trackers.
+- [-] P9.1 Complete every-control matrix; automated tests cover all reachable controls and fail for newly added unclassified controls. Exercise each on a fixture where its effect is expected, or explicitly assert view-only/no-op. — **Partial:** Initial control matrix and focused tests exist; exhaustive executable coverage pending.
+- [-] P9.2 Run common JVM/Wasm tests, app host/desktop tests, Android builds/lint, browser and Android artist-workflow tests; inspect actual centralized results, not hand-off trackers. — **Partial:** Previously recorded platform CI passes and artist-workflow failures exist; current full passing run unverified.
 - [ ] P9.3 Verify real screenshots/recordings on narrow Android, wide desktop and PWA, including editing while computation is underway, nested palette dialogs and export settings. Inspect the images, not merely accessibility success.
 - [ ] P9.4 Compare actual photos and artist-provided/licensed artwork across modes, sizes and palette choices; quantify latency/memory with existing protocol. Establish measurable targets from baseline and agree any quality/performance tradeoff; no fabricated measurements.
 - [ ] P9.5 Physically cut, register and paint representative tonal and colour work, at multiple scales and materials, using actual exported geometry. Record weak bridges, loss of detail, misregistration and visible repairs per existing physical protocol. Digital checks cannot close this.
