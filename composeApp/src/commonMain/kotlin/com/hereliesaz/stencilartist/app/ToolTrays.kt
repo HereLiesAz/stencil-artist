@@ -175,14 +175,6 @@ internal enum class LightMode(val label: String) {
     }
 }
 
-/** The picture [tool] shows: the stored view where the tool offers it, else the tool's own default. */
-internal fun StudioUi.shownView(state: StencilState, tool: StudioTool = this.tool): WorkspaceView = when (tool) {
-    StudioTool.SUBJECT -> if (state.removeBackground && state.automaticMask != null) WorkspaceView.MASKING else WorkspaceView.PREPARED
-    StudioTool.COLOUR, StudioTool.EDGES -> WorkspaceView.PREVIEW
-    StudioTool.LIGHT -> view.takeIf { it in lightViews(state) } ?: WorkspaceView.PREPARED
-    StudioTool.CHECK -> if (view == WorkspaceView.CUT_RISKS) WorkspaceView.CUT_RISKS else WorkspaceView.LAYERS
-}
-
 /** The active tool's controls, and nothing else. Rare controls fold under Advanced. */
 @Composable
 internal fun ToolTray(state: StencilState, ui: StudioUi, modifier: Modifier) {
@@ -206,6 +198,7 @@ internal fun ToolTray(state: StencilState, ui: StudioUi, modifier: Modifier) {
 @Composable
 private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
     ToggleRow("Cut out subject", state.removeBackground) { state.removeBackground(it) }
+    ChipRow { Choice("Subject mask", view == WorkspaceView.MASKING) { selectView(WorkspaceView.MASKING) } }
     val source = state.source
     Section("Crop") {
         ToggleRow("Draw crop box", cropping) { cropping = it }
@@ -296,6 +289,9 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
             }
         }
     }
+    if (flat.enabled || light.enabled) {
+        ChipRow { Choice("Aim light", !depthEditing && !protecting) { depthEditing = false; protecting = false } }
+    }
     if (flat.enabled) {
         // What the light does, in the order a person reaches for it: how strong, how deep, how fine, how wide a beam.
         Section("Light") {
@@ -327,7 +323,7 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
     if (image != null) Group("Protect detail", startOpen = protecting) {
         ToggleRow("Paint protected areas", protecting) {
             protecting = it
-            if (it) view = WorkspaceView.PREPARED // the brush paints on the prepared view, never on a depth or orbit view
+            if (it) depthEditing = false
         }
         if (protecting) {
             ChipRow {
@@ -361,7 +357,7 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
 
     Advanced(StudioTool.LIGHT in advanced, { advanced = if (it) advanced + StudioTool.LIGHT else advanced - StudioTool.LIGHT }) {
         val views = lightViews(state)
-        if (views.size > 1) Section("Show") {
+        Section("Show") {
             ChipRow {
                 for (option in views) {
                     val name = when (option) {
@@ -369,7 +365,7 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
                         WorkspaceView.DEPTH -> "Depth map"
                         else -> option.label
                     }
-                    Choice(name, shownView(state) == option) { view = option }
+                    Choice(name, view == option) { selectView(option) }
                 }
             }
         }
@@ -407,7 +403,7 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
     }
     ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
     ToggleRow("Cast shadows", light.castShadows) { state.updateLighting(light.copy(castShadows = it)) }
-    val shown = shownView(state)
+    val shown = view
     if (state.reliefScene != null && (shown == WorkspaceView.ORBIT || shown == WorkspaceView.OCCLUSION)) {
         ScrubField("Orbit yaw", yaw.roundToInt().toString() + "°", yaw, -180f..180f) { yaw = it }
         ScrubField("Orbit pitch", pitch.roundToInt().toString() + "°", pitch, -80f..80f) { pitch = it }
@@ -446,17 +442,18 @@ private fun OriginalLightControls(state: StencilState) = Section("Original light
 private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
     val subject = state.depthSubject
     if (subject == null || state.inferredDepth == null) {
-        SecondaryAction(onClick = { view = WorkspaceView.DEPTH; state.requestDepth() }, enabled = !state.busy,
+        SecondaryAction(onClick = { state.requestDepth() }, enabled = !state.busy,
             modifier = Modifier.touchTarget()) { Text("Load depth") }
         if (state.busy) Hint("Available when the update finishes.")
         return@with
     }
     val draft = depthDraft
-    val onEdit: (DepthEdits) -> Unit = { depthDraft = it; if (view !in DEPTH_VIEWS) view = WorkspaceView.DEPTH }
-    Hint("Show the depth map, then paint height on the picture.")
+    val onEdit: (DepthEdits) -> Unit = { depthDraft = it }
+    ToggleRow("Paint depth", depthEditing) { depthEditing = it; if (it) protecting = false }
+    Hint("Paint height on any frontal view. The combined stencil remains available.")
     ChipRow {
         for (brush in DepthBrush.entries) Choice(brush.name.lowercase().replaceFirstChar { it.uppercase() }, depthMode == brush) {
-            depthMode = brush; if (view !in DEPTH_VIEWS) view = WorkspaceView.DEPTH
+            depthMode = brush; depthEditing = true; protecting = false
         }
     }
     ScrubField("Brush size", depthRadius.roundToInt().toString() + " px", depthRadius,
@@ -531,11 +528,11 @@ private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
 @Composable
 private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
     val stencil = state.separation
-    val shown = shownView(state)
+    val shown = view
     ChipRow {
-        Choice("Sheets", shown == WorkspaceView.LAYERS) { view = WorkspaceView.LAYERS }
+        Choice("Sheets", shown == WorkspaceView.LAYERS) { selectView(WorkspaceView.LAYERS) }
         Choice("Cut risks", shown == WorkspaceView.CUT_RISKS) {
-            view = WorkspaceView.CUT_RISKS
+            selectView(WorkspaceView.CUT_RISKS)
             if (state.shownSheet == null && stencil != null) state.show(0)
         }
     }

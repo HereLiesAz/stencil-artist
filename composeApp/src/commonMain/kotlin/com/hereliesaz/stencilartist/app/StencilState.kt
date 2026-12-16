@@ -1063,6 +1063,8 @@ class StencilState(
             reliefScene = null
             automaticMask = null
             depthSubject = null
+            processed = null
+            frame = null
             separation = null
             paintLayers = emptyList()
         }
@@ -1247,9 +1249,9 @@ class StencilState(
                 if (generation != request) return@launch
                 profileStage("separation_ms")
                 markStage(0.80f)
-                processed = lit
-                frame = drawn
                 if (result == null) {
+                    processed = lit
+                    frame = drawn
                     separation = null
                     paintLayers = emptyList()
                     message = failure
@@ -1310,6 +1312,9 @@ class StencilState(
                         notes += "The image has only ${output.sheets.size} distinct colour" +
                             (if (output.sheets.size == 1) "" else "s") + ", so that is how many sheets it makes."
                     }
+                    // Keep the old separation and its frame paired until the new cuts are ready.
+                    processed = lit
+                    frame = drawn
                     separation = output
                     // A colour image can make fewer sheets than asked: keep the shown one in range.
                     shownSheet = shownSheet?.takeIf { it < output.sheets.size }

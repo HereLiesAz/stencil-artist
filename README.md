@@ -23,11 +23,15 @@ with `-PpaintsLicenceCleared=false`.
 - **Canvas-first studio.** One canvas fills the screen; five tools sit beside it (wide screens) or
   under it (phones): **Subject**, **Colour**, **Light**, **Edges** and **Check**. The tray under the
   tools holds only the active tool's controls; rarely used ones (depth, 3D relief, smoothing, paint
-  order) sit under **Advanced**. The canvas shows a before/after wipe: drag the divider to compare.
+  order) sit under **Advanced**. New artwork opens on the full combined stencil. The 1 / 2 / 1/2
+  controls select original, combined, or side-by-side; switching tools does not change this choice.
+  Diagnostic views keep a combined reference that returns to the full artwork on tap. Frontal
+  views share source coordinates (the actual printed/exported sheets remain framed).
   Pinch or wheel to zoom, drag to pan, double tap to zoom in; the zoom pill resets the view.
-  Subject strokes (Erase, Restore, Erase area, Restore area) and depth strokes draw live on the
-  canvas and apply on their own a moment after the stroke ends. In Light, drag on the picture to
-  place the light. While a paint colour is open in Colour, tap the picture to pick from it.
+  Subject strokes (Erase, Restore, Erase area, Restore area) and depth strokes draw on frontal
+  views and apply on their own a moment after the stroke ends. In Light, use Aim light, Paint depth
+  or Paint protected areas to choose the gesture. While a paint colour is open in Colour, tap
+  the picture to pick from it. Export settings include a resizable combined preview.
   The area selector is deterministic, not a semantic object-recognition model.
 - **Undo and redo** in the top bar cover every tool: mask and depth strokes, looks, layer count,
   light, edges and paint colours. The menu (three bars) opens **Projects**, which keeps named versions of the work with thumbnails;

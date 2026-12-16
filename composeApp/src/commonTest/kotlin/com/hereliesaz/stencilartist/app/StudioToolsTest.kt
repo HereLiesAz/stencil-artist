@@ -30,6 +30,38 @@ class StudioToolsTest {
         for (tool in StudioTool.entries) assertEquals(tool, StudioTool.ofStep(tool.step))
     }
 
+    @Test fun switchingToolsPreservesTheExplicitViewAndPaletteSelection() {
+        val ui = StudioUi()
+        ui.selectView(WorkspaceView.CUT_RISKS)
+        ui.editingLayer = 2
+        ui.canvasView = com.hereliesaz.stencilartist.core.ViewTransform(2f, 7f, -4f)
+        for (tool in StudioTool.entries) {
+            ui.openTool(tool)
+            assertEquals(tool, ui.tool)
+            assertEquals(WorkspaceView.CUT_RISKS, ui.view)
+            assertEquals(2, ui.editingLayer)
+            assertEquals(com.hereliesaz.stencilartist.core.ViewTransform(2f, 7f, -4f), ui.canvasView)
+        }
+        ui.selectView(WorkspaceView.PREVIEW, .5f)
+        ui.openTool(StudioTool.LIGHT)
+        assertEquals(.5f, ui.wipe)
+        assertEquals(WorkspaceView.PREVIEW, ui.view)
+        assertEquals(StudioTool.LIGHT, ui.tool)
+        ui.selectView(WorkspaceView.MASKING)
+        assertEquals(0f, ui.wipe)
+        assertEquals(2, ui.editingLayer)
+    }
+
+    @Test fun aNewImageStartsOnTheCombinedView() {
+        val ui = StudioUi()
+        ui.selectView(WorkspaceView.DEPTH)
+        ui.depthEditing = true
+        ui.newImage(com.hereliesaz.stencilartist.core.RgbaImage(1, 1, intArrayOf(-1)))
+        assertEquals(WorkspaceView.PREVIEW, ui.view)
+        assertEquals(0f, ui.wipe)
+        assertFalse(ui.depthEditing)
+    }
+
     @Test fun fourMaskBrushesCoverEveryEraseAndRestoreCombination() {
         val combos = MaskBrush.entries.map { it.restore to it.region }.toSet()
         assertEquals(4, combos.size)

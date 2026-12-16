@@ -87,6 +87,24 @@ class FramingTest {
         assertFailsWith<IllegalArgumentException> { Framing.crop(picture, CropRect(0, 0, 7, 4)) }
     }
 
+    @Test fun framedPreviewIsPlacedAtItsSourceOffsetWithoutChangingPaintPixels() {
+        val image = RgbaImage(2, 2, intArrayOf(ink, 0, 0x80334455.toInt(), 0xFF112233.toInt()))
+        val placed = Framing.inSource(image, CropRect(1, 2, 3, 4), 4, 5)
+        assertEquals(4, placed.width)
+        assertEquals(5, placed.height)
+        assertEquals(listOf(
+            0, 0, 0, 0,
+            0, 0, 0, 0,
+            0, ink, 0, 0,
+            0, 0x80334455.toInt(), 0xFF112233.toInt(), 0,
+            0, 0, 0, 0,
+        ), placed.pixels.toList())
+        assertEquals(listOf(ink, 0, 0x80334455.toInt(), 0xFF112233.toInt()), image.pixels.toList())
+        assertTrue(Framing.inSource(image, null, 2, 2) === image)
+        assertFailsWith<IllegalArgumentException> { Framing.inSource(image, null, 4, 5) }
+        assertFailsWith<IllegalArgumentException> { Framing.inSource(image, CropRect(1, 2, 4, 4), 4, 5) }
+    }
+
     @Test fun aDragMakesABoxInEitherDirectionHeldOnThePicture() {
         assertEquals(CropRect(10, 20, 31, 41), CropRect.spanning(10.4f, 20.2f, 30.1f, 40.9f, 100, 100))
         assertEquals(CropRect(10, 20, 31, 41), CropRect.spanning(30.1f, 40.9f, 10.4f, 20.2f, 100, 100))

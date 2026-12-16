@@ -403,7 +403,7 @@ private fun Studio(
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
                     Column(Modifier.width(360.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
-                        ToolBar(state, ui)
+                        ToolBar(ui)
                         ToolTray(state, ui, Modifier.weight(1f).fillMaxWidth())
                     }
                 }
@@ -411,7 +411,7 @@ private fun Studio(
                 CanvasHost(state, ui, zoomControls = false, Modifier.weight(1f).fillMaxWidth())
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
                     ToolTray(state, ui, Modifier.fillMaxWidth().heightIn(max = trayMax))
-                    ToolBar(state, ui)
+                    ToolBar(ui)
                 }
             }
         }
@@ -449,11 +449,11 @@ private fun TopBar(
         Modifier.weight(1f), size = TOUCH_MIN_DP.dp,
     )
     @Composable fun RowScope.Previews() {
-        PreviewButton("1", "Original picture", ui.wipe >= 1f) { ui.wipe = if (ui.wipe >= 1f) 0f else 1f }
-        PreviewButton("2", "Stencil", ui.wipe <= 0f) { ui.wipe = if (ui.wipe <= 0f) 1f else 0f }
-        PreviewButton("1/2", "Original and stencil side by side", ui.wipe > 0f && ui.wipe < 1f) {
-            ui.view = WorkspaceView.PREVIEW // the split compares the original with the stencil, never another view
-            ui.wipe = .5f
+        val artwork = ui.view == WorkspaceView.PREVIEW
+        PreviewButton("1", "Original picture", artwork && ui.wipe >= 1f) { ui.selectView(WorkspaceView.PREVIEW, 1f) }
+        PreviewButton("2", "Stencil", artwork && ui.wipe <= 0f) { ui.selectView(WorkspaceView.PREVIEW) }
+        PreviewButton("1/2", "Original and stencil side by side", artwork && ui.wipe > 0f && ui.wipe < 1f) {
+            ui.selectView(WorkspaceView.PREVIEW, .5f)
         }
     }
     @Composable fun RowScope.Status() = Text(saved, modifier = Modifier.semantics { contentDescription = saved },
@@ -531,8 +531,7 @@ private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () 
 }
 
 /**
- * Chooses what the preview shows: 1 the original picture, 2 the stencil. Pressing the one already showing
- * switches to the other.
+ * Explicit global view selection. The numbered buttons never change the tool or selected sheet.
  */
 @Composable
 private fun RowScope.PreviewButton(number: String, name: String, selected: Boolean, onClick: () -> Unit) {
@@ -605,7 +604,7 @@ private const val MESSAGE_COOLDOWN_MS = 120_000L
 
 /** The five tools as a row of tabs. */
 @Composable
-private fun ToolBar(state: StencilState, ui: StudioUi) {
+private fun ToolBar(ui: StudioUi) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         for (tool in StudioTool.entries) {
@@ -613,7 +612,7 @@ private fun ToolBar(state: StencilState, ui: StudioUi) {
             Box(
                 Modifier.weight(1f).touchTarget().clip(MaterialTheme.shapes.small)
                     .background(if (chosen) scheme.primary else Color.Transparent)
-                    .clickable(role = Role.Tab) { ui.openTool(state, tool) }
+                    .clickable(role = Role.Tab) { ui.openTool(tool) }
                     // The name starts with the visible word; "tool" keeps it apart from chips that share the word.
                     .semantics { contentDescription = "${tool.label} tool"; selected = chosen },
                 contentAlignment = Alignment.Center,
@@ -626,29 +625,49 @@ private fun ToolBar(state: StencilState, ui: StudioUi) {
 }
 
 /**
- * Chooses what the canvas shows for the active tool and what a finger does on it, then draws it with
- * progress in place: the picture gives way a little while the stencil is remade, and fills back in.
+ * Renders the independently chosen view. Frontal views share source coordinates, and the active
+ * tool determines the gesture, not the bitmap. A separate combined reference remains visible
+ * in diagnostic views; exports continue to use the actual framed separation.
  */
 @Composable
 private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean, modifier: Modifier) {
     val source = state.source ?: return
-    val shown = ui.shownView(state)
-    LaunchedEffect(shown) { if (ui.tool == StudioTool.LIGHT || ui.tool == StudioTool.CHECK) ui.view = shown }
+    val shown = ui.view
     val sourceBitmap = remember(source) { argbToImageBitmap(source.pixels, source.width, source.height) }
     val stencil = state.separation
     val sheet = state.shownSheet?.takeIf { stencil != null && it in stencil.sheets.indices }
-    val composite = remember(stencil, sheet) { stencil?.let { argbToImageBitmap(it.render(sheet), it.width, it.height) } }
+    val frame = state.frame
+    // A displayed sheet is not the composite. Both are derived from the actual committed masks,
+    // then positioned in the source extent for editing (not for export).
+    val composite = remember(source, stencil, frame) {
+        stencil?.let {
+            val aligned = Framing.inSource(RgbaImage(it.width, it.height, it.render()), frame, source.width, source.height)
+            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+        }
+    }
+    val sheetBitmap = remember(source, stencil, frame, sheet, shown) {
+        if (shown == WorkspaceView.LAYERS && stencil != null && sheet != null) {
+            val aligned = Framing.inSource(RgbaImage(stencil.width, stencil.height, stencil.render(sheet)), frame, source.width, source.height)
+            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+        } else null
+    }
     val preparedImage = state.prepared
-    val prepared = remember(preparedImage) { preparedImage?.let { argbToImageBitmap(it.pixels, it.width, it.height) } }
+    val prepared = remember(source, preparedImage, frame) {
+        preparedImage?.let {
+            val aligned = Framing.inSource(it, frame, source.width, source.height)
+            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+        }
+    }
     // While the stencil is remade the last picture stays up rather than flashing to the original.
     var lastResult by remember(source) { mutableStateOf<ImageBitmap?>(null) }
     composite?.let { lastResult = it }
     var lastPrepared by remember(source) { mutableStateOf<ImageBitmap?>(null) }
     prepared?.let { lastPrepared = it }
-    var liveStroke by remember { mutableStateOf(emptyList<MaskPoint>()) }
+    var liveStroke by remember(source, ui.tool, ui.depthEditing, ui.protecting) { mutableStateOf(emptyList<MaskPoint>()) }
     // The cut-risk check of the shown sheet, made when it is asked for and remade when its inputs change.
     LaunchedEffect(shown, stencil, sheet, ui.printWidthMm, ui.safeBridgeWidthMm) {
-        if (shown != WorkspaceView.CUT_RISKS || stencil == null || sheet == null) { ui.inspection = null; return@LaunchedEffect }
+        ui.inspection = null
+        if (shown != WorkspaceView.CUT_RISKS || stencil == null || sheet == null) return@LaunchedEffect
         delay(150)
         val width = ui.printWidthMm.toDouble(); val bridge = ui.safeBridgeWidthMm.toDouble()
         ui.inspection = try {
@@ -660,12 +679,16 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     var label: String
     var width = source.width
     var height = source.height
+    val frontal = shown != WorkspaceView.ORBIT && shown != WorkspaceView.OCCLUSION
+    val maskBrush = MaskBrush.of(ui.maskRestore, ui.maskRegion)
+    val maskEditing = ui.tool == StudioTool.SUBJECT && state.removeBackground && state.automaticMask != null && !ui.cropping
+    val depthEditing = ui.tool == StudioTool.LIGHT && ui.depthEditing && state.inferredDepth != null && state.depthSubject != null
+    val protectEditing = ui.tool == StudioTool.LIGHT && ui.protecting
     var gesture: CanvasGesture = CanvasGesture.Pan
     when (shown) {
         WorkspaceView.MASKING -> {
             val automatic = state.automaticMask
-            val brush = MaskBrush.of(ui.maskRestore, ui.maskRegion)
-            val strokes = if (liveStroke.isEmpty()) ui.maskDraft else ui.maskDraft + brush.stroke(liveStroke, ui.maskRadius)
+            val strokes = if (!maskEditing || liveStroke.isEmpty()) ui.maskDraft else ui.maskDraft + maskBrush.stroke(liveStroke, ui.maskRadius)
             val overlay = ui.maskOverlay
             val masked by produceState<ImageBitmap?>(null, source, automatic, strokes, overlay) {
                 if (automatic == null) return@produceState
@@ -681,18 +704,11 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
             after = masked ?: sourceBitmap
             label = "Subject mask"
-            gesture = CanvasGesture.Brush(
-                radius = ui.maskRadius,
-                ink = if (ui.maskRestore) Color(0xAAFFFFFF) else Color(0xAAFF1830),
-                region = ui.maskRegion,
-                onLive = { liveStroke = it },
-                onStroke = { points -> liveStroke = emptyList(); ui.maskDraft = ui.maskDraft + brush.stroke(points, ui.maskRadius) },
-            )
         }
         WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED -> {
             val subject = state.depthSubject
             val inferred = state.inferredDepth
-            val live = liveStroke
+            val live = if (depthEditing) liveStroke else emptyList()
             val draft = if (live.isEmpty()) ui.depthDraft else ui.depthDraft.copy(strokes = ui.depthDraft.strokes +
                 DepthStroke(live, ui.depthRadius, ui.depthMode, ui.depthStrength, ui.depthHardness, ui.depthTarget))
             val depth by produceState<ImageBitmap?>(null, subject, inferred, draft, shown) {
@@ -710,15 +726,6 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             after = depth
             label = if (depth == null) "No depth yet" else "Depth map"
             if (subject != null) { width = subject.width; height = subject.height }
-            if (subject != null && inferred != null) gesture = CanvasGesture.Brush(
-                radius = ui.depthRadius, ink = Color(0xAAFFFFFF), region = false,
-                onLive = { liveStroke = it },
-                onStroke = { points ->
-                    liveStroke = emptyList()
-                    ui.depthDraft = ui.depthDraft.copy(strokes = ui.depthDraft.strokes +
-                        DepthStroke(points, ui.depthRadius, ui.depthMode, ui.depthStrength, ui.depthHardness, ui.depthTarget))
-                },
-            )
         }
         WorkspaceView.ORBIT, WorkspaceView.OCCLUSION -> {
             val scene = state.reliefScene
@@ -742,16 +749,19 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         }
         WorkspaceView.CUT_RISKS -> {
             val inspected = ui.inspection?.getOrNull()?.image
-            val bitmap = remember(inspected) { inspected?.let { argbToImageBitmap(it.pixels, it.width, it.height) } }
-            after = bitmap ?: lastResult
-            label = sheet?.let { "Sheet ${it + 1} cut risks" } ?: "Cut risks"
+            val bitmap = remember(source, inspected, frame) {
+                inspected?.takeIf { it.width == (frame?.width ?: source.width) && it.height == (frame?.height ?: source.height) }?.let {
+                    val aligned = Framing.inSource(it, frame, source.width, source.height)
+                    argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+                }
+            }
+            after = bitmap ?: composite ?: lastResult ?: sourceBitmap
+            label = if (bitmap != null && sheet != null) "Sheet ${sheet + 1} cut risks" else "Cut risks pending — combined reference"
         }
         WorkspaceView.PREPARED -> {
             after = prepared ?: lastPrepared ?: sourceBitmap
             label = "Prepared image"
-            val flat = state.flatLighting
-            val relief = state.lighting
-            if (ui.tool == StudioTool.LIGHT && ui.protecting) {
+            if (protectEditing) {
                 // Marked on the whole source, whose pixels the strokes are measured in, washed where protected.
                 val protect = !ui.protectErase
                 fun stroke(points: List<MaskPoint>) = MaskStroke(points, ui.protectRadius, restore = protect)
@@ -765,16 +775,57 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 }
                 after = marked ?: sourceBitmap
                 label = "Protected detail"
-                gesture = CanvasGesture.Brush(
-                    radius = ui.protectRadius,
-                    ink = if (ui.protectErase) Color(0xAAFF1830) else Color(0xAAFFD070),
-                    region = false,
-                    onLive = { liveStroke = it },
-                    onStroke = { points -> liveStroke = emptyList(); ui.protectDraft = ui.protectDraft + stroke(points) },
-                )
-            } else if (ui.tool == StudioTool.LIGHT && (flat.enabled || relief.enabled)) gesture = CanvasGesture.PlaceLight { x, y, w, h ->
+            }
+        }
+        WorkspaceView.LAYERS -> {
+            after = sheetBitmap ?: composite ?: lastResult ?: sourceBitmap
+            label = if (sheetBitmap != null && sheet != null) "Sheet ${sheet + 1}" else "Combined stencil"
+        }
+        WorkspaceView.PREVIEW -> {
+            after = composite ?: lastResult ?: sourceBitmap
+            label = when {
+                ui.wipe >= 1f -> "Original picture"
+                composite != null -> "Combined stencil"
+                lastResult != null -> "Last combined stencil"
+                else -> "Original picture — stencil pending"
+            }
+        }
+    }
+    // Tools own gestures. All frontal representations use source coordinates, even when the
+    // selected view is an individual sheet or a diagnostic. Orbit/occlusion never author pixels.
+    if (frontal) when {
+        ui.tool == StudioTool.SUBJECT && ui.cropping ->
+            gesture = CanvasGesture.Crop(state.crop) { state.updateCrop(it) }
+        maskEditing -> gesture = CanvasGesture.Brush(
+            radius = ui.maskRadius,
+            ink = if (ui.maskRestore) Color(0xAAFFFFFF) else Color(0xAAFF1830),
+            region = ui.maskRegion,
+            onLive = { liveStroke = it },
+            onStroke = { points -> liveStroke = emptyList(); ui.maskDraft = ui.maskDraft + maskBrush.stroke(points, ui.maskRadius) },
+        )
+        protectEditing -> gesture = CanvasGesture.Brush(
+            radius = ui.protectRadius,
+            ink = if (ui.protectErase) Color(0xAAFF1830) else Color(0xAAFFD070),
+            region = false,
+            onLive = { liveStroke = it },
+            onStroke = { points ->
+                liveStroke = emptyList()
+                ui.protectDraft = ui.protectDraft + MaskStroke(points, ui.protectRadius, restore = !ui.protectErase)
+            },
+        )
+        depthEditing -> gesture = CanvasGesture.Brush(
+            radius = ui.depthRadius, ink = Color(0xAAFFFFFF), region = false,
+            onLive = { liveStroke = it },
+            onStroke = { points ->
+                liveStroke = emptyList()
+                ui.depthDraft = ui.depthDraft.copy(strokes = ui.depthDraft.strokes +
+                    DepthStroke(points, ui.depthRadius, ui.depthMode, ui.depthStrength, ui.depthHardness, ui.depthTarget))
+            },
+        )
+        ui.tool == StudioTool.LIGHT && !ui.depthEditing && (state.flatLighting.enabled || state.lighting.enabled) ->
+            gesture = CanvasGesture.PlaceLight { x, y, w, h ->
                 ui.lightPoke++
-                if (relief.enabled) {
+                if (state.lighting.enabled) {
                     val current = state.lighting
                     val angles = LightPointer.fromPoint(x, y, w, h, current.lights?.firstOrNull()?.azimuth ?: current.azimuth)
                     val lights = current.lights
@@ -786,46 +837,24 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                     state.updateFlatLighting(current.copy(azimuth = angles.azimuth, elevation = angles.elevation))
                 }
             }
-        }
-        else -> {
-            after = composite ?: lastResult ?: lastPrepared ?: sourceBitmap
-            label = when {
-                composite == null -> "Making the stencil"
-                sheet != null -> "Sheet ${sheet + 1}"
-                else -> "Stencil"
-            }
-            if (ui.tool == StudioTool.COLOUR && ui.editingLayer != null && !state.snapped) gesture = CanvasGesture.Pick { x, y ->
+        ui.tool == StudioTool.COLOUR && ui.editingLayer != null && !state.snapped ->
+            gesture = CanvasGesture.Pick { x, y ->
                 val layer = ui.editingLayer ?: return@Pick
-                val colour = state.colourAt(x, y) ?: return@Pick
+                // colourAt samples the framed prepared image; map the source-space gesture back.
+                val crop = state.frame
+                val colour = state.colourAt(x - (crop?.x0 ?: 0), y - (crop?.y0 ?: 0)) ?: return@Pick
                 state.setSheetColor(layer, colour)
             }
-        }
     }
-    // Drawing the crop box is done on the whole source, whose pixels the box is measured in.
-    if (ui.tool == StudioTool.SUBJECT && ui.cropping) {
-        val current = after
-        if (current == null || current.width != source.width || current.height != source.height) { after = sourceBitmap; label = "Crop box" }
-        gesture = CanvasGesture.Crop(state.crop) { state.updateCrop(it) }
-    }
-    // Each picture is as large as its own bitmap: the stencil is the frame (the drawn part), not the whole source.
+    // Frontal images use the whole source extent. Orbit is a separate projection.
     after?.let { width = it.width; height = it.height }
-    // The original to compare with is the same part of the source as the picture beside it.
-    val frame = state.frame
-    val framedSource = remember(source, frame) {
-        frame?.takeIf { it.x1 <= source.width && it.y1 <= source.height }?.let { Framing.crop(source, it) }?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
-    }
-    val before = when {
-        after == null || after === sourceBitmap -> null
-        width == source.width && height == source.height -> sourceBitmap
-        frame != null && width == frame.width && height == frame.height -> framedSource
-        else -> null
-    }
+    val before = if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
 
     // The light guide shows while the light is being moved.
     var adjusting by remember { mutableStateOf(false) }
     LaunchedEffect(ui.lightPoke) { if (ui.lightPoke > 0) { adjusting = true; delay(900); adjusting = false } }
     val flat = state.flatLighting
-    val guideOn = ui.tool == StudioTool.LIGHT && shown == WorkspaceView.PREPARED && flat.enabled && lightGuideVisible(adjusting, state.updating)
+    val guideOn = gesture is CanvasGesture.PlaceLight && flat.enabled && lightGuideVisible(adjusting, state.updating)
     val guideAlpha by animateFloatAsState(if (guideOn) 1f else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
     // Each image opens where it was last left: its whole picture the first time.
     val viewStore = rememberKeyValueStore()
@@ -872,6 +901,21 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
             modifier = Modifier.fillMaxSize(),
         )
+        if (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f) {
+            val reference = composite ?: lastResult
+            // Keep the complete artwork present without replacing the selected diagnostic or tool.
+            if (reference != null) Column(
+                Modifier.align(Alignment.BottomStart).padding(Space.xs).width(112.dp)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = .95f), MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button) { ui.selectView(WorkspaceView.PREVIEW) }
+                    .semantics { contentDescription = "Show combined stencil" }
+                    .padding(Space.xs),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Image(reference, contentDescription = null, modifier = Modifier.fillMaxWidth().height(80.dp), contentScale = ContentScale.Fit)
+                Text(if (composite == null || state.updating) "Combined (updating)" else "Combined", style = MaterialTheme.typography.labelSmall)
+            }
+        }
         if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight)
         CanvasStatus(state, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
@@ -996,6 +1040,8 @@ internal class StudioUi {
     var cropping: Boolean by mutableStateOf(false)
     /** Painting protected areas in the Light tool; [protectErase] unprotects, [protectDraft] is what is painted so far. */
     var protecting: Boolean by mutableStateOf(false)
+    /** Explicit gesture mode, independent of the selected diagnostic view. */
+    var depthEditing: Boolean by mutableStateOf(false)
     var protectErase: Boolean by mutableStateOf(false)
     var protectRadius: Float by mutableStateOf(1f)
     var protectDraft: List<MaskStroke> by mutableStateOf(emptyList())
@@ -1009,20 +1055,21 @@ internal class StudioUi {
     /** The cut-risk check of the shown sheet, made on demand. */
     var inspection: Result<CutInspection>? by mutableStateOf(null)
 
-    fun openTool(state: StencilState, next: StudioTool) {
+    /** Changing tools never changes the selected picture, layer, comparison or zoom. */
+    fun openTool(next: StudioTool) {
         step = next.step
-        editingLayer = null
-        view = when (next) {
-            StudioTool.CHECK -> WorkspaceView.LAYERS
-            StudioTool.LIGHT -> WorkspaceView.PREPARED
-            else -> view
-        }
-        if (next == StudioTool.CHECK) state.show(state.shownSheet) else if (next == StudioTool.LIGHT || next == StudioTool.SUBJECT) state.showProcessed(true)
+    }
+
+    /** An explicit view choice, independent of the active tool and its drafts. */
+    fun selectView(next: WorkspaceView, originalFraction: Float = 0f) {
+        view = next
+        wipe = originalFraction.coerceIn(0f, 1f)
     }
 
     fun newImage(image: RgbaImage) {
-        step = StudioTool.SUBJECT.step; view = WorkspaceView.MASKING
+        step = StudioTool.SUBJECT.step; selectView(WorkspaceView.PREVIEW)
         maskDraft = emptyList(); depthDraft = DepthEdits(); protectDraft = emptyList(); protecting = false; protectErase = false
+        depthEditing = false; cropping = false; editingLayer = null
         protectRadius = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
@@ -1048,7 +1095,9 @@ internal class StudioUi {
     fun restore(saved: StudioUiSnapshot) {
         // Older saves name one of ten stages; each maps onto the tool that now holds its controls.
         step = StudioTool.ofStep(saved.step).step
-        view = saved.view
+        selectView(saved.view)
+        depthEditing = tool == StudioTool.LIGHT && saved.view in DEPTH_VIEWS
+        protecting = false; cropping = false; editingLayer = null
         maskDraft = saved.maskDraft
         depthDraft = saved.depthDraft
         maskRestore = saved.maskRestore

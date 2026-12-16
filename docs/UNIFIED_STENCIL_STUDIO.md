@@ -1,6 +1,6 @@
 # Unified stencil studio: progressive consolidation
 
-Decision date: 2026-12-16. Status: design direction approved by the artist; implementation and validation **not started**. This is the controlling implementation plan for the interaction model and the new separation architecture. Historical plans remain evidence of prior work, not a mandate to retain the old interaction sequence.
+Decision date: 2026-12-16. Status: design direction approved; first implementation slice in progress. Runtime and visual validation remain open. This is the controlling implementation plan for the interaction model and the new separation architecture. Historical plans remain evidence of prior work, not a mandate to retain the old interaction sequence.
 
 ## 1. The problem and the non-negotiable outcome
 
@@ -128,7 +128,7 @@ Print paper, orientation, mounting board, tiling, margins/overlap and cutter bed
 
 ## 6. Granular implementation backlog
 
-All items below are open. Dependencies indicate engineering order, not an order the artist must follow. Each slice must have production callers, independent expected results, documentation, and integrated regression tests. Do not check a box for a detached core prototype alone. Start with baseline capture; avoid an all-at-once rewrite. Keep the existing viable pipeline until the replacement has proven parity.
+All items remain open until their full acceptance evidence is recorded. The first slice changes tool/view independence, the combined reference, frontal source alignment, gesture routing and the export preview; it does not yet introduce progressive consolidation, a complete overlay model or revisioned draft/export scheduling. Dependencies indicate engineering order, not an order the artist must follow. Each slice must have production callers, independent expected results, documentation, and integrated regression tests. Do not check a box for a detached core prototype alone. Start with baseline capture; avoid an all-at-once rewrite. Keep the existing viable pipeline until the replacement has proven parity.
 
 ### P0 — Baseline, contracts, inventory
 

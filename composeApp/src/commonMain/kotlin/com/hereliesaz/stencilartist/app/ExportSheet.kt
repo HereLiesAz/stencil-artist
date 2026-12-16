@@ -1,5 +1,6 @@
 package com.hereliesaz.stencilartist.app
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -24,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -157,6 +160,19 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Export", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 SecondaryAction(onClick = onClose, modifier = Modifier.touchTarget()) { Text("Close") }
+            }
+            val combined = state.separation
+            val combinedBitmap = remember(combined) {
+                combined?.let { argbToImageBitmap(it.render(), it.width, it.height) }
+            }
+            // Export settings must not hide the complete artwork, even when exporting only one sheet.
+            if (combinedBitmap != null) {
+                var enlarged by remember { mutableStateOf(false) }
+                Image(combinedBitmap, contentDescription = "Combined stencil export preview",
+                    modifier = Modifier.fillMaxWidth().height(if (enlarged) 180.dp else 72.dp)
+                        .clickable(role = Role.Button, onClickLabel = "Resize combined preview") { enlarged = !enlarged },
+                    contentScale = ContentScale.Fit)
+                if (state.updating) Hint("Last combined stencil — updating")
             }
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),

@@ -80,6 +80,26 @@ object Framing {
         return RgbaImage(frame.width, frame.height, out)
     }
 
+    /**
+     * Display-only inverse of [crop]: place framed pixels at their original source coordinates,
+     * leaving everything outside the frame transparent. Export dimensions remain the frame.
+     * A null frame means the image already has the source dimensions.
+     */
+    fun inSource(image: RgbaImage, frame: CropRect?, width: Int, height: Int): RgbaImage {
+        if (frame == null) {
+            require(image.width == width && image.height == height) { "unframed image must match source dimensions" }
+            return image
+        }
+        require(frame.x1 <= width && frame.y1 <= height && image.width == frame.width && image.height == frame.height) {
+            "image does not match its source frame"
+        }
+        val pixels = IntArray(width * height)
+        for (y in 0 until image.height) {
+            image.pixels.copyInto(pixels, (frame.y0 + y) * width + frame.x0, y * image.width, (y + 1) * image.width)
+        }
+        return RgbaImage(width, height, pixels)
+    }
+
     /** The part of [mask] (a picture [width] wide) inside [frame]. */
     fun crop(mask: BooleanArray, width: Int, frame: CropRect): BooleanArray =
         BooleanArray(frame.width * frame.height) { mask[(frame.y0 + it / frame.width) * width + frame.x0 + it % frame.width] }
