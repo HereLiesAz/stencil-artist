@@ -159,6 +159,18 @@ class StencilStateTest {
     }
 
     @Test
+    fun physicalScaleIsValidatedBeforeItBecomesAPlanningInput() {
+        val s = state()
+        s.updatePrintWidth(320.0)
+        assertEquals(320.0, s.printWidthMm)
+        s.updatePrintWidth(Double.NaN)
+        s.updatePrintWidth(0.0)
+        assertEquals(320.0, s.printWidthMm)
+        assertNull(s.separation)
+        assertNull(s.provisionalComposite)
+    }
+
+    @Test
     fun aCropNeedsAPictureAndIsHeldToIt() {
         val s = state()
         s.updateCrop(CropRect(0, 0, 5, 5))

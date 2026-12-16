@@ -128,7 +128,21 @@ object TonalSeparator {
         // shows the last sheet open over it. Taking the last, not the first that is shut, is what
         // keeps each sheet at least as large as the one after it once their edges are closed.
         val index = IntArray(size) { if (silhouette[it]) 0 else Separation.NONE }
-        for (s in 1 until actualSheets) {
+        if (progressive && params.closing == 1) {
+            // No-closing provisional/fine views classify each value once, rather than allocate
+            // one full mask per level. The threshold comparisons are identical to the loop below.
+            for (i in 0 until size) {
+                if (!observed[i] || !silhouette[i]) continue
+                val v = tone[i].toInt() and 255
+                var lo = 0
+                var hi = thresholds.size
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (thresholds[mid] < v) lo = mid + 1 else hi = mid
+                }
+                index[i] = if (dark) lo else thresholds.size - lo
+            }
+        } else for (s in 1 until actualSheets) {
             val open = BooleanArray(size) { i ->
                 val v = tone[i].toInt() and 0xFF
                 if (dark) v > thresholds[s - 1] else v <= thresholds[actualSheets - 1 - s]

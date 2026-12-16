@@ -27,6 +27,9 @@ with `-PpaintsLicenceCleared=false`.
   controls select original, combined, or side-by-side; switching tools does not change this choice.
   Diagnostic views keep a combined reference that returns to the full artwork on tap. Frontal
   views share source coordinates (the actual printed/exported sheets remain framed).
+  New free-paint projects get a labelled provisional stencil before model acquisition, then the
+  final evaluated cuts. Provisional and pending-draft results cannot be exported. Changing physical
+  width regenerates the cut plan; inspection thresholds remain read-only diagnostics.
   Pinch or wheel to zoom, drag to pan, double tap to zoom in; the zoom pill resets the view.
   Subject strokes (Erase, Restore, Erase area, Restore area) and depth strokes draw on frontal
   views and apply on their own a moment after the stroke ends. In Light, use Aim light, Paint depth

@@ -58,17 +58,18 @@ internal class ExportController(
     private val saver: FileSaver,
     private val sharer: StencilPackSharer,
     private val scope: CoroutineScope,
+    private val hasPendingDraft: () -> Boolean,
 ) {
     var exporting: String? by mutableStateOf(null)
         private set
 
-    val ready: Boolean get() = state.separation != null && !state.busy && exporting == null
+    val ready: Boolean get() = state.separation != null && !state.busy && !hasPendingDraft() && exporting == null
 
     /** Why exports are held back right now, or null when they can run. */
     val waiting: String?
         get() = when {
             state.separation == null -> "Available when the stencil is made."
-            state.busy -> "Available when the update finishes."
+            state.busy || hasPendingDraft() -> "Available when the update finishes."
             exporting != null -> "Finishing $exporting first."
             else -> null
         }
@@ -80,7 +81,7 @@ internal class ExportController(
         scope.launch {
             try {
                 val file = withContext(Dispatchers.Default) { build(snapshot) }
-                if (state.separation !== snapshot) {
+                if (state.separation !== snapshot || state.busy || hasPendingDraft()) {
                     state.fail("The stencil changed during export. Export it again.")
                     exporting = null
                     return@launch
@@ -103,7 +104,7 @@ internal class ExportController(
         scope.launch {
             try {
                 val file = withContext(Dispatchers.Default) { RasterExports.stencilPack(snapshot) }
-                if (state.separation !== snapshot) state.fail("The stencil changed before sharing. Share it again.")
+                if (state.separation !== snapshot || state.busy || hasPendingDraft()) state.fail("The stencil changed before sharing. Share it again.")
                 else sharer.share(file)
             } catch (error: Exception) {
                 state.fail("StencilPack sharing failed: " + (error.message ?: "unknown error"))
@@ -115,11 +116,13 @@ internal class ExportController(
 }
 
 @Composable
-internal fun rememberExportController(state: StencilState): ExportController {
+internal fun rememberExportController(state: StencilState, ui: StudioUi): ExportController {
     val saver = rememberFileSaver()
     val sharer = rememberStencilPackSharer()
     val scope = rememberCoroutineScope()
-    return remember(state, saver, sharer, scope) { ExportController(state, saver, sharer, scope) }
+    return remember(state, ui, saver, sharer, scope) {
+        ExportController(state, saver, sharer, scope) { ui.pendingArtDrafts(state) }
+    }
 }
 
 /** Says why an export is held back. A blocked Save shakes, then carries the person here. */
@@ -166,13 +169,15 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                 combined?.let { argbToImageBitmap(it.render(), it.width, it.height) }
             }
             // Export settings must not hide the complete artwork, even when exporting only one sheet.
-            if (combinedBitmap != null) {
+            val displayBitmap = combinedBitmap ?: state.provisionalComposite
+            if (displayBitmap != null) {
                 var enlarged by remember { mutableStateOf(false) }
-                Image(combinedBitmap, contentDescription = "Combined stencil export preview",
+                Image(displayBitmap, contentDescription = if (combinedBitmap == null) "Provisional stencil — not exportable" else "Combined stencil export preview",
                     modifier = Modifier.fillMaxWidth().height(if (enlarged) 180.dp else 72.dp)
                         .clickable(role = Role.Button, onClickLabel = "Resize combined preview") { enlarged = !enlarged },
                     contentScale = ContentScale.Fit)
-                if (state.updating) Hint("Last combined stencil — updating")
+                if (combinedBitmap == null) Hint("Provisional stencil — not exportable")
+                else if (state.busy || ui.pendingArtDrafts(state)) Hint("Last combined stencil — updating")
             }
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -197,7 +202,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     ExportFormat.PACK -> Hint("A StencilPack holds every layer in paint order, for Graffux and GraffitiXR.")
                     ExportFormat.PRINT -> {
                         SizeSection(state, ui)
-                        PrintSection(state, print, printWidthMm.toDouble(), onWidth = { printWidthMm = it.toFloat() })
+                        PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) })
                     }
                     ExportFormat.CUTTER -> {
                         SizeSection(state, ui)
@@ -259,7 +264,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
 @Composable
 private fun SizeSection(state: StencilState, ui: StudioUi) = with(ui) {
     Section("Size") {
-        ScrubField("Width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { printWidthMm = it }
+        ScrubField("Width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
         state.separation?.let { stencil ->
             val heightMm = printWidthMm * stencil.height / stencil.width
             Hint("${printWidthMm.roundToInt()} × ${heightMm.roundToInt()} mm · " +

@@ -121,6 +121,15 @@ class StencilState(
      * millimetres, so a different width needs a regenerate; the Check view always uses the live width.
      */
     var printWidthMm: Double = 203.2
+        private set
+
+    /** Change physical scale and immediately invalidate the previous cut plan. */
+    fun updatePrintWidth(next: Double) {
+        if (!next.isFinite() || next <= 0.0 || next == printWidthMm) return
+        printWidthMm = next
+        // Keep a late paint replacement only if the replanned mask still matches exactly.
+        remake(settle = true, restoring = true)
+    }
 
     /** The selected pixel width of ribbon marks. Retained when switching back to Classic. */
     var strokeWidthPixels: Int by mutableStateOf(StrokeStyler.DEFAULT_BRUSH_WIDTH_PIXELS)
@@ -508,7 +517,7 @@ class StencilState(
 
     /** Commit the draft once; never regenerate on brush motion. */
     fun updateDepthEdits(expectedSource: RgbaImage, next: DepthEdits) {
-        if (source !== expectedSource || busy || depthMap == null || next == depthEdits) return
+        if (source !== expectedSource || depthMap == null || next == depthEdits) return
         depthEdits = next.copy(strokes = next.strokes.map { it.copy(points = it.points.toList()) })
         remake(settle = false)
     }
@@ -543,14 +552,14 @@ class StencilState(
 
     /** Replace the protected areas (paint, erase, or an empty list to clear) and remake. */
     fun updateProtect(strokes: List<MaskStroke>) {
-        if (source == null || busy || strokes == protectStrokes) return
+        if (source == null || strokes == protectStrokes) return
         protectStrokes = strokes.map { it.copy(points = it.points.toList()) }
         remake(settle = false)
     }
 
     /** Commit a batch of brush edits; regeneration immediately invalidates the old stencil. */
     fun updateMaskEdits(expectedSource: RgbaImage, strokes: List<MaskStroke>) {
-        if (source !== expectedSource || !removeBackground || busy || strokes == maskStrokes) return
+        if (source !== expectedSource || !removeBackground || strokes == maskStrokes) return
         maskStrokes = strokes.map { it.copy(points = it.points.toList()) }
         remake(settle = false)
     }
@@ -584,6 +593,10 @@ class StencilState(
 
     /** The stencil made from the masked, optionally relit source with the active mode's settings, or null while pending. */
     var separation: Separation? by mutableStateOf(null)
+        private set
+
+    /** Display-only initial composite. It is never a committed separation or an export input. */
+    var provisionalComposite: ImageBitmap? by mutableStateOf(null)
         private set
 
     /** The sheet on show, as an index into the separation's sheets; null shows the finished piece. */
@@ -663,7 +676,16 @@ class StencilState(
     }
 
     /** Restore validated authoring state before starting exactly one new generation. */
-    internal fun restoreCheckpoint(saved: StencilSnapshot) {
+    internal fun restoreCheckpoint(saved: StencilSnapshot, widthMm: Double = printWidthMm) {
+        require(widthMm.isFinite() && widthMm > 0.0)
+        printWidthMm = widthMm
+        if (source !== saved.source) {
+            depthMap = null
+            depthAttempted = false
+            depthError = null
+            cutOut = null
+            isolationTried = false
+        }
         source = saved.source
         mode = saved.mode
         progressive = saved.progressive
@@ -1075,6 +1097,7 @@ class StencilState(
             processed = null
             frame = null
             separation = null
+            provisionalComposite = null
             paintLayers = emptyList()
         }
         // Never blocking: the first load of an image shows its progress in place, like any update.
@@ -1101,6 +1124,17 @@ class StencilState(
                 delay(1) // Allow the busy indicator to paint before inference in the browser.
                 profileStage("settle_ms")
                 val notes = ArrayList<String>()
+                // Give a new project a real paint composite before optional model acquisition.
+                // No physical cuts, masks, prepared image or export state are published here.
+                if (wantedProgressive && separation == null && !wantedPaint.snapped) {
+                    val candidate = try {
+                        withContext(Dispatchers.Default) { initialComposite(image, wantedMode, wantedTone, wantedColor, wantedCrop) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) { null }
+                    if (generation != request) return@launch
+                    if (candidate != null) provisionalComposite = argbToImageBitmap(candidate.pixels, candidate.width, candidate.height)
+                }
                 val needsDepth = requestDepth || wantedDepthRequest || wantedLighting.enabled || wantedFlatLighting.enabled ||
                     (remove && assist && !image.hasTransparency())
                 if (needsDepth && depthMap == null && !depthAttempted) {
@@ -1325,6 +1359,7 @@ class StencilState(
                     processed = lit
                     frame = drawn
                     separation = output
+                    provisionalComposite = null
                     // A colour image can make fewer sheets than asked: keep the shown one in range.
                     shownSheet = shownSheet?.takeIf { it < output.sheets.size }
                     message = notes.joinToString(" ").ifEmpty { null }
@@ -1371,6 +1406,25 @@ class StencilState(
                 }
             }
         }
+    }
+
+    /**
+     * Initial source-based candidate, using the fine hierarchy without smoothing or physical
+     * repairs. The full evaluation always follows. Explicit palette colours remain exact.
+     * Never assign the returned pixels to [separation], even if inference later fails.
+     */
+    private fun initialComposite(
+        image: RgbaImage, mode: SeparationMode, tone: TonalParams, colour: ColorParams, crop: CropRect?,
+    ): RgbaImage? {
+        val box = crop?.within(image.width, image.height)
+        val input = box?.let { Framing.keepInside(image, it) } ?: image
+        val candidate = when (mode) {
+            SeparationMode.TONE -> TonalSeparator.separate(input, tone.copy(smoothing = 1, closing = 1), progressive = true)?.separation
+            SeparationMode.COLOUR -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true)?.separation
+        } ?: return null
+        val excluded = Framing.outside(input.width, input.height, box)
+        val result = if (excluded == null) candidate else candidate.excluding(excluded)
+        return RgbaImage(result.width, result.height, result.render())
     }
 
     private fun RgbaImage.hasTransparency(): Boolean = pixels.any { it ushr 24 != 0xFF }

@@ -51,7 +51,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -189,12 +188,11 @@ fun App() {
         val state = remember { StencilState(scope, SubjectIsolator(models), DepthEstimator(models), catalogueLoader, store, models) }
         uncaught.sink = state::fail
         val ui = remember { StudioUi() }
-        SideEffect { state.printWidthMm = ui.printWidthMm.toDouble() }
         val history = remember { EditHistory<StencilSnapshot>() }
         val workspace = rememberWorkspaceStore()
         val saver = remember(workspace) { WorkspaceSaver(workspace) }
         val library = remember(workspace) { ProjectLibrary(workspace) }
-        val exports = rememberExportController(state)
+        val exports = rememberExportController(state, ui)
         val flushRequests = remember { Channel<Unit>(Channel.CONFLATED) }
         OnAppBackground { flushRequests.trySend(Unit) }
         var ready by remember { mutableStateOf(false) }
@@ -212,7 +210,7 @@ fun App() {
                 if (loaded != null) {
                     loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
                     ui.restore(loaded.snapshot.ui)
-                    state.restoreCheckpoint(loaded.snapshot.stencil)
+                    state.restoreCheckpoint(loaded.snapshot.stencil, ui.printWidthMm.toDouble())
                     ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -241,20 +239,20 @@ fun App() {
             }
         }
         // Mask and depth corrections apply as they are made; there is no Apply button to forget.
-        LaunchedEffect(ui.maskDraft, state.busy, state.source, state.removeBackground) {
+        LaunchedEffect(ui.maskDraft, state.source, state.removeBackground) {
             val source = state.source ?: return@LaunchedEffect
-            if (ui.maskDraft == state.maskStrokes || state.busy || !state.removeBackground) return@LaunchedEffect
+            if (ui.maskDraft == state.maskStrokes || !state.removeBackground) return@LaunchedEffect
             delay(EDIT_SETTLE_MS)
             state.updateMaskEdits(source, ui.maskDraft)
         }
-        LaunchedEffect(ui.protectDraft, state.busy, state.source) {
-            if (state.source == null || ui.protectDraft == state.protectStrokes || state.busy) return@LaunchedEffect
+        LaunchedEffect(ui.protectDraft, state.source) {
+            if (state.source == null || ui.protectDraft == state.protectStrokes) return@LaunchedEffect
             delay(EDIT_SETTLE_MS)
             state.updateProtect(ui.protectDraft)
         }
-        LaunchedEffect(ui.depthDraft, state.busy, state.source, state.inferredDepth) {
+        LaunchedEffect(ui.depthDraft, state.source, state.inferredDepth) {
             val source = state.source ?: return@LaunchedEffect
-            if (ui.depthDraft == state.depthEdits || state.busy || state.inferredDepth == null) return@LaunchedEffect
+            if (ui.depthDraft == state.depthEdits || state.inferredDepth == null) return@LaunchedEffect
             delay(EDIT_SETTLE_MS)
             state.updateDepthEdits(source, ui.depthDraft)
         }
@@ -315,7 +313,7 @@ fun App() {
                     val loaded = library.load(entry.id)
                     loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
                     ui.restore(loaded.snapshot.ui)
-                    state.restoreCheckpoint(loaded.snapshot.stencil)
+                    state.restoreCheckpoint(loaded.snapshot.stencil, ui.printWidthMm.toDouble())
                     ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                     startOver(loaded.snapshot.stencil)
                     kept = loaded.snapshot.stencil.authored()
@@ -661,6 +659,15 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     // While the stencil is remade the last picture stays up rather than flashing to the original.
     var lastResult by remember(source) { mutableStateOf<ImageBitmap?>(null) }
     composite?.let { lastResult = it }
+    val provisional = state.provisionalComposite
+    val reference = composite ?: lastResult ?: provisional
+    val pending = ui.pendingArtDrafts(state)
+    val referenceLabel = when {
+        composite == null && lastResult == null && provisional != null -> "Provisional stencil"
+        composite == null && lastResult != null -> "Last combined stencil"
+        state.busy || pending -> "Last combined stencil"
+        else -> "Combined stencil"
+    }
     var lastPrepared by remember(source) { mutableStateOf<ImageBitmap?>(null) }
     prepared?.let { lastPrepared = it }
     var liveStroke by remember(source, ui.tool, ui.depthEditing, ui.protecting) { mutableStateOf(emptyList<MaskPoint>()) }
@@ -755,7 +762,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                     argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
                 }
             }
-            after = bitmap ?: composite ?: lastResult ?: sourceBitmap
+            after = bitmap ?: reference ?: sourceBitmap
             label = if (bitmap != null && sheet != null) "Sheet ${sheet + 1} cut risks" else "Cut risks pending — combined reference"
         }
         WorkspaceView.PREPARED -> {
@@ -778,15 +785,14 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
         }
         WorkspaceView.LAYERS -> {
-            after = sheetBitmap ?: composite ?: lastResult ?: sourceBitmap
-            label = if (sheetBitmap != null && sheet != null) "Sheet ${sheet + 1}" else "Combined stencil"
+            after = sheetBitmap ?: reference ?: sourceBitmap
+            label = if (sheetBitmap != null && sheet != null) "Sheet ${sheet + 1}" else if (reference != null) referenceLabel else "Original picture — stencil pending"
         }
         WorkspaceView.PREVIEW -> {
-            after = composite ?: lastResult ?: sourceBitmap
+            after = reference ?: sourceBitmap
             label = when {
                 ui.wipe >= 1f -> "Original picture"
-                composite != null -> "Combined stencil"
-                lastResult != null -> "Last combined stencil"
+                reference != null -> referenceLabel
                 else -> "Original picture — stencil pending"
             }
         }
@@ -902,7 +908,6 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             modifier = Modifier.fillMaxSize(),
         )
         if (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f) {
-            val reference = composite ?: lastResult
             // Keep the complete artwork present without replacing the selected diagnostic or tool.
             if (reference != null) Column(
                 Modifier.align(Alignment.BottomStart).padding(Space.xs).width(112.dp)
@@ -913,11 +918,11 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Image(reference, contentDescription = null, modifier = Modifier.fillMaxWidth().height(80.dp), contentScale = ContentScale.Fit)
-                Text(if (composite == null || state.updating) "Combined (updating)" else "Combined", style = MaterialTheme.typography.labelSmall)
+                Text(referenceLabel, style = MaterialTheme.typography.labelSmall)
             }
         }
         if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight)
-        CanvasStatus(state, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
+        CanvasStatus(state, ui, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
 }
@@ -940,16 +945,22 @@ private const val LIVE_PREVIEW_MS = 40L
  * what the export is waiting for.
  */
 @Composable
-private fun CanvasStatus(state: StencilState, modifier: Modifier) {
+private fun CanvasStatus(state: StencilState, ui: StudioUi, modifier: Modifier) {
     val text = when {
         state.updating -> "Updating stencil ${(state.processingProgress.coerceIn(0f, 1f) * 100).roundToInt()}%"
         state.busy -> "Working…"
+        ui.pendingArtDrafts(state) -> "Updating stencil"
+        state.separation == null && state.message != null -> "No completed stencil"
         state.separation == null -> "Making the stencil…"
         else -> null
     }
     Column(modifier.conveyGateLocation(conveyGateOf(EXPORT_GATE, false)),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         MessageNote(state)
+        if (state.separation == null && state.provisionalComposite != null)
+            Text("Provisional stencil · before isolation, lighting and cut planning",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = .9f)).padding(Space.xs))
         if (text != null) Text(
             text,
             style = MaterialTheme.typography.labelMedium,
@@ -986,7 +997,7 @@ private fun ZoomControls(ui: StudioUi, imageW: Int, imageH: Int, modifier: Modif
     }
 }
 
-/** Views are contextual; the one canvas shows whichever the active tool asks for. Saved with the work. */
+/** Explicit views, independent of the active tool. Saved with the work. */
 internal enum class WorkspaceView(val label: String) {
     PREVIEW("Preview"), PREPARED("Prepared"), MASKING("Masking"), LAYERS("Sheets"),
     DEPTH("Depth"), FALSE_COLOUR("False colour"), SHADED("Shaded relief"),
@@ -1054,6 +1065,20 @@ internal class StudioUi {
     var advanced: Set<StudioTool> by mutableStateOf(emptySet())
     /** The cut-risk check of the shown sheet, made on demand. */
     var inspection: Result<CutInspection>? by mutableStateOf(null)
+
+    /** True from the first draft change, before the debounce commits it to the evaluator. */
+    fun pendingArtDrafts(state: StencilState): Boolean = state.source != null && (
+        (state.removeBackground && maskDraft != state.maskStrokes) ||
+            protectDraft != state.protectStrokes ||
+            (state.inferredDepth != null && depthDraft != state.depthEdits)
+        )
+
+    /** Set both the persisted UI scale and the evaluator input in the same edit. */
+    fun setPrintWidth(state: StencilState, width: Float) {
+        if (!width.isFinite() || width <= 0f) return
+        printWidthMm = width
+        state.updatePrintWidth(width.toDouble())
+    }
 
     /** Changing tools never changes the selected picture, layer, comparison or zoom. */
     fun openTool(next: StudioTool) {

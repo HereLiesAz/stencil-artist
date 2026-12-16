@@ -34,6 +34,14 @@ class PipelineOrderTest {
         }
     }
 
+    @Test fun provisionalCompositeIsCalculatedBeforeInferenceAndNeverBecomesCommittedCuts() {
+        val candidate = at("initialComposite(image, wantedMode")
+        val inference = at("depthEstimator.estimate(image)")
+        assertTrue(candidate < inference)
+        assertTrue(at("provisionalComposite = argbToImageBitmap(candidate.pixels") < inference)
+        assertTrue(at("separation = output") > at("profileStage(\"separation_ms\")"))
+    }
+
     @Test fun theCropAndTheFrameAreFixedBeforeLayersAreMade() {
         val crop = at("Framing.keepInside(corrected")
         val frame = at("Framing.frame(litFull")
