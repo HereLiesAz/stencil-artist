@@ -122,6 +122,21 @@ class SeparationTest {
     }
 
     @Test
+    fun cumulativePaintingShowsTheActualEarlierOpeningsIncludingHiddenUnderpaint() {
+        val s = Separation.fromMasks(5, 1, listOf(Sheet(black), Sheet(grey), Sheet(white)), listOf(
+            booleanArrayOf(true, true, false, false, false),
+            booleanArrayOf(false, true, false, true, false),
+            booleanArrayOf(true, false, true, true, false),
+        ))
+        assertContentEquals(intArrayOf(black, black, 0, 0, 0), s.renderThrough(0))
+        assertContentEquals(intArrayOf(black, grey, 0, grey, 0), s.renderThrough(1))
+        assertContentEquals(intArrayOf(white, grey, white, white, 0), s.renderThrough(2))
+        assertContentEquals(intArrayOf(0, black, grey, grey), three(listOf(black, grey, white)).renderThrough(1))
+        assertFailsWith<IllegalArgumentException> { s.renderThrough(-1) }
+        assertFailsWith<IllegalArgumentException> { s.renderThrough(3) }
+    }
+
+    @Test
     fun independentMasksAreDefensivelyCopiedAndRequireValidDimensions() {
         val input = booleanArrayOf(true, false)
         val s = Separation.fromMasks(2, 1, listOf(Sheet(black)), listOf(input))

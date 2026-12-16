@@ -25,6 +25,8 @@ with `-PpaintsLicenceCleared=false`.
   tools holds only the active tool's controls; rarely used ones (depth, 3D relief, smoothing, paint
   order) sit under **Advanced**. New artwork opens on the full combined stencil. The 1 / 2 / 1/2
   controls select original, combined, or side-by-side; switching tools does not change this choice.
+  The global Views selector works with every tool. Sheets and Paint progression use the actual
+  ordered cuts; Compare with stencil puts a frontal diagnostic beside the combined artwork.
   Diagnostic views keep a combined reference that returns to the full artwork on tap. Frontal
   views share source coordinates (the actual printed/exported sheets remain framed).
   New free-paint projects get a labelled provisional stencil before model acquisition, then the

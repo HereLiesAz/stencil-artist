@@ -537,7 +537,8 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
         }
     }
     if (stencil == null) { Hint("Making the stencil…"); return@with }
-    SheetStrip(stencil.sheets, state.shownSheet, state::show)
+    // The global strip supplies sheet selection in all sheet-specific views.
+    if (!shown.usesSheet) SheetStrip(stencil.sheets, state.shownSheet, state::show)
     if (shown == WorkspaceView.CUT_RISKS) {
         if (state.shownSheet == null) Hint("Choose a sheet to check.")
         ScrubField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }

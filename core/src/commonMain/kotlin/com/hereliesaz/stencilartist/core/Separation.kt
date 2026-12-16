@@ -77,6 +77,30 @@ class Separation(
         return IntArray(index.size) { if (covers(sheet, it, coverage)) color else 0 }
     }
 
+    /**
+     * The painting after applying sheets 0 through [through], inclusive, in their actual order.
+     * Earlier stock and concealed openings come from the real cuts, not a truncated visible rank.
+     * Like [render], this is a flat-paint approximation; supplied ARGB is preserved.
+     * Only one output raster is allocated, even for a large stack.
+     */
+    fun renderThrough(through: Int): IntArray {
+        require(through in sheets.indices) { "no sheet $through in a ${sheets.size}-sheet stencil" }
+        if (through == sheets.lastIndex) return render()
+        return IntArray(index.size) { pixel ->
+            val last = index[pixel]
+            when {
+                last == NONE -> 0
+                last <= through -> sheets[last].color
+                independentMasks == null -> sheets[through].color
+                else -> {
+                    var earlier = through
+                    while (earlier >= 0 && !covers(earlier, pixel)) earlier--
+                    if (earlier < 0) 0 else sheets[earlier].color
+                }
+            }
+        }
+    }
+
     /** Recolour an existing sheet, preserving all cuts, paint order, ranks and gradient guidance.
      * A duplicate paint is valid here: the cut geometry has already been made. */
     fun withSheetColor(sheet: Int, color: Int): Separation {

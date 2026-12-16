@@ -20,18 +20,18 @@ internal enum class TutorialScreen(val id: String, val title: String, val text: 
     PROJECTS("projects", "Projects",
         "Save this version keeps a copy you can return to. Tap a saved version to open it; rename or delete it from its row."),
     SUBJECT("subject", "Subject",
-        "Cut out subject separates your subject from the backdrop. Erase and Restore brush over the picture to fix the edge; " +
-            "the area brushes take a whole connected region at once."),
+        "Work in any tool, in any order. Views and the 2 button keep the combined stencil available. " +
+            "Erase and Restore fix the subject edge; area brushes take a whole connected region at once."),
     COLOUR("colour", "Colour",
         "Choose how many sheets to cut and how the colours are split. Tap a swatch in the top bar to change that layer's paint."),
     LIGHT("light", "Light",
-        "Reshape the picture's light before it is split into sheets. Drag on the picture to move the light; " +
-            "3D relief adds shading from depth."),
+        "Aim light moves the light on any frontal view. Paint depth or protect detail with their own gestures. " +
+            "Every change updates the combined stencil; compare it with a diagnostic through Views."),
     EDGES("edges", "Edges",
         "Depth can sharpen where one shape ends and the next begins. Paint height on the depth map to correct what it got wrong."),
     CHECK("check", "Check",
-        "Pick a sheet, then Cut risks colours it from green to red by how securely each loose island is held. " +
-            "Red islands need a bridge or may fall out when cut."),
+        "Choose Sheets, Paint progression or Cut risks in Views, then pick a sheet. Progression shows the paint " +
+            "through that sheet; red cut risks indicate islands that may need a bridge. Compare against the whole piece."),
     EXPORT("export", "Export",
         "Choose a format, then save or share. PNG and PDF are for printing and tracing; cutter formats go to a cutting machine."),
 }

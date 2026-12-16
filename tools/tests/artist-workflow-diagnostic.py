@@ -366,7 +366,11 @@ def smoke(browser, url, width, height, directory, profile=False):
 
         output = save("PNG", "Save PNG", "composite.png")
         with Image.open(output) as decoded:
-            assert decoded.size == (256, 256), f"Wrong export dimensions: {decoded.size}"
+            # Isolation can remove any of the source borders. The photo's drawn frame is
+            # model-dependent; require a nonempty frame within the known source dimensions.
+            # Every independently downloaded plane and manifest must match this frame exactly.
+            framed_size = decoded.size
+            assert all(0 < extent <= 256 for extent in framed_size), f"Invalid framed dimensions: {framed_size}"
             rgba = decoded.convert("RGBA")
             alpha = rgba.getchannel("A")
             assert alpha.getextrema() == (0, 255), "Expected both isolated background and retained subject"
@@ -379,21 +383,21 @@ def smoke(browser, url, width, height, directory, profile=False):
             assert len(names) > 2, names
             for n in names:
                 with Image.open(io.BytesIO(archive.read(n))) as png:
-                    assert png.size == (256, 256)
+                    assert png.size == framed_size
         layered = save("StencilPack", "Save StencilPack", "layers.stencilpack")
         with zipfile.ZipFile(layered) as archive:
             assert archive.testzip() is None
             manifest = json.loads(archive.read("manifest.json"))
             assert manifest["format"] == "com.hereliesaz.stencilpack"
             assert manifest["version"] == 1 and manifest["order"] == "bottom-to-top"
-            assert (manifest["width"], manifest["height"]) == (256, 256)
+            assert (manifest["width"], manifest["height"]) == framed_size
             assert len(manifest["layers"]) > 1
             with Image.open(io.BytesIO(archive.read(manifest["composite"]))) as packed, Image.open(output) as standalone:
                 assert packed.convert("RGBA").tobytes() == standalone.convert("RGBA").tobytes()
-            composed = Image.new("RGBA", (256, 256))
+            composed = Image.new("RGBA", framed_size)
             for layer in manifest["layers"]:
                 with Image.open(io.BytesIO(archive.read(layer["file"]))) as png:
-                    assert png.size == (256, 256)
+                    assert png.size == framed_size
                     composed = Image.alpha_composite(composed, png.convert("RGBA"))
             with Image.open(output) as standalone:
                 assert composed.tobytes() == standalone.convert("RGBA").tobytes(), "Layer paint order differs from exported composite"

@@ -397,6 +397,7 @@ private fun Studio(
         val trayMax = maxHeight * .42f
         Column(Modifier.fillMaxSize()) {
             TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
+            GlobalViewBar(state, ui)
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
@@ -600,6 +601,44 @@ private const val MESSAGE_SHOWN_MS = 4_500L
 /** How long the same message stays quiet after it has been shown. */
 private const val MESSAGE_COOLDOWN_MS = 120_000L
 
+/**
+ * Global display controls: reachable with every tool, with actual-sheet selection independent
+ * of the palette editor. A diagnostic may be compared against the combined paint at any time.
+ */
+@Composable
+private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
+    var expanded by remember { mutableStateOf(false) }
+    val stencil = state.separation
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            Box {
+                Choice("Views", expanded) { expanded = !expanded }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    for (option in WorkspaceView.entries) {
+                        DropdownMenuItem(
+                            text = { Text("View " + option.label.lowercase()) },
+                            onClick = {
+                                ui.selectView(option)
+                                if (option == WorkspaceView.CUT_RISKS && state.shownSheet == null &&
+                                    stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
+                                expanded = false
+                            },
+                        )
+                    }
+                }
+            }
+            Text(ui.view.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            if (ui.view.frontal && ui.view != WorkspaceView.PREVIEW) {
+                Choice("Compare with stencil", ui.compareCombined) { ui.compareCombined = !ui.compareCombined }
+            }
+        }
+        if (stencil != null && ui.view.usesSheet) {
+            SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true)
+        }
+    }
+}
+
 /** The five tools as a row of tabs. */
 @Composable
 private fun ToolBar(ui: StudioUi) {
@@ -644,8 +683,9 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         }
     }
     val sheetBitmap = remember(source, stencil, frame, sheet, shown) {
-        if (shown == WorkspaceView.LAYERS && stencil != null && sheet != null) {
-            val aligned = Framing.inSource(RgbaImage(stencil.width, stencil.height, stencil.render(sheet)), frame, source.width, source.height)
+        if ((shown == WorkspaceView.LAYERS || shown == WorkspaceView.PROGRESSION) && stencil != null && sheet != null) {
+            val pixels = if (shown == WorkspaceView.PROGRESSION) stencil.renderThrough(sheet) else stencil.render(sheet)
+            val aligned = Framing.inSource(RgbaImage(stencil.width, stencil.height, pixels), frame, source.width, source.height)
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         } else null
     }
@@ -686,7 +726,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     var label: String
     var width = source.width
     var height = source.height
-    val frontal = shown != WorkspaceView.ORBIT && shown != WorkspaceView.OCCLUSION
+    val frontal = shown.frontal
     val maskBrush = MaskBrush.of(ui.maskRestore, ui.maskRegion)
     val maskEditing = ui.tool == StudioTool.SUBJECT && state.removeBackground && state.automaticMask != null && !ui.cropping
     val depthEditing = ui.tool == StudioTool.LIGHT && ui.depthEditing && state.inferredDepth != null && state.depthSubject != null
@@ -784,9 +824,11 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 label = "Protected detail"
             }
         }
-        WorkspaceView.LAYERS -> {
+        WorkspaceView.LAYERS, WorkspaceView.PROGRESSION -> {
             after = sheetBitmap ?: reference ?: sourceBitmap
-            label = if (sheetBitmap != null && sheet != null) "Sheet ${sheet + 1}" else if (reference != null) referenceLabel else "Original picture — stencil pending"
+            label = if (sheetBitmap != null && sheet != null) {
+                if (shown == WorkspaceView.PROGRESSION) "Painted through sheet ${sheet + 1}" else "Sheet ${sheet + 1}"
+            } else if (reference != null) referenceLabel else "Original picture — stencil pending"
         }
         WorkspaceView.PREVIEW -> {
             after = reference ?: sourceBitmap
@@ -854,7 +896,10 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     }
     // Frontal images use the whole source extent. Orbit is a separate projection.
     after?.let { width = it.width; height = it.height }
-    val before = if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
+    val compare = frontal && shown != WorkspaceView.PREVIEW && ui.compareCombined && reference != null
+    val before = if (compare) reference else if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
+    val beforeLabel = if (compare) referenceLabel else "Original"
+    val fraction = if (compare) .5f else ui.wipe
 
     // The light guide shows while the light is being moved.
     var adjusting by remember { mutableStateOf(false) }
@@ -881,22 +926,22 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         if (state.updating) ConveyYield.Determinate(state.processingProgress) else ConveyYield.Idle,
         fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
     )) {
-        if (CanvasGeometry.sideBySide(ui.wipe, before != null)) {
+        if (CanvasGeometry.sideBySide(fraction, before != null)) {
             // 1/2: the original and the result as two whole, labelled pictures under one zoom and pan, so a detail
             // found on one side is the same detail on the other. Painting, light and colour tools act on the result.
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     StudioCanvas(
-                        after = before, before = null, imageW = width, imageH = height, label = "Original", gesture = CanvasGesture.Pan,
-                        wipe = 0f, onWipe = {}, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
+                        after = before, before = null, imageW = width, imageH = height, label = beforeLabel, gesture = CanvasGesture.Pan,
+                        wipe = 0f, onWipe = {}, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    PaneLabel("Original", Modifier.align(Alignment.TopStart))
+                    PaneLabel(beforeLabel, Modifier.align(Alignment.TopStart))
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     StudioCanvas(
                         after = after, before = null, imageW = width, imageH = height, label = label, gesture = gesture,
-                        wipe = 0f, onWipe = {}, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
+                        wipe = 0f, onWipe = {}, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
                         modifier = Modifier.fillMaxSize(),
                     )
                     PaneLabel(label, Modifier.align(Alignment.TopStart))
@@ -904,10 +949,10 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
         } else StudioCanvas(
             after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
-            wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.canvasView, onView = { ui.canvasView = it },
+            wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
             modifier = Modifier.fillMaxSize(),
         )
-        if (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f) {
+        if (!compare && (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f)) {
             // Keep the complete artwork present without replacing the selected diagnostic or tool.
             if (reference != null) Column(
                 Modifier.align(Alignment.BottomStart).padding(Space.xs).width(112.dp)
@@ -977,10 +1022,10 @@ private fun CanvasStatus(state: StencilState, ui: StudioUi, modifier: Modifier) 
 @Composable
 private fun ZoomControls(ui: StudioUi, imageW: Int, imageH: Int, modifier: Modifier) {
     var bounds by remember { mutableStateOf(IntSize.Zero) }
-    val zoom = ui.canvasView.scale
+    val zoom = ui.activeCanvasView.scale
     fun zoomTo(target: Float) {
         val (cw, ch) = CanvasGeometry.fitted(imageW, imageH, bounds.width.toFloat(), bounds.height.toFloat())
-        ui.canvasView = ui.canvasView.zoomedAbout(0f, 0f, target / zoom, cw, ch, bounds.width.toFloat(), bounds.height.toFloat())
+        ui.activeCanvasView = ui.activeCanvasView.zoomedAbout(0f, 0f, target / zoom, cw, ch, bounds.width.toFloat(), bounds.height.toFloat())
     }
     Box(Modifier.fillMaxSize().onSizeChanged { bounds = it })
     Row(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f)),
@@ -1001,7 +1046,13 @@ private fun ZoomControls(ui: StudioUi, imageW: Int, imageH: Int, modifier: Modif
 internal enum class WorkspaceView(val label: String) {
     PREVIEW("Preview"), PREPARED("Prepared"), MASKING("Masking"), LAYERS("Sheets"),
     DEPTH("Depth"), FALSE_COLOUR("False colour"), SHADED("Shaded relief"),
-    ORBIT("Orbit"), OCCLUSION("Occlusion"), CUT_RISKS("Cut risks"),
+    ORBIT("Orbit"), OCCLUSION("Occlusion"), CUT_RISKS("Cut risks"), PROGRESSION("Paint progression");
+
+    /** Orbit and occlusion are separate projections and cannot share source-space gestures. */
+    val frontal: Boolean get() = this != ORBIT && this != OCCLUSION
+
+    /** Views that use the selected actual sheet rather than the palette editor's selection. */
+    val usesSheet: Boolean get() = this == LAYERS || this == CUT_RISKS || this == PROGRESSION
 }
 
 /** One owner for drafts and studio choices, independent of screen size or active tool. */
@@ -1057,6 +1108,13 @@ internal class StudioUi {
     var protectRadius: Float by mutableStateOf(1f)
     var protectDraft: List<MaskStroke> by mutableStateOf(emptyList())
     var canvasView: ViewTransform by mutableStateOf(ViewTransform.Identity)
+    /** Orbit magnification and pan must never move the frontal artwork or its saved focus. */
+    var orbitView: ViewTransform by mutableStateOf(ViewTransform.Identity)
+    var activeCanvasView: ViewTransform
+        get() = if (view.frontal) canvasView else orbitView
+        set(value) { if (view.frontal) canvasView = value else orbitView = value }
+    /** Side-by-side full artwork with the selected frontal diagnostic, without changing tools. */
+    var compareCombined: Boolean by mutableStateOf(false)
     var exportOpen: Boolean by mutableStateOf(false)
     var exportFormat: ExportFormat by mutableStateOf(ExportFormat.PNG)
     var exportOneSheet: Boolean by mutableStateOf(false)
@@ -1089,6 +1147,7 @@ internal class StudioUi {
     fun selectView(next: WorkspaceView, originalFraction: Float = 0f) {
         view = next
         wipe = originalFraction.coerceIn(0f, 1f)
+        compareCombined = false
     }
 
     fun newImage(image: RgbaImage) {
@@ -1099,7 +1158,7 @@ internal class StudioUi {
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
         maskRestore = false; maskOverlay = true; maskRegion = true; depthMode = DepthBrush.RAISE
-        yaw = 35f; pitch = 20f
+        yaw = 35f; pitch = 20f; orbitView = ViewTransform.Identity
         exportOpen = false; exportOneSheet = false; inspection = null
     }
 
@@ -1121,6 +1180,7 @@ internal class StudioUi {
         // Older saves name one of ten stages; each maps onto the tool that now holds its controls.
         step = StudioTool.ofStep(saved.step).step
         selectView(saved.view)
+        orbitView = ViewTransform.Identity
         depthEditing = tool == StudioTool.LIGHT && saved.view in DEPTH_VIEWS
         protecting = false; cropping = false; editingLayer = null
         maskDraft = saved.maskDraft

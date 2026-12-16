@@ -182,15 +182,29 @@ def smoke(browser, url, width, height, directory, profile=False):
             click(page, f"{tool} tool")
             page.wait_for_timeout(500)
             page.screenshot(path=directory / f"{label}-tool-{tool.lower()}.png")
+        # View selection is global and must survive switching tools. Actual sheet progression
+        # is reachable without going to Check and must retain a complete comparison.
+        click(page, "Subject tool")
+        page.get_by_text("Views", exact=True).click()
+        page.get_by_text("View paint progression", exact=True).click()
+        page.get_by_label("Sheet 1 of 2", exact=True).click()
+        page.get_by_text("Compare with stencil", exact=True).click()
+        click(page, "Light tool")
+        expect(page.get_by_label("Combined stencil", exact=True).first).to_be_visible(timeout=10000)
+        expect(page.get_by_label("Painted through sheet 1", exact=True).first).to_be_visible(timeout=10000)
+        page.screenshot(path=directory / f"{label}-progression.png")
+        click(page, "2, Stencil")
         output = directory / f"{label}-composite.png"
         export_png(page).save_as(output)
         with Image.open(output) as decoded:
-            assert decoded.size == (80, 48), f"Wrong export dimensions: {decoded.size}"
+            # Fixture occupies x=[8,72), y=[8,40); the documented five-pixel
+            # framing margin gives x=[3,77), y=[3,45). Export is not source extent.
+            assert decoded.size == (74, 42), f"Wrong framed export dimensions: {decoded.size}"
             rgba = decoded.convert("RGBA")
             assert rgba.getpixel((0, 0))[3] == 0, "Exterior became opaque"
-            assert rgba.getpixel((18, 24))[3] != 0, "Left subject disappeared"
-            assert rgba.getpixel((56, 24))[3] != 0, "Right subject disappeared"
-            assert rgba.getpixel((18, 24)) != rgba.getpixel((56, 24)), "Distinct regions collapsed"
+            assert rgba.getpixel((15, 21))[3] != 0, "Left subject disappeared"
+            assert rgba.getpixel((53, 21))[3] != 0, "Right subject disappeared"
+            assert rgba.getpixel((15, 21)) != rgba.getpixel((53, 21)), "Distinct regions collapsed"
         page.screenshot(path=directory / f"{label}-images.png")
         # Observe the persisted checkpoint through the real storage transaction; do not assume
         # that completion of a download implies the asynchronously saved stage is committed.

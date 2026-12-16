@@ -52,6 +52,29 @@ class StudioToolsTest {
         assertEquals(2, ui.editingLayer)
     }
 
+    @Test fun orbitNavigationNeverMovesTheFrontalArtworkAndToolsRetainComparison() {
+        val ui = StudioUi()
+        val front = com.hereliesaz.stencilartist.core.ViewTransform(2f, 9f, -6f)
+        val orbit = com.hereliesaz.stencilartist.core.ViewTransform(3f, -5f, 8f)
+        ui.activeCanvasView = front
+        ui.selectView(WorkspaceView.ORBIT)
+        ui.activeCanvasView = orbit
+        ui.selectView(WorkspaceView.PROGRESSION)
+        assertEquals(front, ui.activeCanvasView)
+        assertTrue(ui.view.usesSheet)
+        ui.compareCombined = true
+        ui.openTool(StudioTool.SUBJECT)
+        assertTrue(ui.compareCombined)
+        assertEquals(WorkspaceView.PROGRESSION, ui.view)
+        ui.selectView(WorkspaceView.OCCLUSION)
+        assertEquals(orbit, ui.activeCanvasView)
+        assertFalse(ui.view.frontal)
+        assertEquals(front, ui.canvasView)
+        ui.selectView(WorkspaceView.PREVIEW)
+        assertEquals(front, ui.activeCanvasView)
+        assertFalse(ui.compareCombined)
+    }
+
     @Test fun aNewImageStartsOnTheCombinedView() {
         val ui = StudioUi()
         ui.selectView(WorkspaceView.DEPTH)
