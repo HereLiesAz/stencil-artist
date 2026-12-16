@@ -12,7 +12,7 @@ class ConsolidationQualityTest {
     fun flatSourceReconstructsExactlyAndKeepsEveryPixelOpaque() {
         val source = flatRegions(distinctColors(4), columns = 2, cell = 8)
         val stencil = assertNotNull(
-            ColorSeparator.separate(source, ColorParams(sheets = 4), progressive = true),
+            ColorSeparator.separate(source, ColorParams(sheets = 4, smoothing = 1, closing = 1), progressive = true),
         ).separation
         val q = ConsolidationQuality.reconstructionError(source, stencil)
         assertEquals(source.width * source.height, q.comparedPixels)
