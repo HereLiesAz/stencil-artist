@@ -32,6 +32,10 @@ with `-PpaintsLicenceCleared=false`.
   New free-paint projects get a labelled provisional stencil before model acquisition, then the
   final evaluated cuts. Provisional and pending-draft results cannot be exported. Changing physical
   width regenerates the cut plan; inspection thresholds remain read-only diagnostics.
+  Risk images and legends are tied to the exact evaluated sheet and scale. Exports recheck their
+  captured artwork and relevant layout settings before handoff and after a live save chooser.
+  Blank or invalid active print/cutter fields block export rather than silently using an older number.
+  Android can recover an explicitly requested frozen export after activity or process recreation.
   Pinch or wheel to zoom, drag to pan, double tap to zoom in; the zoom pill resets the view.
   Subject strokes (Erase, Restore, Erase area, Restore area) and depth strokes draw on frontal
   views and apply on their own a moment after the stroke ends. In Light, use Aim light, Paint depth

@@ -21,10 +21,11 @@ actual fun rememberFileSaver(): FileSaver {
 
 /** The system's own "save as" dialog; the user picks where the file goes. */
 private class DialogSaver(private val scope: CoroutineScope) : FileSaver {
-    override fun save(file: ExportFile, onResult: (Boolean) -> Unit) {
+    override fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
         scope.launch {
+            if (!isCurrent()) { onResult(false); return@launch }
             val target = chooseFileToSave("Save ${file.name}", file.name)
-            if (target == null) {
+            if (target == null || !isCurrent()) {
                 onResult(false)
                 return@launch
             }
@@ -39,9 +40,11 @@ private class DialogSaver(private val scope: CoroutineScope) : FileSaver {
 @Composable
 actual fun rememberStencilPackSharer(): StencilPackSharer = remember {
     object : StencilPackSharer {
-        override suspend fun share(file: ExportFile) {
+        override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) {
             require(file.name.endsWith(".stencilpack")) { "Only StencilPack archives can be shared here" }
+            check(isCurrent()) { "The stencil changed before sharing. Share it again." }
             val target = chooseFileToSave("Save ${file.name}", file.name) ?: return
+            check(isCurrent()) { "The stencil changed before sharing. Share it again." }
             withContext(Dispatchers.IO) { writeAtomically(target, file.bytes) }
         }
     }

@@ -66,7 +66,7 @@ actual fun rememberFileSaver(): FileSaver {
 
 /** Who started which export, and whom to tell. Process-wide, because a recreated activity gets a new saver. */
 private object PendingExports {
-    class Waiting(val owner: Any, val onResult: (Boolean) -> Unit)
+    class Waiting(val owner: Any, val isCurrent: () -> Boolean, val onResult: (Boolean) -> Unit)
     val waiting = ConcurrentHashMap<String, Waiting>()
 }
 
@@ -75,7 +75,8 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
     var token: String? = null
     var setToken: (String?) -> Unit = {}
 
-    override fun save(file: ExportFile, onResult: (Boolean) -> Unit) {
+    override fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (!isCurrent()) { onResult(false); return }
         // DocumentsUI appends the canonical MIME extension if the requested filename
         // disagrees with it (e.g. stencil.plt.hpgl or stencil.gcode.txt).
         // Cutter filenames are part of their import contract. Ask Android for the
@@ -100,8 +101,16 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
             }
             if (stashed is CancellationException) throw stashed
             if (stashed != null) { onResult(false); return@launch }
+            if (!isCurrent()) {
+                withContext(Dispatchers.IO) {
+                    File(directory(context), "$fresh.bin").delete()
+                    File(directory(context), "$fresh.meta").delete()
+                }
+                onResult(false)
+                return@launch
+            }
             token?.let { PendingExports.waiting.remove(it) }
-            PendingExports.waiting[fresh] = PendingExports.Waiting(this@DocumentSaver, onResult)
+            PendingExports.waiting[fresh] = PendingExports.Waiting(this@DocumentSaver, isCurrent, onResult)
             token = fresh
             setToken(fresh)
             openPicker(
@@ -130,6 +139,16 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
                 withContext(Dispatchers.IO) { bytesFile.delete(); metaFile.delete() }
                 // The user backed out: only a live caller needs to hear it; there is nothing to announce otherwise.
                 if (live) waiting?.onResult?.invoke(false)
+                return@launch
+            }
+            // The platform already created a destination. Reject an outdated live request
+            // before opening it, and remove the empty destination just as on a write failure.
+            if (live && waiting?.isCurrent?.invoke() != true) {
+                withContext(Dispatchers.IO) {
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                    bytesFile.delete(); metaFile.delete()
+                }
+                waiting?.onResult?.invoke(false)
                 return@launch
             }
             val failure = withContext(Dispatchers.IO) {
@@ -163,7 +182,8 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
     val context = LocalContext.current
     return remember(context) {
         object : StencilPackSharer {
-            override suspend fun share(file: ExportFile) {
+            override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) {
+                check(isCurrent()) { "The stencil changed before sharing. Share it again." }
                 require(file.name.endsWith(".stencilpack")) { "Only StencilPack archives can be shared here" }
                 val written = withContext(Dispatchers.IO) {
                     val folder = File(context.cacheDir, "stencil-shares").apply { mkdirs() }
@@ -171,6 +191,10 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
                     deleteStale(folder)
                     folder.resolve("stencil-layers-${UUID.randomUUID()}.stencilpack")
                         .also { it.writeBytes(file.bytes) }
+                }
+                if (!isCurrent()) {
+                    withContext(Dispatchers.IO) { written.delete() }
+                    error("The stencil changed before sharing. Share it again.")
                 }
                 val uri = FileProvider.getUriForFile(
                     context, "${context.packageName}.stencilpack.fileprovider", written,

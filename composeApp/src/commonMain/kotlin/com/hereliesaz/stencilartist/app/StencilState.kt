@@ -803,6 +803,9 @@ class StencilState(
     private var run: Job? = null
     private var generation = 0L
 
+    /** Monotonic evaluator identity, captured with exports before asynchronous work begins. */
+    internal val evaluationRevision: Long get() = generation
+
     fun open(image: RgbaImage) {
         source = image
         progressive = true

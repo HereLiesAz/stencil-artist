@@ -711,15 +711,19 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     var lastPrepared by remember(source) { mutableStateOf<ImageBitmap?>(null) }
     prepared?.let { lastPrepared = it }
     var liveStroke by remember(source, ui.tool, ui.depthEditing, ui.protecting) { mutableStateOf(emptyList<MaskPoint>()) }
-    // The cut-risk check of the shown sheet, made when it is asked for and remade when its inputs change.
-    LaunchedEffect(shown, stencil, sheet, ui.printWidthMm, ui.safeBridgeWidthMm) {
+    // Inspection is a derived result keyed to the exact committed cuts and scale. A new
+    // sheet/scale/draft invalidates both the picture and its legend in the same composition.
+    val inspectionRequest = ui.inspectionRequest(state)
+    LaunchedEffect(inspectionRequest) {
         ui.inspection = null
-        if (shown != WorkspaceView.CUT_RISKS || stencil == null || sheet == null) return@LaunchedEffect
+        val request = inspectionRequest ?: return@LaunchedEffect
         delay(150)
-        val width = ui.printWidthMm.toDouble(); val bridge = ui.safeBridgeWidthMm.toDouble()
-        ui.inspection = try {
-            Result.success(withContext(Dispatchers.Default) { StencilInspection.inspect(stencil, sheet, width, bridge) })
+        val result = try {
+            Result.success(withContext(Dispatchers.Default) {
+                StencilInspection.inspect(request.stencil, request.sheet, request.widthMm.toDouble(), request.bridgeMm.toDouble())
+            })
         } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { Result.failure(error) }
+        if (ui.inspectionRequest(state) == request) ui.inspection = request to result
     }
 
     var after: ImageBitmap?
@@ -795,7 +799,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             orbit?.let { width = it.width; height = it.height }
         }
         WorkspaceView.CUT_RISKS -> {
-            val inspected = ui.inspection?.getOrNull()?.image
+            val inspected = ui.currentInspection(inspectionRequest)?.getOrNull()?.image
             val bitmap = remember(source, inspected, frame) {
                 inspected?.takeIf { it.width == (frame?.width ?: source.width) && it.height == (frame?.height ?: source.height) }?.let {
                     val aligned = Framing.inSource(it, frame, source.width, source.height)
@@ -1055,6 +1059,9 @@ internal enum class WorkspaceView(val label: String) {
     val usesSheet: Boolean get() = this == LAYERS || this == CUT_RISKS || this == PROGRESSION
 }
 
+/** Identity of a read-only risk calculation. Separation uses reference identity, not dimensions. */
+internal data class InspectionRequest(val stencil: Separation, val sheet: Int, val widthMm: Float, val bridgeMm: Float)
+
 /** One owner for drafts and studio choices, independent of screen size or active tool. */
 internal class StudioUi {
     val print = PrintSettings()
@@ -1118,11 +1125,25 @@ internal class StudioUi {
     var exportOpen: Boolean by mutableStateOf(false)
     var exportFormat: ExportFormat by mutableStateOf(ExportFormat.PNG)
     var exportOneSheet: Boolean by mutableStateOf(false)
+    /** Invalid export text belongs to the studio rather than a transient sheet composition. */
+    var exportInvalidDrafts: Set<String> by mutableStateOf(emptySet())
     /** The palette layer whose colour is open for editing; a tap on the canvas picks it. */
     var editingLayer: Int? by mutableStateOf(null)
     var advanced: Set<StudioTool> by mutableStateOf(emptySet())
-    /** The cut-risk check of the shown sheet, made on demand. */
-    var inspection: Result<CutInspection>? by mutableStateOf(null)
+    /** Last risk check, retained only with the identity of the geometry it inspected. */
+    var inspection: Pair<InspectionRequest, Result<CutInspection>>? by mutableStateOf(null)
+
+    /** Nothing is assessed while an authored change is pending; a stale heatmap is not a safety result. */
+    fun inspectionRequest(state: StencilState): InspectionRequest? {
+        if (view != WorkspaceView.CUT_RISKS || state.busy || pendingArtDrafts(state)) return null
+        val stencil = state.separation ?: return null
+        val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices } ?: return null
+        return InspectionRequest(stencil, sheet, printWidthMm, safeBridgeWidthMm)
+    }
+
+    /** Both canvas and legend reject results calculated for any other cut plan. */
+    fun currentInspection(request: InspectionRequest?): Result<CutInspection>? =
+        inspection?.takeIf { request != null && it.first == request }?.second
 
     /** True from the first draft change, before the debounce commits it to the evaluator. */
     fun pendingArtDrafts(state: StencilState): Boolean = state.source != null && (
@@ -1159,7 +1180,7 @@ internal class StudioUi {
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
         maskRestore = false; maskOverlay = true; maskRegion = true; depthMode = DepthBrush.RAISE
         yaw = 35f; pitch = 20f; orbitView = ViewTransform.Identity
-        exportOpen = false; exportOneSheet = false; inspection = null
+        exportOpen = false; exportOneSheet = false; exportInvalidDrafts = emptySet(); inspection = null
     }
 
     fun checkpoint(): StudioUiSnapshot = StudioUiSnapshot(

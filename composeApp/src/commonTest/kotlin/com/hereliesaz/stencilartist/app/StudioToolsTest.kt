@@ -75,6 +75,63 @@ class StudioToolsTest {
         assertFalse(ui.compareCombined)
     }
 
+    @Test fun staleInspectionCannotSupplyEitherTheHeatmapOrItsLegend() {
+        val ui = StudioUi()
+        val stencil = com.hereliesaz.stencilartist.core.Separation(1, 1,
+            listOf(com.hereliesaz.stencilartist.core.Sheet(-1)), intArrayOf(0))
+        val request = InspectionRequest(stencil, 0, 200f, 1f)
+        val error = IllegalStateException("test inspection")
+        ui.inspection = request to Result.failure(error)
+        assertEquals(error, ui.currentInspection(request)?.exceptionOrNull())
+        assertEquals(null, ui.currentInspection(null))
+        assertEquals(null, ui.currentInspection(request.copy(widthMm = 201f)))
+        assertEquals(null, ui.currentInspection(request.copy(bridgeMm = 2f)))
+        assertEquals(null, ui.currentInspection(request.copy(sheet = 1)))
+        assertEquals(null, ui.currentInspection(request.copy(stencil = stencil.withSheetColor(0, -1))))
+    }
+
+    @Test fun exportIdentityIgnoresToolsButNotRelevantLayoutChanges() {
+        val ui = StudioUi()
+        val png = ui.exportLayoutIdentity(0)
+        ui.openTool(StudioTool.LIGHT)
+        ui.selectView(WorkspaceView.MASKING)
+        assertEquals(png, ui.exportLayoutIdentity(1))
+        ui.exportOneSheet = true
+        val sheet = ui.exportLayoutIdentity(0)
+        assertFalse(sheet == ui.exportLayoutIdentity(1))
+        ui.exportFormat = ExportFormat.PRINT
+        val print = ui.exportLayoutIdentity(0)
+        ui.print.landscape = !ui.print.landscape
+        assertFalse(print == ui.exportLayoutIdentity(0))
+        ui.exportFormat = ExportFormat.CUTTER
+        ui.cutterFormat = CutterFormat.GCODE
+        val cutter = ui.exportLayoutIdentity(0)
+        ui.gcodeFeed += 10.0
+        assertFalse(cutter == ui.exportLayoutIdentity(0))
+        val valid = ui.exportLayoutIdentity(0)
+        assertFalse(valid == ui.exportLayoutIdentity(0, invalid = setOf("feed")))
+    }
+
+    @Test fun invalidPrintDraftsBlockOnlyTheirActiveLayout() {
+        val ui = StudioUi()
+        ui.exportFormat = ExportFormat.PRINT
+        val drafts = setOf("paperWidth", "boardBorder", "boardHeight", "sheetsHigh", "boardsWide", "feed")
+        assertEquals(setOf("sheetsHigh"), ui.print.activePrintDrafts(drafts))
+        val before = ui.exportLayoutIdentity(null)
+        assertEquals(before, ui.exportLayoutIdentity(null, invalid = setOf("feed", "paperWidth")))
+        assertFalse(before == ui.exportLayoutIdentity(null, invalid = setOf("sheetsHigh")))
+        ui.print.paper = null
+        ui.print.mountMode = 2
+        assertEquals(setOf("paperWidth", "boardBorder", "boardHeight", "boardsWide"), ui.print.activePrintDrafts(drafts))
+        val custom = ui.exportLayoutIdentity(null)
+        assertFalse(custom == ui.exportLayoutIdentity(null, invalid = setOf("boardHeight")))
+        ui.exportFormat = ExportFormat.CUTTER
+        ui.cutterFormat = CutterFormat.GCODE
+        val cutter = ui.exportLayoutIdentity(null)
+        assertEquals(cutter, ui.exportLayoutIdentity(null, invalid = setOf("paperWidth", "safeZ")))
+        assertFalse(cutter == ui.exportLayoutIdentity(null, invalid = setOf("feed")))
+    }
+
     @Test fun aNewImageStartsOnTheCombinedView() {
         val ui = StudioUi()
         ui.selectView(WorkspaceView.DEPTH)

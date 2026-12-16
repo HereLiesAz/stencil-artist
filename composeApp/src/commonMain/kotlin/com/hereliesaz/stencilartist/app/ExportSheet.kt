@@ -74,20 +74,23 @@ internal class ExportController(
             else -> null
         }
 
-    fun save(label: String, build: (Separation) -> ExportFile) {
-        if (!ready) return
+    fun save(label: String, layoutCurrent: () -> Boolean, build: (Separation) -> ExportFile) {
+        if (!ready || !layoutCurrent()) return
         val snapshot = state.separation ?: return
+        val revision = state.evaluationRevision
+        val current = { state.separation === snapshot && state.evaluationRevision == revision &&
+            !state.busy && !hasPendingDraft() && layoutCurrent() }
         exporting = label
         scope.launch {
             try {
                 val file = withContext(Dispatchers.Default) { build(snapshot) }
-                if (state.separation !== snapshot || state.busy || hasPendingDraft()) {
-                    state.fail("The stencil changed during export. Export it again.")
+                if (!current()) {
+                    state.fail("The stencil or export settings changed. Export it again.")
                     exporting = null
                     return@launch
                 }
-                saver.save(file) { saved ->
-                    if (!saved) state.fail("$label wasn't saved.")
+                saver.save(file, current) { saved ->
+                    if (!saved) state.fail(if (!current()) "The stencil or export settings changed. Export it again." else "$label wasn't saved.")
                     exporting = null
                 }
             } catch (error: Exception) {
@@ -100,12 +103,14 @@ internal class ExportController(
     fun shareStencilPack() {
         if (!ready) return
         val snapshot = state.separation ?: return
+        val revision = state.evaluationRevision
+        val current = { state.separation === snapshot && state.evaluationRevision == revision && !state.busy && !hasPendingDraft() }
         exporting = "StencilPack share"
         scope.launch {
             try {
                 val file = withContext(Dispatchers.Default) { RasterExports.stencilPack(snapshot) }
-                if (state.separation !== snapshot || state.busy || hasPendingDraft()) state.fail("The stencil changed before sharing. Share it again.")
-                else sharer.share(file)
+                if (!current()) state.fail("The stencil changed before sharing. Share it again.")
+                else sharer.share(file, current)
             } catch (error: Exception) {
                 state.fail("StencilPack sharing failed: " + (error.message ?: "unknown error"))
             } finally {
@@ -125,6 +130,56 @@ internal fun rememberExportController(state: StencilState, ui: StudioUi): Export
     }
 }
 
+/**
+ * Only layout choices relevant to the chosen output. Unrelated tool/view changes do not cancel a save;
+ * changing its sheet, dimensions, material layout, or cutter options does.
+ */
+internal data class ExportLayoutIdentity(val format: ExportFormat, val sheet: Int?, val values: List<Any?>)
+
+/** Only invalid text in the active print layout blocks output. [PrintSettings.options] validates fabrication limits. */
+internal fun PrintSettings.activePrintDrafts(invalid: Set<String>): Set<String> {
+    val fields = buildSet {
+        if (paper == null) { add("paperWidth"); add("paperHeight") }
+        if (mountMode == 2) { add("boardWidth"); add("boardHeight") }
+        if (mountMode != 0) { add("boardBorder"); add("boardsWide"); add("boardsHigh") }
+        else { add("sheetsWide"); add("sheetsHigh") }
+    }
+    return invalid.intersect(fields)
+}
+
+internal fun StudioUi.exportLayoutIdentity(selectedSheet: Int?, shopping: List<com.hereliesaz.stencilartist.core.paint.ShoppingItem> = emptyList(),
+    invalid: Set<String> = emptySet()): ExportLayoutIdentity {
+    val scoped = exportFormat == ExportFormat.PNG || exportFormat == ExportFormat.PRINT || exportFormat == ExportFormat.CUTTER
+    val sheet = selectedSheet.takeIf { scoped && exportOneSheet }
+    val values = when (exportFormat) {
+        ExportFormat.PNG, ExportFormat.ZIP, ExportFormat.PACK -> emptyList()
+        ExportFormat.PRINT -> listOf(print.options(printWidthMm.toDouble()).getOrNull()?.copy(shopping = shopping),
+            print.activePrintDrafts(invalid))
+        ExportFormat.CUTTER -> buildList {
+            add(printWidthMm); add(cutterFormat); add(cutterFitChoice)
+            if (cutterFitChoice == CUTTER_FITS.size) { add(cutterCustomWidthMm); add(cutterCustomHeightMm) }
+            if (cutterFitChoice == CUTTER_FITS.size + 1) add(cutterRollWidthMm)
+            if (cutterFitChoice >= CUTTER_FITS.size) { add(cutterEdgeMm); add(cutterOverlapMm) }
+            if (cutterFormat == CutterFormat.SVG) add(cutterCutLines)
+            if (cutterFormat == CutterFormat.GCODE) {
+                add(gcodeLaser); add(gcodeFeed); add(gcodeTravel); add(gcodePower); add(gcodePasses)
+                if (!gcodeLaser) { add(gcodeSafeZ); add(gcodeCutZ) }
+            }
+            val active = buildSet {
+                if (cutterFitChoice == CUTTER_FITS.size) { add("matWidth"); add("matHeight") }
+                if (cutterFitChoice == CUTTER_FITS.size + 1) add("rollWidth")
+                if (cutterFitChoice >= CUTTER_FITS.size) { add("edge"); add("overlap") }
+                if (cutterFormat == CutterFormat.GCODE) {
+                    add("feed"); add("travel"); add("power"); add("passes")
+                    if (!gcodeLaser) { add("safeZ"); add("cutZ") }
+                }
+            }
+            add(invalid.intersect(active))
+        }
+    }
+    return ExportLayoutIdentity(exportFormat, sheet, values)
+}
+
 /** Says why an export is held back. A blocked Save shakes, then carries the person here. */
 @Composable
 internal fun ExportWaiting(reason: String?) {
@@ -141,12 +196,16 @@ internal fun ExportWaiting(reason: String?) {
 internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportController, onClose: () -> Unit) = with(ui) {
     val scheme = MaterialTheme.colorScheme
     // A temporarily blank or malformed number must not silently export its previous value.
-    var invalidDrafts by remember { mutableStateOf(emptySet<String>()) }
     val recordDraft: (String, String, Boolean) -> Unit = { field, raw, whole ->
         val number = raw.replace(',', '.').toDoubleOrNull()
         val valid = number != null && number.isFinite() &&
             (!whole || (number in 1.0..1000.0 && number == number.toInt().toDouble()))
-        invalidDrafts = if (valid) invalidDrafts - field else invalidDrafts + field
+        exportInvalidDrafts = if (valid) exportInvalidDrafts - field else exportInvalidDrafts + field
+    }
+    val recordPrintDraft: (String, String) -> Unit = { field, raw ->
+        val value = raw.replace(',', '.').toDoubleOrNull()
+        val valid = value != null && value.isFinite() && value > 0.0
+        exportInvalidDrafts = if (valid) exportInvalidDrafts - field else exportInvalidDrafts + field
     }
     Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = .6f))
         .clickable(role = Role.Button, onClickLabel = "Close export", onClick = onClose)
@@ -202,18 +261,21 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     ExportFormat.PACK -> Hint("A StencilPack holds every layer in paint order, for Graffux and GraffitiXR.")
                     ExportFormat.PRINT -> {
                         SizeSection(state, ui)
-                        PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) })
+                        PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) },
+                            onDraft = recordPrintDraft)
                     }
                     ExportFormat.CUTTER -> {
                         SizeSection(state, ui)
-                        CutterSettings(state, ui, invalidDrafts, recordDraft)
+                        CutterSettings(state, ui, exportInvalidDrafts, recordDraft)
                     }
                 }
 
                 // What Save does, and whether it can yet.
-                val cutter = if (exportFormat == ExportFormat.CUTTER) cutterPlan(state, ui, invalidDrafts) else null
+                val cutter = if (exportFormat == ExportFormat.CUTTER) cutterPlan(state, ui, exportInvalidDrafts) else null
                 val printOptions = if (exportFormat == ExportFormat.PRINT) print.options(printWidthMm.toDouble()) else null
-                val blocked = cutter?.error ?: printOptions?.exceptionOrNull()?.let { it.message ?: "These print settings do not work." }
+                val printDraftError = if (exportFormat == ExportFormat.PRINT && print.activePrintDrafts(exportInvalidDrafts).isNotEmpty())
+                    "Enter a positive number in each print size field." else null
+                val blocked = cutter?.error ?: printDraftError ?: printOptions?.exceptionOrNull()?.let { it.message ?: "These print settings do not work." }
                 val ready = exports.ready && blocked == null
                 val noun = when (exportFormat) {
                     ExportFormat.PNG -> "PNG"
@@ -227,20 +289,30 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     onClick = {
                         if (!ready) return@ConveyAction
                         val what = (only?.let { "Sheet ${it + 1} " } ?: "") + noun
+                        // Capture the exact selected layout and its paint instructions. Read the live
+                        // selection again at handoff and, where possible, after the system chooser.
+                        fun layout(): ExportLayoutIdentity {
+                            val selected = state.shownSheet?.takeIf { i -> state.separation?.sheets?.indices?.contains(i) == true }
+                            val single = selected.takeIf { exportOneSheet }
+                            val shopping = if (exportFormat == ExportFormat.PRINT) state.shoppingFor(single) else emptyList()
+                            return exportLayoutIdentity(selected, shopping, exportInvalidDrafts)
+                        }
+                        val wantedLayout = layout()
+                        val layoutCurrent = { layout() == wantedLayout }
                         when (exportFormat) {
-                            ExportFormat.PNG -> exports.save(what) { RasterExports.png(it, only) }
-                            ExportFormat.ZIP -> exports.save(what) { RasterExports.allPngsZip(it) }
-                            ExportFormat.PACK -> exports.save(what) { RasterExports.stencilPack(it) }
+                            ExportFormat.PNG -> exports.save(what, layoutCurrent) { RasterExports.png(it, only) }
+                            ExportFormat.ZIP -> exports.save(what, layoutCurrent) { RasterExports.allPngsZip(it) }
+                            ExportFormat.PACK -> exports.save(what, layoutCurrent) { RasterExports.stencilPack(it) }
                             ExportFormat.PRINT -> {
                                 // A stencil made from cans carries its shopping list (only the sheets exported); any other has none.
                                 val wanted = printOptions?.getOrNull()?.copy(shopping = state.shoppingFor(only))
-                                if (wanted != null) exports.save(what) { printPdfFile(it, wanted, only) }
+                                if (wanted != null) exports.save(what, layoutCurrent) { printPdfFile(it, wanted, only) }
                             }
                             ExportFormat.CUTTER -> {
                                 val plan = cutter
                                 if (plan?.options != null) {
                                     val format = cutterFormat; val width = printWidthMm.toDouble(); val lines = cutterCutLines
-                                    exports.save(what) { CutterExports.make(it, format, width, only, plan.fit, lines, plan.options) }
+                                    exports.save(what, layoutCurrent) { CutterExports.make(it, format, width, only, plan.fit, lines, plan.options) }
                                 }
                             }
                         }

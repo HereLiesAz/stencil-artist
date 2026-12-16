@@ -39,7 +39,8 @@ actual fun rememberFileSaver(): FileSaver = remember { DownloadSaver }
 
 /** Saves by starting a browser download. Where it lands is the browser's and the user's business. */
 private object DownloadSaver : FileSaver {
-    override fun save(file: ExportFile, onResult: (Boolean) -> Unit) {
+    override fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (!isCurrent()) { onResult(false); return }
         val bytes = newBytes(file.bytes.size)
         for (i in file.bytes.indices) setByte(bytes, i, file.bytes[i].toInt() and 0xFF)
         onResult(download(bytes, file.name, file.mimeType))
@@ -49,8 +50,8 @@ private object DownloadSaver : FileSaver {
 @Composable
 actual fun rememberStencilPackSharer(): StencilPackSharer = remember {
     object : StencilPackSharer {
-        override suspend fun share(file: ExportFile) {
-            DownloadSaver.save(file) { saved ->
+        override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) {
+            DownloadSaver.save(file, isCurrent) { saved ->
                 check(saved) { "Browser blocked StencilPack download" }
             }
         }

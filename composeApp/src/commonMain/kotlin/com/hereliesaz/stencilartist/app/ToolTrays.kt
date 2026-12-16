@@ -543,8 +543,10 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
         if (state.shownSheet == null) Hint("Choose a sheet to check.")
         ScrubField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
         ScrubField("Inspection minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
-        inspection?.getOrNull()?.let { CutLegend(it) }
-            ?: inspection?.exceptionOrNull()?.let { Text("Couldn't check this sheet. ${it.message.orEmpty()}", color = MaterialTheme.colorScheme.error) }
+        val checked = currentInspection(inspectionRequest(state))
+        if (checked == null && state.shownSheet != null) Hint("Cut risks not yet assessed for these cuts and dimensions.")
+        checked?.getOrNull()?.let { CutLegend(it) }
+            ?: checked?.exceptionOrNull()?.let { Text("Couldn't check this sheet. ${it.message.orEmpty()}", color = MaterialTheme.colorScheme.error) }
     }
     if (state.snapped) PaintListSection(state)
     else Section("Paint colours") { FreePaletteEditor(state, existing = true) }

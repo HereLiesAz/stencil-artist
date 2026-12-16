@@ -15,9 +15,11 @@ interface FileSaver {
     /**
      * Offers [file] to the user. [onResult] gets true once it has been written (or, in a browser,
      * once the download has been started, which is all a page can know) and false if the user
-     * backed out or the write failed.
+     * backed out, the selection became stale, or the write failed. [isCurrent] is called on the
+     * UI thread before handoff and again after a live system chooser returns, before writing.
+     * Android process-death recovery can complete the explicitly selected frozen snapshot.
      */
-    fun save(file: ExportFile, onResult: (Boolean) -> Unit)
+    fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit)
 }
 
 /** This platform's [FileSaver]. */
@@ -26,7 +28,8 @@ expect fun rememberFileSaver(): FileSaver
 
 /** Share a generated StencilPack through the Android chooser or download it on the web. */
 interface StencilPackSharer {
-    suspend fun share(file: ExportFile)
+    /** Recheck [isCurrent] before presenting the file to another app or writing it. */
+    suspend fun share(file: ExportFile, isCurrent: () -> Boolean)
 }
 
 @Composable
