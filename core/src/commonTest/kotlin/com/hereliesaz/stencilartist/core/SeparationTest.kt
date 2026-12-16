@@ -198,7 +198,7 @@ class SeparationTest {
         assertEquals(expected, s.provenance)
         assertEquals(expected, s.withSheetColor(0, 0xFF112233.toInt()).provenance)
         assertEquals(expected, s.excluding(BooleanArray(w * h) { it == 0 }).provenance)
-        assertEquals(expected, s.withLiftZones(listOf(LiftZone(4, 4, 1f, 0f))).provenance)
+        assertEquals(expected, s.withLiftZones(listOf(LiftZone(0, 4, 4, LiftDirection.RIGHT))).provenance)
         assertEquals(expected, s.withProvenance(expected).provenance)
         assertEquals(expected, IslandPlanner.repair(s, minimumBridgePixels = 1).separation.provenance)
     }

@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hereliesaz.stencilartist.core.Base
+import com.hereliesaz.stencilartist.core.CropRect
 import com.hereliesaz.stencilartist.core.Framing
 import com.hereliesaz.stencilartist.core.LightPointer
 import com.hereliesaz.stencilartist.core.ViewTransform
