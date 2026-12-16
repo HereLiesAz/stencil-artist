@@ -105,8 +105,7 @@ internal fun StudioCanvas(
     view: ViewTransform,
     onView: (ViewTransform) -> Unit,
     modifier: Modifier = Modifier,
-    overlays: List<ImageBitmap> = emptyList(),
-    overlayOpacity: Float = .7f,
+    overlays: List<Pair<ImageBitmap, Float>> = emptyList(),
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var stroke by remember { mutableStateOf(emptyList<MaskPoint>()) }
@@ -263,7 +262,10 @@ internal fun StudioCanvas(
                 }
                 }
             }
-            for (overlay in overlays) drawImage(overlay, dstOffset = offset, dstSize = extent, alpha = overlayOpacity.coerceIn(0f, 1f))
+            val overlayLeft = if (before != null && after != null) CanvasGeometry.wipeX(rect, wipe) else rect.left
+            if (overlayLeft < rect.right) clipRect(left = overlayLeft, top = rect.top, right = rect.right, bottom = rect.bottom) {
+                for ((overlay, opacity) in overlays) drawImage(overlay, dstOffset = offset, dstSize = extent, alpha = opacity.coerceIn(0f, 1f))
+            }
             val cropping = gesture as? CanvasGesture.Crop
             val box = liveCrop ?: cropping?.box
             if (cropping != null && box != null && imageW > 0) {

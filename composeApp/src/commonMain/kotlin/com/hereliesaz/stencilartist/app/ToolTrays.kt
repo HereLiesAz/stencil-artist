@@ -596,6 +596,7 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
 private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section("Region inspector") {
     if (state.regionPaintConstraints.isNotEmpty()) {
         Hint("${state.regionPaintConstraints.size} local paint assignments")
+        SecondaryAction(onClick = state::removeLastRegionPaintConstraint) { Text("Remove last local paint assignment") }
         SecondaryAction(onClick = state::clearRegionPaintConstraints) { Text("Clear local paint assignments") }
     }
     val point = ui.inspectedPoint
@@ -613,6 +614,18 @@ private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section(
         style = MaterialTheme.typography.labelMedium,
     )
     Hint("Source $sourceHex · prepared $preparedHex$depthNote")
+    if (info.sourceColor != null) ChipRow {
+        Choice("Protect source region", false) {
+            ui.protectDraft = ui.protectDraft + com.hereliesaz.stencilartist.core.MaskStroke(
+                listOf(com.hereliesaz.stencilartist.core.MaskPoint(info.x + .5f, info.y + .5f)),
+                .5f, restore = true, region = true)
+        }
+        Choice("Unprotect source region", false) {
+            ui.protectDraft = ui.protectDraft + com.hereliesaz.stencilartist.core.MaskStroke(
+                listOf(com.hereliesaz.stencilartist.core.MaskPoint(info.x + .5f, info.y + .5f)),
+                .5f, restore = false, region = true)
+        }
+    }
     if (info.coveringSheets.isEmpty()) {
         Hint("Not covered by any sheet (outside cut subject).")
     } else {

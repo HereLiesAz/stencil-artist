@@ -662,6 +662,13 @@ class StencilState(
         remake(settle = true)
     }
 
+    /** Remove the last authored assignment without discarding other regions. */
+    fun removeLastRegionPaintConstraint() {
+        if (regionPaintConstraints.isEmpty()) return
+        regionPaintConstraints = regionPaintConstraints.dropLast(1)
+        remake(settle = true)
+    }
+
     fun clearRegionPaintConstraints() {
         if (regionPaintConstraints.isEmpty()) return
         regionPaintConstraints = emptyList()

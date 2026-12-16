@@ -638,8 +638,19 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
                 Choice("Removed subject", ui.removedOverlay) { ui.removedOverlay = !ui.removedOverlay }
                 Choice("Cut risk overlay", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay }
             }
-            if (ui.cutOverlay || ui.protectOverlay || ui.removedOverlay || ui.riskOverlay) ScrubField("Overlay opacity",
-                "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
+            if (ui.cutOverlay) ScrubField("Cut boundary opacity", "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
+            if (ui.protectOverlay) ScrubField("Protection opacity", "${(ui.protectOpacity * 100).roundToInt()}%", ui.protectOpacity, 0f..1f) { ui.protectOpacity = it }
+            if (ui.removedOverlay) ScrubField("Removed subject opacity", "${(ui.removedOpacity * 100).roundToInt()}%", ui.removedOpacity, 0f..1f) { ui.removedOpacity = it }
+            if (ui.riskOverlay) {
+                ScrubField("Cut risk opacity", "${(ui.riskOpacity * 100).roundToInt()}%", ui.riskOpacity, 0f..1f) { ui.riskOpacity = it }
+                val assessment = ui.currentInspection(ui.inspectionRequest(state))
+                Text(when {
+                    state.shownSheet == null -> "Choose a sheet for risk assessment."
+                    assessment == null -> "Selected sheet risks not yet assessed."
+                    assessment.isFailure -> "Selected sheet risk assessment failed."
+                    else -> "Selected sheet: yellow caution, red danger."
+                }, style = MaterialTheme.typography.labelSmall)
+            }
         }
         if (stencil != null && (ui.view.usesSheet || ui.cutOverlay || ui.riskOverlay)) {
             SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true)
@@ -966,7 +977,12 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         } else null
     }
-    val overlays = if (frontal) listOfNotNull(cutOverlay, protectOverlay, removedOverlay, riskOverlay) else emptyList()
+    val overlays = if (frontal) listOfNotNull(
+        cutOverlay?.let { it to ui.overlayOpacity },
+        protectOverlay?.let { it to ui.protectOpacity },
+        removedOverlay?.let { it to ui.removedOpacity },
+        riskOverlay?.let { it to ui.riskOpacity },
+    ) else emptyList()
     val compare = frontal && shown != WorkspaceView.PREVIEW && ui.compareCombined && reference != null
     val before = if (compare) reference else if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
     val beforeLabel = if (compare) referenceLabel else "Original"
@@ -1012,7 +1028,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     StudioCanvas(
                         after = after, before = null, imageW = width, imageH = height, label = label, gesture = gesture,
-                        overlays = overlays, overlayOpacity = ui.overlayOpacity,
+                        overlays = overlays,
                         wipe = 0f, onWipe = {}, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -1021,7 +1037,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
         } else StudioCanvas(
             after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
-            overlays = overlays, overlayOpacity = ui.overlayOpacity,
+            overlays = overlays,
             wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
             modifier = Modifier.fillMaxSize(),
         )
@@ -1219,6 +1235,9 @@ internal class StudioUi {
     var riskOverlay by mutableStateOf(false)
     var protectOverlay by mutableStateOf(false)
     var overlayOpacity by mutableStateOf(.7f)
+    var protectOpacity by mutableStateOf(.7f)
+    var removedOpacity by mutableStateOf(.7f)
+    var riskOpacity by mutableStateOf(.7f)
     /** Last tapped point in source coordinates for the region context inspector. */
     var inspectedPoint: Pair<Int, Int>? by mutableStateOf(null)
     var advanced: Set<StudioTool> by mutableStateOf(emptySet())

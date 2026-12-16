@@ -200,6 +200,17 @@ fun Separation.applyManualCuts(
         val stroke = edit.stroke
         require(!stroke.region)
         if (edit.expected.isNotEmpty()) {
+            val touched = mutableSetOf<Int>()
+            visitBrushPixels(source.width, source.height, stroke.points, stroke.radius) { i, _ ->
+                val x = i % source.width - (frame?.x0 ?: 0)
+                val y = i / source.width - (frame?.y0 ?: 0)
+                if (x in 0 until width && y in 0 until height) touched.add(i)
+            }
+            require(edit.expected.size == touched.size && edit.expected.all {
+                it != Int.MIN_VALUE && kotlin.math.abs(it) - 1 in touched
+            } && edit.expected.map { kotlin.math.abs(it) }.toSet().size == touched.size) {
+                "Manual cut footprint changed. Restore the previous frame or remove the conflicting cut."
+            }
             for (signed in edit.expected) {
                 require(signed != 0 && signed != Int.MIN_VALUE)
                 val i = kotlin.math.abs(signed) - 1
