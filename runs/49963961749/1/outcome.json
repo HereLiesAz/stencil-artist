@@ -1,0 +1,24 @@
+{
+  "repository": "HereLiesAz/stencil-artist",
+  "repository_id": "1467921409",
+  "workflow_path": ".github/workflows/android-github-release.yml",
+  "execution_repository": "HereLiesAz/workflows",
+  "run_id": "49963961749",
+  "attempt": "1",
+  "created_at": "2026-12-17T03:00:28Z",
+  "conclusion": "success",
+  "target_sha": "7623aa6d00c2d0b211446088757b63beed9f2422",
+  "target_ref": "main",
+  "event": "workflow_dispatch",
+  "archive": {
+    "status": "complete",
+    "bytes": 129489,
+    "parts": [
+      {
+        "name": "logs.zip",
+        "bytes": 129489,
+        "sha": "d4992b8189e601a06e069e1db490f3b8bd463574"
+      }
+    ]
+  }
+}
