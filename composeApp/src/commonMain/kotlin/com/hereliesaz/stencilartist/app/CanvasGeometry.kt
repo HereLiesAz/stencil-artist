@@ -1,6 +1,7 @@
 package com.hereliesaz.stencilartist.app
 
 import com.hereliesaz.stencilartist.core.ViewTransform
+import com.hereliesaz.stencilartist.core.CropRect
 
 /** Where the picture lands on the canvas, in canvas pixels. */
 internal data class ImageRect(val left: Float, val top: Float, val width: Float, val height: Float) {
@@ -38,6 +39,12 @@ internal object CanvasGeometry {
         val w = cw * t.scale
         val h = ch * t.scale
         return ImageRect((viewW - w) / 2f + t.panX, (viewH - h) / 2f + t.panY, w, h)
+    }
+
+    /** Source pixel to framed pixel, or null outside the frame. Null frame means full source. */
+    fun sourceToFrame(x: Int, y: Int, frame: CropRect?, sourceW: Int, sourceH: Int): Pair<Int, Int>? {
+        if (x !in 0 until sourceW || y !in 0 until sourceH || frame?.contains(x, y) == false) return null
+        return (x - (frame?.x0 ?: 0)) to (y - (frame?.y0 ?: 0))
     }
 
     /** The canvas x of the wipe divider at [fraction] (0 shows only the result, 1 only the original). */

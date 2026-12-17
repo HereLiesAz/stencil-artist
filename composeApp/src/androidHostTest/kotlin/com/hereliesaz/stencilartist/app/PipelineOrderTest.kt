@@ -42,6 +42,12 @@ class PipelineOrderTest {
         assertTrue(at("separation = output") > at("profileStage(\"separation_ms\")"))
     }
 
+    @Test fun protectionUsesImmutableSourceAndTheSameFramedMask() {
+        val guard = at("ProtectedAreas.mask(image, wantedProtect)")
+        assertTrue(guard < at("DepthLighting.relight(compensated, map, wantedFlatLighting, guard)"))
+        assertTrue(guard < at("Framing.crop(it, litFull.width, drawn)"))
+    }
+
     @Test fun theCropAndTheFrameAreFixedBeforeLayersAreMade() {
         val crop = at("Framing.keepInside(corrected")
         val frame = at("Framing.frame(litFull")

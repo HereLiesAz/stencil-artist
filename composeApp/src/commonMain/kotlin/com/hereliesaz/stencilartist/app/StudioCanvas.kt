@@ -60,7 +60,7 @@ internal sealed interface CanvasGesture {
         val onStroke: (List<MaskPoint>) -> Unit,
     ) : CanvasGesture
 
-    /** One finger places the light: a point on the canvas of the given size. */
+    /** One finger places the light in the source image coordinate system. */
     class PlaceLight(val onPlace: (x: Float, y: Float, width: Float, height: Float) -> Unit) : CanvasGesture
 
     /** A tap picks the colour under the finger, in image pixels; a drag pans. */
@@ -114,7 +114,7 @@ internal fun StudioCanvas(
     val currentView by rememberUpdatedState(view)
     val changeView by rememberUpdatedState(onView)
     val changeWipe by rememberUpdatedState(onWipe)
-    val wipeShown = before != null && after != null
+    val wipeShown = before != null
     val currentWipe by rememberUpdatedState(wipe)
     val wipeable by rememberUpdatedState(wipeShown && divider)
     val density = LocalDensity.current
@@ -166,7 +166,8 @@ internal fun StudioCanvas(
                             } while (event.changes.any { it.pressed })
                             return@awaitEachGesture
                         }
-                        val mode = currentGesture
+                        // The reference half is read-only; its gestures can pan, never author source pixels.
+                        val mode = if (wipeable && down.position.x < CanvasGeometry.wipeX(rect, currentWipe)) CanvasGesture.Pan else currentGesture
                         fun image(at: Offset): MaskPoint {
                             val (x, y) = rectFor(bounds).toImage(at.x, at.y, imageW, imageH)
                             return MaskPoint(x, y)
@@ -199,7 +200,8 @@ internal fun StudioCanvas(
                                             (mode as CanvasGesture.Brush).onLive(stroke)
                                         }
                                         mode is CanvasGesture.PlaceLight -> if (moved) {
-                                            mode.onPlace(c.position.x, c.position.y, bounds.width.toFloat(), bounds.height.toFloat())
+                                            val point = image(c.position)
+                                            mode.onPlace(point.x, point.y, imageW.toFloat(), imageH.toFloat())
                                         }
                                         mode is CanvasGesture.Crop -> if (moved) {
                                             val to = image(c.position)
@@ -215,7 +217,7 @@ internal fun StudioCanvas(
                                     if (!mode.region && stroke.isNotEmpty()) mode.onStroke(stroke)
                                     else if (mode.region && !moved && inside(start)) mode.onStroke(listOf(start))
                                 is CanvasGesture.PlaceLight -> if (!moved) {
-                                    mode.onPlace(down.position.x, down.position.y, bounds.width.toFloat(), bounds.height.toFloat())
+                                    mode.onPlace(start.x, start.y, imageW.toFloat(), imageH.toFloat())
                                 }
                                 is CanvasGesture.Pick -> if (!moved && inside(start)) mode.onPick(start.x.toInt(), start.y.toInt())
                                 is CanvasGesture.Crop -> liveCrop?.let { mode.onCrop(it) }
@@ -240,8 +242,13 @@ internal fun StudioCanvas(
             val rect = CanvasGeometry.imageRect(imageW, imageH, this.size.width, this.size.height, view)
             val offset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt())
             val extent = IntSize(rect.width.roundToInt().coerceAtLeast(1), rect.height.roundToInt().coerceAtLeast(1))
-            after?.let { drawImage(it, dstOffset = offset, dstSize = extent) }
-            if (before != null && after != null) {
+            after?.let {
+                val left = if (before != null) CanvasGeometry.wipeX(rect, wipe) else rect.left
+                if (left < rect.right) clipRect(left = left, top = rect.top, right = rect.right, bottom = rect.bottom) {
+                    drawImage(it, dstOffset = offset, dstSize = extent)
+                }
+            }
+            if (before != null) {
                 val x = CanvasGeometry.wipeX(rect, wipe)
                 if (wipe > 0f) clipRect(left = rect.left, top = rect.top, right = x, bottom = rect.bottom) {
                     drawImage(before, dstOffset = offset, dstSize = extent)
@@ -262,7 +269,7 @@ internal fun StudioCanvas(
                 }
                 }
             }
-            val overlayLeft = if (before != null && after != null) CanvasGeometry.wipeX(rect, wipe) else rect.left
+            val overlayLeft = if (before != null) CanvasGeometry.wipeX(rect, wipe) else rect.left
             if (overlayLeft < rect.right) clipRect(left = overlayLeft, top = rect.top, right = rect.right, bottom = rect.bottom) {
                 for ((overlay, opacity) in overlays) drawImage(overlay, dstOffset = offset, dstSize = extent, alpha = opacity.coerceIn(0f, 1f))
             }
@@ -298,7 +305,7 @@ internal fun StudioCanvas(
                     .size(WIPE_GRAB * 2)
                     .semantics {
                         contentDescription = "Before and after"
-                        stateDescription = "${(wipe * 100).roundToInt()}% original"
+                        stateDescription = "${(wipe * 100).roundToInt()}% reference"
                         progressBarRangeInfo = ProgressBarRangeInfo(wipe, 0f..1f, steps = 9)
                         setProgress { value -> change(value.coerceIn(0f, 1f)); true }
                     },

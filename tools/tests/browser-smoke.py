@@ -193,7 +193,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         click(page, "Views")
         click(page, "View paint progression")
         click(page, "Sheet 1 of 2")
-        click(page, "Compare with stencil")
+        click(page, "Compare views")
         click(page, "Light tool")
         expect(page.get_by_label("Combined stencil", exact=True).first).to_be_visible(timeout=10000)
         expect(page.get_by_label("Painted through sheet 1", exact=True).first).to_be_visible(timeout=10000)

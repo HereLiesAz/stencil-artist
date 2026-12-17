@@ -26,7 +26,7 @@ with `-PpaintsLicenceCleared=false`.
   order) sit under **Advanced**. New artwork opens on the full combined stencil. The 1 / 2 / 1/2
   controls select original, combined, or side-by-side; switching tools does not change this choice.
   The global Views selector works with every tool. Sheets and Paint progression use the actual
-  ordered cuts; Compare with stencil puts a frontal diagnostic beside the combined artwork.
+  ordered cuts; Compare views pairs any two frontal views side by side or with a draggable wipe.
   Diagnostic views keep a combined reference that returns to the full artwork on tap. Frontal
   views share source coordinates (the actual printed/exported sheets remain framed).
   New projects get a labelled provisional stencil before model acquisition (including snapped
