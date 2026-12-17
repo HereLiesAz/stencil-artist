@@ -29,6 +29,10 @@ with `-PpaintsLicenceCleared=false`.
   ordered cuts; Compare views pairs any two frontal views side by side or with a draggable wipe.
   Diagnostic views keep a combined reference that returns to the full artwork on tap. Frontal
   views share source coordinates (the actual printed/exported sheets remain framed).
+  **Fine source** and **Fine evaluated** show the virtual paint references before physical
+  consolidation, with independently measured appearance and alpha error. Source atoms retain their
+  original pixels even after masking and cropping; Check can inspect disconnected fine regions and
+  adjacent boundaries. These diagnostic views are never exported as cut sheets.
   New projects get a labelled provisional stencil before model acquisition (including snapped
   catalogue modes once loaded), then the final evaluated cuts. Provisional and pending-draft
   results cannot be exported. Changing physical width regenerates the cut plan; inspection

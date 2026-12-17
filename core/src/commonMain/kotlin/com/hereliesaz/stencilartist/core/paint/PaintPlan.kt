@@ -4,6 +4,7 @@ import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.ColorSeparator
 import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.Separation
+import com.hereliesaz.stencilartist.core.VirtualPaintEvidence
 
 /**
  * Where a colour stencil's sheet colours come from.
@@ -89,8 +90,9 @@ object PaintPlan {
      * which sheets no pixel shows. Null when the image cannot be separated at all (it is too small
      * or has no subject). Layers come back in sheet (paint) order, whatever order they were given in.
      */
-    fun separate(image: RgbaImage, base: ColorParams, layers: List<PaintLayer>, protect: BooleanArray? = null): PaintResult? {
-        val result = ColorSeparator.separate(image, paramsFor(base, layers), protect) ?: return null
+    fun separate(image: RgbaImage, base: ColorParams, layers: List<PaintLayer>, protect: BooleanArray? = null,
+        evidence: VirtualPaintEvidence? = null): PaintResult? {
+        val result = ColorSeparator.separate(image, paramsFor(base, layers), protect, evidence = evidence) ?: return null
         return PaintResult(result.separation, snap(result.separation, layers))
     }
 

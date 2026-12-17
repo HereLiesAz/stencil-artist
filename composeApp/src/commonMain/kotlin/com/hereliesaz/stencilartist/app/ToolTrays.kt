@@ -140,6 +140,7 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -555,13 +556,21 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
                 "into ${p.achievedSheets} of ${p.requestedSheets} requested sheet${if (p.requestedSheets == 1) "" else "s"}.",
         )
     }
-    // Quantify the appearance tradeoff against the prepared target, without touching the committed art.
+    // Read-only appearance measurements are keyed to the exact committed target and cuts.
     val target = state.prepared
-    if (target != null && target.width == stencil.width && target.height == stencil.height) {
-        val q = ConsolidationQuality.reconstructionError(target, stencil)
+    val quality by key(target, stencil) {
+        produceState<com.hereliesaz.stencilartist.core.QualityStats?>(null) {
+            if (target == null || target.width != stencil.width || target.height != stencil.height) return@produceState
+            try { value = withContext(Dispatchers.Default) { ConsolidationQuality.reconstructionError(target, stencil) } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Throwable) { /* A failed diagnostic cannot invalidate the artwork. */ }
+        }
+    }
+    quality?.let { q ->
         fun rounded(v: Double) = (v * 1000.0).toLong() / 1000.0
-        Hint("Appearance vs target: mean Oklab difference ${rounded(q.meanDeltaE)}, " +
-            "max ${rounded(q.maxDeltaE)}, ${q.alphaMismatch} transparency mismatches. Estimate, not a safety result.")
+        val prefix = if (state.busy || ui.pendingArtDrafts(state)) "Last committed appearance vs target" else "Appearance vs target"
+        Hint("$prefix: mean Oklab difference ${rounded(q.meanDeltaE)}, " +
+            "max ${rounded(q.maxDeltaE)}, ${q.alphaMismatch} alpha mismatches. Estimate, not a safety result.")
     }
     // The global strip supplies sheet selection in all sheet-specific views.
     if (!shown.usesSheet) SheetStrip(stencil.sheets, state.shownSheet, state::show, locked = state.lockedSheets)
@@ -628,6 +637,40 @@ private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section(
     Hint("Source $sourceHex · prepared $preparedHex$depthNote")
     info.provenance?.let { p ->
         Hint("Consolidation: ${p.virtualLayers} fine groups → ${p.requestedSheets} requested → ${p.achievedSheets} actual sheets · ${p.protectedPixels} protected pixels")
+    }
+    // Inspect the immutable source atom even when the selected source pixel has been excluded.
+    // Current evaluated atoms have their own identity and can split or merge as features change.
+    val raw = state.sourceVirtualEvidence
+    val evaluated = state.preparedVirtualEvidence.takeUnless { state.busy || ui.pendingArtDrafts(state) }
+    val frame = state.frame
+    val rawRegion by key(raw, point) {
+        produceState<com.hereliesaz.stencilartist.core.VirtualRegion?>(null) {
+            if (raw != null) try {
+                value = withContext(Dispatchers.Default) { raw.regionAt(info.x, info.y, checkCancelled = { ensureActive() }) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Throwable) { /* Leave the exact point/paint inspection available. */ }
+        }
+    }
+    val evaluatedRegion by key(evaluated, point, frame) {
+        produceState<com.hereliesaz.stencilartist.core.VirtualRegion?>(null) {
+            val source = state.source ?: return@produceState
+            val (x, y) = CanvasGeometry.sourceToFrame(info.x, info.y, frame, source.width, source.height) ?: return@produceState
+            if (evaluated != null) try {
+                value = withContext(Dispatchers.Default) { evaluated.regionAt(x, y, checkCancelled = { ensureActive() }) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Throwable) { /* Leave the exact point/paint inspection available. */ }
+        }
+    }
+    rawRegion?.let { region ->
+        val w = raw?.width ?: 1
+        Hint("Fine source atom (diagnostic) (${region.anchor % w}, ${region.anchor / w}) · paint ${region.paintId} · ${region.pixels} pixels · ${region.neighbourCount} adjacent regions")
+        if (region.neighbours.isNotEmpty()) Hint("Shared boundary edges: " + region.neighbours.take(3).joinToString(", ") {
+            "(${it.anchor % w}, ${it.anchor / w}): ${it.sharedEdges}"
+        } + if (region.neighbourCount > 3) " · more neighbours" else "")
+    }
+    evaluatedRegion?.let { region ->
+        val w = evaluated?.width ?: 1
+        Hint("Evaluated atom (diagnostic) (${region.anchor % w + (frame?.x0 ?: 0)}, ${region.anchor / w + (frame?.y0 ?: 0)}) · paint ${region.paintId} · ${region.pixels} pixels · ${region.neighbourCount} adjacent regions")
     }
     info.assignedSheet?.let { sheet -> Hint("A local paint assignment names sheet ${sheet + 1} for this source region.") }
     info.riskLabel?.let { risk -> Hint("Cut risk: $risk") }

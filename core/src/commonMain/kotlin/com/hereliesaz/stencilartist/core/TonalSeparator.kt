@@ -56,7 +56,7 @@ data class TonalParams(
 }
 
 /** A tonal separation, and whether the image was judged dark (dark base) or light. */
-class TonalResult(val separation: Separation, val dark: Boolean)
+class TonalResult(val separation: Separation, val dark: Boolean, val evidence: VirtualPaintEvidence)
 
 /**
  * Separates an image into sheets by TONE: GraffitiXR's stencil tool, without OpenCV and without
@@ -77,47 +77,33 @@ class TonalResult(val separation: Separation, val dark: Boolean)
  */
 object TonalSeparator {
 
+    /** Exact evaluated tone features, reusable independently of the requested sheet count. */
+    fun prepareFine(image: RgbaImage, smoothing: Int, protect: BooleanArray? = null): VirtualPaintEvidence {
+        require(smoothing in 1..Raster.MAX_KERNEL && smoothing % 2 == 1)
+        require(protect == null || protect.size == image.pixels.size)
+        if (smoothing == 1 && protect == null) return VirtualPaintEvidence.fromSource(image, tonal = true)
+        val value = ByteArray(image.pixels.size) { VirtualPaintEvidence.valueOf(image.pixels[it]).toByte() }
+        val smooth = if (value.isEmpty()) value else Raster.medianBlur(value, image.width, image.height, smoothing)
+        val tone = if (protect == null || smoothing <= 1) smooth else ByteArray(value.size) { if (protect[it]) value[it] else smooth[it] }
+        return VirtualPaintEvidence.tone(image, tone, protect, smoothing)
+    }
+
     /** Returns null for an empty/too-small image. [progressive] consolidates occupied value leaves
-     * for automatic paints; explicit ramps and legacy projects retain their existing thresholds. */
+     * for automatic paints; explicit ramps and legacy projects retain their existing thresholds.
+     * [evidence] may reuse exact tone features from the same immutable revision. */
     fun separate(image: RgbaImage, params: TonalParams = TonalParams(), protect: BooleanArray? = null,
-        progressive: Boolean = false): TonalResult? {
+        progressive: Boolean = false, evidence: VirtualPaintEvidence? = null): TonalResult? {
         require(protect == null || protect.size == image.pixels.size) { "the protected area is not the picture's size" }
         val w = image.width
         val h = image.height
         if (w < 2 || h < 2) return null
         val size = w * h
 
-        // GraffitiXR read the bitmap's stored, alpha-premultiplied channels, so a half-transparent
-        // edge pixel counted as darker than its colour. Kept, so the split is the same.
-        val value = ByteArray(size)
-        val observed = BooleanArray(size)
-        for (i in 0 until size) {
-            val p = image.pixels[i]
-            val a = p ushr 24
-            val r = Subject.premultiply((p shr 16) and 0xFF, a)
-            val g = Subject.premultiply((p shr 8) and 0xFF, a)
-            val b = Subject.premultiply(p and 0xFF, a)
-            value[i] = maxOf(r, g, b).toByte()
-            if (a > 0) observed[i] = true
-        }
-        val smooth = Raster.medianBlur(value, w, h, params.smoothing)
-
-        // Protected detail is split on its own tone, not the median's, and its edges are not closed.
-        val tone = if (protect == null || params.smoothing <= 1) smooth else ByteArray(size) { if (protect[it]) value[it] else smooth[it] }
-
-        // Thresholds come from the same tones that are classified, so protected detail takes part in choosing them.
-        val histogram = IntArray(256)
-        val protectedHistogram = if (protect != null) IntArray(256) else null
-        var protectedPixels = 0
-        for (i in 0 until size) {
-            if (!observed[i]) continue
-            val v = tone[i].toInt() and 0xFF
-            histogram[v]++
-            if (protect != null && protect[i]) {
-                protectedHistogram!![v]++
-                protectedPixels++
-            }
-        }
+        val observed = BooleanArray(size) { image.pixels[it] ushr 24 != 0 }
+        val virtual = evidence?.takeIf { it.matches(image, true, params.smoothing, protect) }
+            ?: prepareFine(image, params.smoothing, protect)
+        val histogram = virtual.counts
+        val protectedHistogram = if (protect != null) virtual.protectedCounts else null
         val thresholds = (if (progressive && params.colors == null)
             Tones.progressiveThresholds(histogram, params.sheets, protectedHistogram)
         else Tones.thresholds(histogram, params.sheets)) ?: return null
@@ -144,7 +130,7 @@ object TonalSeparator {
             // one full mask per level. The threshold comparisons are identical to the loop below.
             for (i in 0 until size) {
                 if (!observed[i] || !silhouette[i]) continue
-                val v = tone[i].toInt() and 255
+                val v = virtual.featureValueAt(i)
                 var lo = 0
                 var hi = thresholds.size
                 while (lo < hi) {
@@ -155,7 +141,7 @@ object TonalSeparator {
             }
         } else for (s in 1 until actualSheets) {
             val open = BooleanArray(size) { i ->
-                val v = tone[i].toInt() and 0xFF
+                val v = virtual.featureValueAt(i)
                 if (dark) v > thresholds[s - 1] else v <= thresholds[actualSheets - 1 - s]
             }
             val closed = Raster.close(open, w, h, params.closing)
@@ -169,37 +155,12 @@ object TonalSeparator {
         val sheets = params.colors?.map { Sheet(it) } ?: Tones.ramp(actualSheets, dark)
         val provenance = ConsolidationProvenance(
             virtualLayers = histogram.count { it > 0 },
-            spatialRegions = countSpatialRegions(tone, observed, w, h),
+            spatialRegions = virtual.spatialRegions,
             requestedSheets = params.sheets,
             achievedSheets = actualSheets,
-            protectedPixels = protectedPixels,
+            protectedPixels = virtual.protectedCounts.sum(),
         )
-        return TonalResult(Separation(w, h, sheets, index, provenance = provenance), dark)
+        return TonalResult(Separation(w, h, sheets, index, provenance = provenance), dark, virtual)
     }
 
-    private fun countSpatialRegions(tone: ByteArray, observed: BooleanArray, w: Int, h: Int): Int {
-        val n = tone.size
-        val remaining = IntArray(n) { if (observed[it]) tone[it].toInt() and 0xFF else -1 }
-        val queue = IntArray(n)
-        var regions = 0
-        for (start in 0 until n) {
-            val value = remaining[start]
-            if (value < 0) continue
-            regions++
-            remaining[start] = -1
-            var head = 0
-            var tail = 0
-            queue[tail++] = start
-            while (head < tail) {
-                val p = queue[head++]
-                val x = p % w
-                val y = p / w
-                if (x > 0 && remaining[p - 1] == value) { remaining[p - 1] = -1; queue[tail++] = p - 1 }
-                if (x + 1 < w && remaining[p + 1] == value) { remaining[p + 1] = -1; queue[tail++] = p + 1 }
-                if (y > 0 && remaining[p - w] == value) { remaining[p - w] = -1; queue[tail++] = p - w }
-                if (y + 1 < h && remaining[p + w] == value) { remaining[p + w] = -1; queue[tail++] = p + w }
-            }
-        }
-        return regions
-    }
 }

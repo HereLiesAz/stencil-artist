@@ -65,7 +65,7 @@ data class ColorParams(
  * A colour separation. [dark] is the dark-or-light call made on the subject, and [order] is the
  * order actually used, with [ColorOrder.AUTO] resolved to one of the other three.
  */
-class ColorResult(val separation: Separation, val dark: Boolean, val order: ColorOrder)
+class ColorResult(val separation: Separation, val dark: Boolean, val order: ColorOrder, val evidence: VirtualPaintEvidence)
 
 /**
  * Separates an image into sheets by COLOUR: each sheet is one flat paint colour, and spraying them
@@ -111,13 +111,31 @@ object ColorSeparator {
     /** The most Lloyd iterations of the clustering. */
     const val MAX_ITERATIONS = 40
 
+    /** Exact colour features and compact virtual labels, reusable across count, palette and order changes. */
+    fun prepareFine(image: RgbaImage, smoothing: Int, protect: BooleanArray? = null): VirtualPaintEvidence {
+        require(smoothing in 1..Raster.MAX_KERNEL && smoothing % 2 == 1)
+        require(protect == null || protect.size == image.pixels.size)
+        if (smoothing == 1 && protect == null) return VirtualPaintEvidence.fromSource(image, tonal = false)
+        val observed = BooleanArray(image.pixels.size) { image.pixels[it] ushr 24 != 0 }
+        if (observed.none { it }) return VirtualPaintEvidence.colour(image, { 0 }, protect, smoothing, featureBytes = 0)
+        val planes = smoothedPlanes(image, observed, smoothing)
+        if (protect != null && smoothing > 1) {
+            val raw = smoothedPlanes(image, observed, 1)
+            for (p in planes.indices) for (i in observed.indices) if (protect[i]) planes[p][i] = raw[p][i]
+        }
+        return VirtualPaintEvidence.colour(image, { i ->
+            ((planes[0][i].toInt() and 255) shl 16) or ((planes[1][i].toInt() and 255) shl 8) or (planes[2][i].toInt() and 255)
+        }, protect, smoothing)
+    }
+
     /**
      * Returns null for empty or too-small images. With [progressive], automatic colours are a
      * frontier of the same fine hierarchy at any target count; given colours still use exact
      * nearest-paint assignment. Legacy projects retain the weighted k-means path.
+     * An optional [evidence] cache is accepted only when its immutable input and feature settings match.
      */
     fun separate(image: RgbaImage, params: ColorParams = ColorParams(), protect: BooleanArray? = null,
-        progressive: Boolean = false): ColorResult? {
+        progressive: Boolean = false, evidence: VirtualPaintEvidence? = null): ColorResult? {
         val w = image.width
         val h = image.height
         if (w < 2 || h < 2) return null
@@ -129,15 +147,9 @@ object ColorSeparator {
         val dark = Tones.isDarkByArea(Subject.lumaHistogram(image))
 
         require(protect == null || protect.size == size) { "the protected area is not the picture's size" }
-        val planes = smoothedPlanes(image, observed, params.smoothing)
-        // Protected detail keeps its own colour: the smoothing that simplifies the rest never reaches it.
-        if (protect != null && params.smoothing > 1) {
-            val raw = smoothedPlanes(image, observed, 1)
-            for (p in planes.indices) for (i in 0 until size) if (protect[i]) planes[p][i] = raw[p][i]
-        }
-
-        // Sheet colours before ordering, and the cluster of every observed pixel.
-        val fine = histogram(planes, observed, w, h, protect)
+        val virtual = evidence?.takeIf { it.matches(image, false, params.smoothing, protect) }
+            ?: prepareFine(image, params.smoothing, protect)
+        val fine = histogram(virtual)
         val cluster = IntArray(size) { -1 }
         val colors: List<Int>
         val area: IntArray
@@ -148,7 +160,7 @@ object ColorSeparator {
                 val lab = Oklab.fromArgb(c)
                 centres.l[i] = lab.l; centres.a[i] = lab.a; centres.b[i] = lab.b
             }
-            area = assign(planes, observed, centres, cluster, null)
+            area = assign(virtual, observed, centres, cluster, null)
             colors = given
         } else if (progressive) {
             // Occupied fine cells are virtual paint layers, not physical masks.
@@ -167,12 +179,9 @@ object ColorSeparator {
             val mixed = BooleanArray(count)
             for (i in observed.indices) {
                 if (!observed[i]) continue
-                val r = planes[0][i].toInt() and 255
-                val g = planes[1][i].toInt() and 255
-                val b = planes[2][i].toInt() and 255
-                val rgb = (r shl 16) or (g shl 8) or b
-                if (rgb != lastRgb) { Oklab.fromRgb(r, g, b, lab); lastRgb = rgb }
-                val group = byCell[cellOf(r, g, b)]
+                val rgb = virtual.featureValueAt(i)
+                if (rgb != lastRgb) { Oklab.fromRgb(rgb ushr 16, (rgb ushr 8) and 255, rgb and 255, lab); lastRgb = rgb }
+                val group = byCell[requireNotNull(virtual.paintIdAt(i))]
                 cluster[i] = group
                 totals[group]++
                 if (exact[group] == -1) exact[group] = rgb else if (exact[group] != rgb) mixed[group] = true
@@ -195,7 +204,7 @@ object ColorSeparator {
         } else {
             val centres = cluster(fine, params.sheets)
             val sum = Array(3) { DoubleArray(centres.l.size) }
-            val counts = assign(planes, observed, centres, cluster, sum)
+            val counts = assign(virtual, observed, centres, cluster, sum)
             val keep = counts.indices.filter { counts[it] > 0 }
             // Each centre moves to the mean of the pixels it won, which for a flat region is its colour exactly.
             colors = keep.map { Oklab.toArgb(sum[0][it] / counts[it], sum[1][it] / counts[it], sum[2][it] / counts[it]) }
@@ -239,7 +248,7 @@ object ColorSeparator {
             achievedSheets = sheets.size,
             protectedPixels = fine.protectedPixels,
         )
-        return ColorResult(Separation(w, h, sheets, index, provenance = provenance), dark, order)
+        return ColorResult(Separation(w, h, sheets, index, provenance = provenance), dark, order, virtual)
     }
 
     /**
@@ -365,7 +374,7 @@ object ColorSeparator {
      * each centre won. With [sum] set, adds each winner's Oklab colour to `sum[0..2][centre]`.
      */
     private fun assign(
-        planes: Array<ByteArray>, observed: BooleanArray, centres: Centres, cluster: IntArray, sum: Array<DoubleArray>?,
+        virtual: VirtualPaintEvidence, observed: BooleanArray, centres: Centres, cluster: IntArray, sum: Array<DoubleArray>?,
     ): IntArray {
         val nearest = Nearest(centres.l, centres.a, centres.b)
         val counts = IntArray(centres.l.size)
@@ -374,7 +383,7 @@ object ColorSeparator {
         var last = 0
         for (i in cluster.indices) {
             if (!observed[i]) continue
-            val rgb = ((planes[0][i].toInt() and 0xFF) shl 16) or ((planes[1][i].toInt() and 0xFF) shl 8) or (planes[2][i].toInt() and 0xFF)
+            val rgb = virtual.featureValueAt(i)
             if (rgb != lastRgb) {
                 Oklab.fromRgb(rgb shr 16, (rgb shr 8) and 0xFF, rgb and 0xFF, lab)
                 last = nearest.of(lab[0], lab[1], lab[2])
@@ -401,82 +410,9 @@ object ColorSeparator {
         val protectedPixels: Int,
     )
 
-    private fun cellOf(r: Int, g: Int, b: Int): Int = ((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3)
-
-    /** Shared compact evidence; counts 4-connected regions and boundary edges without per-cell masks. */
-    private fun histogram(
-        planes: Array<ByteArray>,
-        observed: BooleanArray,
-        w: Int,
-        h: Int,
-        protect: BooleanArray? = null,
-    ): FineHistogram {
-        val cells = 1 shl 15
-        val count = LongArray(cells)
-        val protectedCount = LongArray(cells)
-        val boundarySteps = LongArray(cells)
-        val sums = Array(3) { LongArray(cells) }
-        val cellPlane = IntArray(observed.size) { -1 }
-        var protectedPixels = 0
-        for (i in observed.indices) {
-            if (!observed[i]) continue
-            val r = planes[0][i].toInt() and 0xFF
-            val g = planes[1][i].toInt() and 0xFF
-            val b = planes[2][i].toInt() and 0xFF
-            val cell = cellOf(r, g, b)
-            cellPlane[i] = cell
-            count[cell]++
-            if (protect != null && protect[i]) {
-                protectedCount[cell]++
-                protectedPixels++
-            }
-            sums[0][cell] += r.toLong(); sums[1][cell] += g.toLong(); sums[2][cell] += b.toLong()
-        }
-        // Pass 1: boundary edge counts between distinct adjacent virtual paint cells.
-        for (y in 0 until h) {
-            val row = y * w
-            for (x in 0 until w) {
-                val i = row + x
-                val cell = cellPlane[i]
-                if (cell < 0) continue
-                if (x + 1 < w) {
-                    val right = cellPlane[i + 1]
-                    if (right >= 0 && right != cell) {
-                        boundarySteps[cell]++
-                        boundarySteps[right]++
-                    }
-                }
-                if (y + 1 < h) {
-                    val down = cellPlane[i + w]
-                    if (down >= 0 && down != cell) {
-                        boundarySteps[cell]++
-                        boundarySteps[down]++
-                    }
-                }
-            }
-        }
-        // Pass 2: 4-connected spatial components in the fine plane.
-        val queue = IntArray(observed.size)
-        var spatialRegions = 0
-        for (start in observed.indices) {
-            val cell = cellPlane[start]
-            if (cell < 0) continue
-            spatialRegions++
-            cellPlane[start] = -1
-            var head = 0
-            var tail = 0
-            queue[tail++] = start
-            while (head < tail) {
-                val p = queue[head++]
-                val px = p % w
-                val py = p / w
-                if (px > 0 && cellPlane[p - 1] == cell) { cellPlane[p - 1] = -1; queue[tail++] = p - 1 }
-                if (px + 1 < w && cellPlane[p + 1] == cell) { cellPlane[p + 1] = -1; queue[tail++] = p + 1 }
-                if (py > 0 && cellPlane[p - w] == cell) { cellPlane[p - w] = -1; queue[tail++] = p - w }
-                if (py + 1 < h && cellPlane[p + w] == cell) { cellPlane[p + w] = -1; queue[tail++] = p + w }
-            }
-        }
-        val used = (0 until cells).filter { count[it] > 0 }
+    /** Convert the shared fine evidence to the existing weighted Oklab clustering inputs. */
+    private fun histogram(virtual: VirtualPaintEvidence): FineHistogram {
+        val used = virtual.paintIds
         val n = used.size
         val pl = DoubleArray(n)
         val pa = DoubleArray(n)
@@ -485,15 +421,15 @@ object ColorSeparator {
         val consolidationWeight = DoubleArray(n)
         val lab = DoubleArray(3)
         for ((j, cell) in used.withIndex()) {
-            val c = count[cell]
-            // The mean colour of the cell, rounded to a level (the colour of a flat region is exact).
-            Oklab.fromRgb(((sums[0][cell] * 2 + c) / (2 * c)).toInt(), ((sums[1][cell] * 2 + c) / (2 * c)).toInt(), ((sums[2][cell] * 2 + c) / (2 * c)).toInt(), lab)
+            val rgb = requireNotNull(virtual.paintColor(cell))
+            Oklab.fromRgb((rgb ushr 16) and 255, (rgb ushr 8) and 255, rgb and 255, lab)
             pl[j] = lab[0]; pa[j] = lab[1]; pb[j] = lab[2]
-            weight[j] = c.toDouble()
-            consolidationWeight[j] = c.toDouble() + protectedCount[cell] * 4.0 + boundarySteps[cell] * 0.5
+            val count = virtual.counts[cell]
+            weight[j] = count.toDouble()
+            consolidationWeight[j] = count + virtual.protectedCounts[cell] * 4.0 + virtual.boundarySteps[cell] * 0.5
         }
-
-        return FineHistogram(used, pl, pa, pb, weight, consolidationWeight, spatialRegions, protectedPixels)
+        return FineHistogram(used, pl, pa, pb, weight, consolidationWeight, virtual.spatialRegions,
+            virtual.protectedCounts.sum())
     }
 
     /** Legacy weighted k-means, retained for saved projects. */
