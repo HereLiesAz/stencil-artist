@@ -22,6 +22,7 @@ import com.hereliesaz.stencilartist.core.IslandPlanner
 import com.hereliesaz.stencilartist.core.SoftGradientZones
 import com.hereliesaz.stencilartist.core.StrokeStyler
 import com.hereliesaz.stencilartist.core.RgbaImage
+import com.hereliesaz.stencilartist.core.VirtualPaintEvidence
 import com.hereliesaz.stencilartist.core.MaskCorrections
 import com.hereliesaz.stencilartist.core.MaskStroke
 import com.hereliesaz.stencilartist.core.RegionPaintConstraint
@@ -539,6 +540,12 @@ class StencilState(
     /** The prepared image (masked, adjusted and lit) the current stencil was separated from; null while pending. */
     var prepared: RgbaImage? by mutableStateOf(null)
         private set
+    /** Full-source evidence survives masking, light and count changes; never a physical cut. */
+    var sourceVirtualEvidence: VirtualPaintEvidence? by mutableStateOf(null)
+        private set
+    /** Committed evaluated fine features, paired with [prepared] and [frame], not export geometry. */
+    var preparedVirtualEvidence: VirtualPaintEvidence? by mutableStateOf(null)
+        private set
     private var processed: RgbaImage?
         get() = prepared
         set(value) { prepared = value }
@@ -762,6 +769,10 @@ class StencilState(
         }
         preparedCache = null
         separationCache = null
+        fineCache = null
+        sourceFineKey = null
+        sourceVirtualEvidence = null
+        preparedVirtualEvidence = null
         cacheStats.reset()
         source = saved.source
         mode = saved.mode
@@ -887,6 +898,9 @@ class StencilState(
     private var generation = 0L
     private var preparedCache: CachedStage<PreparedStageKey, PreparedStageValue>? = null
     private var separationCache: CachedStage<SeparationStageKey, SeparationStageValue>? = null
+    /** Exactly one prepared evidence entry and one full-source entry; neither contains virtual masks. */
+    private var fineCache: CachedStage<FineStageKey, VirtualPaintEvidence>? = null
+    private var sourceFineKey: Pair<RgbaImage, SeparationMode>? = null
 
     /** Observable account of dependency-keyed stage reuse; reset with the work, never changed by view actions. */
     internal val cacheStats = StageCacheStats()
@@ -897,6 +911,10 @@ class StencilState(
     fun open(image: RgbaImage) {
         preparedCache = null
         separationCache = null
+        fineCache = null
+        sourceFineKey = null
+        sourceVirtualEvidence = null
+        preparedVirtualEvidence = null
         cacheStats.reset()
         source = image
         progressive = true
@@ -1226,6 +1244,11 @@ class StencilState(
         val assist = depthAssistedBackground
         val request = ++generation
         run?.cancel()
+        val rawKey = image to wantedMode
+        if (sourceFineKey != rawKey || !wantedProgressive) {
+            sourceFineKey = null
+            sourceVirtualEvidence = null
+        }
         // Only a newly opened image clears the old picture. A setting change keeps the last good
         // picture, scene and layers on screen until the new result replaces them; busy keeps
         // every export and edit disabled meanwhile.
@@ -1237,6 +1260,7 @@ class StencilState(
             frame = null
             separation = null
             provisionalComposite = null
+            preparedVirtualEvidence = null
             paintLayers = emptyList()
         }
         // Never blocking: the first load of an image shows its progress in place, like any update.
@@ -1263,6 +1287,20 @@ class StencilState(
                 delay(1) // Allow the busy indicator to paint before inference in the browser.
                 profileStage("settle_ms")
                 val notes = ArrayList<String>()
+                // Raw virtual evidence precedes mask/crop, lighting, and physical reduction. A
+                // source or mode change replaces the sole raw cache; downstream edits reuse it.
+                if (wantedProgressive && sourceVirtualEvidence == null) {
+                    val raw = try {
+                        withContext(Dispatchers.Default) { VirtualPaintEvidence.fromSource(image, wantedMode == SeparationMode.TONE) }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Throwable) { null }
+                    if (generation != request) return@launch
+                    if (raw != null) {
+                        sourceFineKey = rawKey
+                        sourceVirtualEvidence = raw
+                    }
+                }
+                val rawEvidence = sourceVirtualEvidence
                 // Give a new project a real paint composite before optional model acquisition.
                 // No physical cuts, masks, prepared image or export state are published here.
                 if (wantedProgressive && separation == null) {
@@ -1270,7 +1308,7 @@ class StencilState(
                     val candidate = try {
                         withContext(Dispatchers.Default) {
                             initialComposite(image, wantedMode, wantedTone, wantedColor, wantedCrop,
-                                wantedPaint, catalogue, pickCount, allowed, selected)
+                                wantedPaint, catalogue, pickCount, allowed, selected, rawEvidence)
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -1438,6 +1476,22 @@ class StencilState(
                 markStage(0.60f)
                 // The filtered prepared image feeds every separator, paint plan, island and export.
                 // Neither the original image nor an orbit/diagnostic view enters this pipeline.
+                val fineSmoothing = if (wantedMode == SeparationMode.TONE) wantedTone.smoothing else wantedColor.smoothing
+                val fineKey = FineStageKey(lit, protect, wantedMode, fineSmoothing)
+                val fineHit = fineCache?.takeIf { it.key == fineKey }?.value
+                val fine = fineHit ?: withContext(Dispatchers.Default) {
+                    if (lit === image && protect == null && fineSmoothing == 1 && rawEvidence != null) rawEvidence
+                    else when (wantedMode) {
+                        SeparationMode.TONE -> TonalSeparator.prepareFine(lit, fineSmoothing, protect)
+                        SeparationMode.COLOUR -> ColorSeparator.prepareFine(lit, fineSmoothing, protect)
+                    }
+                }
+                if (generation != request) return@launch
+                if (fineHit == null) {
+                    cacheStats.fineMisses++
+                    fineCache = CachedStage(fineKey, fine)
+                } else cacheStats.fineHits++
+                profileStage("fine_features_ms")
                 val cat = if (wantedPaint.snapped) {
                     // Cans need the catalogue; the stencil waits for it rather than being made in free colours first.
                     ensureCatalogue()
@@ -1486,7 +1540,7 @@ class StencilState(
                                 else "None of the allowed cans has a colour value to match."
                             } else {
                                 asked = picked.size
-                                val made = withContext(Dispatchers.Default) { PaintPlan.separate(lit, wantedColor, picked, protect) }
+                                val made = withContext(Dispatchers.Default) { PaintPlan.separate(lit, wantedColor, picked, protect, evidence = fine) }
                                 result = made?.separation
                                 layers = made?.layers.orEmpty()
                             }
@@ -1495,8 +1549,8 @@ class StencilState(
                     if (free) {
                         result = withContext(Dispatchers.Default) {
                             when (wantedMode) {
-                                SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive)?.separation
-                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive)?.separation
+                                SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive, evidence = fine)?.separation
+                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)?.separation
                             }
                         }
                     }
@@ -1520,6 +1574,7 @@ class StencilState(
                 if (result == null) {
                     processed = lit
                     frame = drawn
+                    preparedVirtualEvidence = fine.takeIf { wantedProgressive }
                     separation = null
                     paintLayers = emptyList()
                     message = failure
@@ -1598,10 +1653,12 @@ class StencilState(
                             (if (output.sheets.size == 1) "" else "s") + ", so that is how many sheets it makes."
                     }
                     cacheStats.approxBytes = lit.pixels.size.toLong() * 4L +
-                        output.index.size.toLong() * 4L + (protect?.size ?: 0).toLong()
+                        output.index.size.toLong() * 4L + (protect?.size ?: 0).toLong() +
+                        fine.retainedArrayBytes + (rawEvidence?.takeUnless { it === fine }?.retainedArrayBytes ?: 0L)
                     // Keep the old separation and its frame paired until the new cuts are ready.
                     processed = lit
                     frame = drawn
+                    preparedVirtualEvidence = fine.takeIf { wantedProgressive }
                     separation = output
                     provisionalComposite = null
                     // A colour image can make fewer sheets than asked: keep the shown one in range.
@@ -1618,6 +1675,7 @@ class StencilState(
             } catch (error: Throwable) {
                 if (generation == request) {
                     separation = null
+                    preparedVirtualEvidence = null
                     paintLayers = emptyList()
                     reliefScene = null
                     preview = null
@@ -1669,22 +1727,23 @@ class StencilState(
         pickCount: Int = 4,
         allowed: Set<String> = emptySet(),
         selected: List<Can> = emptyList(),
+        rawEvidence: VirtualPaintEvidence? = null,
     ): RgbaImage? {
         val box = crop?.within(image.width, image.height)
         val input = box?.let { Framing.keepInside(image, it) } ?: image
         val candidate = when {
             mode == SeparationMode.TONE ->
-                TonalSeparator.separate(input, tone.copy(smoothing = 1, closing = 1), progressive = true)?.separation
+                TonalSeparator.separate(input, tone.copy(smoothing = 1, closing = 1), progressive = true, evidence = rawEvidence)?.separation
             paintMode.snapped -> {
                 val layers = when {
                     catalogue != null -> PaintPlan.layersFor(paintMode, catalogue, input, pickCount, allowed, selected)
                     paintMode == PaintMode.MY_CANS -> Selection(selected).distinctColours().take(ColorParams.MAX_SHEETS)
                     else -> emptyList()
                 }
-                if (layers.isNotEmpty()) PaintPlan.separate(input, colour.copy(smoothing = 1, closing = 1), layers)?.separation
+                if (layers.isNotEmpty()) PaintPlan.separate(input, colour.copy(smoothing = 1, closing = 1), layers, evidence = rawEvidence)?.separation
                 else null
             }
-            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true)?.separation
+            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true, evidence = rawEvidence)?.separation
         } ?: return null
         val excluded = Framing.outside(input.width, input.height, box)
         val result = if (excluded == null) candidate else candidate.excluding(excluded)
@@ -1692,7 +1751,7 @@ class StencilState(
     }
 
     /**
-     * Hit/miss and retained-size accounting for the two dependency-keyed stages. Counts are an
+     * Hit/miss and retained-size accounting for dependency-keyed stages. Counts are an
      * evaluation diagnostic, not artwork: view-only gestures and overlays never touch them. [approxBytes]
      * is a lower-bound estimate over the published prepared pixels, sheet index and protection mask,
      * not a measured heap total.
@@ -1702,17 +1761,20 @@ class StencilState(
         var preparedMisses: Int = 0,
         var separationHits: Int = 0,
         var separationMisses: Int = 0,
+        var fineHits: Int = 0,
+        var fineMisses: Int = 0,
         var approxBytes: Long = 0,
     ) {
         fun reset() {
             preparedHits = 0; preparedMisses = 0
             separationHits = 0; separationMisses = 0
+            fineHits = 0; fineMisses = 0
             approxBytes = 0L
         }
 
         fun summary(): String =
             "cache=prepared:${preparedHits}h/${preparedMisses}m separation:${separationHits}h/${separationMisses}m " +
-                "approx_bytes=$approxBytes"
+                "fine:${fineHits}h/${fineMisses}m approx_bytes=$approxBytes"
     }
 
     private class CachedStage<K, V>(val key: K, val value: V)
@@ -1742,6 +1804,8 @@ class StencilState(
         val protect: BooleanArray?,
         val notes: List<String>,
     )
+
+    private data class FineStageKey(val lit: RgbaImage, val protect: BooleanArray?, val mode: SeparationMode, val smoothing: Int)
 
     private data class SeparationStageKey(
         val lit: RgbaImage,

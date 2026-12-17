@@ -42,6 +42,17 @@ class PipelineOrderTest {
         assertTrue(at("separation = output") > at("profileStage(\"separation_ms\")"))
     }
 
+    @Test fun virtualSourcePrecedesInferenceAndPreparedFeaturesPrecedePhysicalCuts() {
+        val raw = at("VirtualPaintEvidence.fromSource(image, wantedMode")
+        assertTrue(raw < at("initialComposite(image, wantedMode"))
+        assertTrue(raw < at("depthEstimator.estimate(image)"))
+        val fine = at("profileStage(\"fine_features_ms\")")
+        assertTrue(at("profileStage(\"prepared_adjustments_ms\")") < fine)
+        assertTrue(fine < at("PaintPlan.separate(lit, wantedColor, picked, protect, evidence = fine)"))
+        assertTrue(fine < at("TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive, evidence = fine)"))
+        assertTrue(fine < at("ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)"))
+    }
+
     @Test fun protectionUsesImmutableSourceAndTheSameFramedMask() {
         val guard = at("ProtectedAreas.mask(image, wantedProtect)")
         assertTrue(guard < at("DepthLighting.relight(compensated, map, wantedFlatLighting, guard)"))

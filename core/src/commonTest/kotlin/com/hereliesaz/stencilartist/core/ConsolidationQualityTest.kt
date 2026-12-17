@@ -33,6 +33,16 @@ class ConsolidationQualityTest {
     }
 
     @Test
+    fun partialOpacityMismatchIsNotSilentlyCountedAsExactReconstruction() {
+        val original = RgbaImage(2, 1, intArrayOf(0x80FFFFFF.toInt(), 0))
+        val candidate = RgbaImage(2, 1, intArrayOf(-1, 0))
+        val q = ConsolidationQuality.reconstructionError(original, candidate)
+        assertEquals(1, q.alphaMismatch)
+        assertEquals(1, q.comparedPixels)
+        assertEquals(0.0, q.meanDeltaE)
+    }
+
+    @Test
     fun progressiveAndLegacyAreMeasuredAgainstTheSameSource() {
         val source = flatRegions(distinctColors(5), columns = 2, cell = 10)
         fun separate(progressive: Boolean) = assertNotNull(

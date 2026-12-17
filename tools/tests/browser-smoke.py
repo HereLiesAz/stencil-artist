@@ -198,6 +198,11 @@ def smoke(browser, url, width, height, directory, profile=False):
         expect(page.get_by_label("Combined stencil", exact=True).first).to_be_visible(timeout=10000)
         expect(page.get_by_label("Painted through sheet 1", exact=True).first).to_be_visible(timeout=10000)
         page.screenshot(path=directory / f"{label}-progression.png")
+        click(page, "Compare against fine source")
+        expect(page.get_by_label(re.compile(r"Source fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
+        click(page, "Compare against fine evaluated")
+        expect(page.get_by_label(re.compile(r"Evaluated fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
+        page.screenshot(path=directory / f"{label}-fine-evidence.png")
         click(page, "2, Stencil")
         output = directory / f"{label}-composite.png"
         export_png(page).save_as(output)

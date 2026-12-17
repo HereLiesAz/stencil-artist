@@ -121,6 +121,7 @@ import com.hereliesaz.stencilartist.core.LightingParams
 import com.hereliesaz.stencilartist.core.DepthLighting
 import com.hereliesaz.stencilartist.core.ImageAdjustments
 import com.hereliesaz.stencilartist.core.RgbaImage
+import com.hereliesaz.stencilartist.core.QualityStats
 import com.hereliesaz.stencilartist.core.MaskCorrections
 import com.hereliesaz.stencilartist.core.MaskPoint
 import com.hereliesaz.stencilartist.core.MaskStroke
@@ -436,7 +437,7 @@ private fun Studio(
         val trayMax = maxHeight * .42f
         Column(Modifier.fillMaxSize()) {
             TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
-            GlobalViewBar(state, ui)
+            GlobalViewBar(state, ui, maxHeight * .28f)
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
@@ -645,7 +646,7 @@ private const val MESSAGE_COOLDOWN_MS = 120_000L
  * of the palette editor. A diagnostic may be compared against the combined paint at any time.
  */
 @Composable
-private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
+private fun GlobalViewBar(state: StencilState, ui: StudioUi, expandedMaxHeight: androidx.compose.ui.unit.Dp) {
     var expanded by remember { mutableStateOf(false) }
     var overlaysExpanded by remember { mutableStateOf(false) }
     val stencil = state.separation
@@ -665,83 +666,89 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
                 }
             }
         }
-        if (expanded) {
-            if (ui.view.frontal && (ui.compareCombined || ui.wipeComparison || ui.wipe in 0.001f..0.999f)) {
+        // More diagnostic choices must not consume the working canvas on small screens.
+        if (expanded || overlaysExpanded) Column(
+            Modifier.heightIn(max = expandedMaxHeight).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            if (expanded) {
+                if (ui.view.frontal && (ui.compareCombined || ui.wipeComparison || ui.wipe in 0.001f..0.999f)) {
+                    ChipRow {
+                        Choice("Side by side", !ui.wipeComparison) { ui.wipeComparison = false; ui.wipe = .5f }
+                        Choice("Wipe comparison", ui.wipeComparison) { ui.wipeComparison = true; ui.wipe = .5f }
+                    }
+                }
+                if (ui.compareCombined) ChipRow {
+                    for (option in WorkspaceView.entries.filter { it.frontal && it != ui.view && (!it.virtualEvidence || state.progressive) }) {
+                        Choice("Compare against " + option.label.lowercase(), ui.comparisonView == option) {
+                            ui.comparisonView = option
+                            if (option.usesSheet && state.shownSheet == null && stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
+                        }
+                    }
+                }
                 ChipRow {
-                    Choice("Side by side", !ui.wipeComparison) { ui.wipeComparison = false; ui.wipe = .5f }
-                    Choice("Wipe comparison", ui.wipeComparison) { ui.wipeComparison = true; ui.wipe = .5f }
-                }
-            }
-            if (ui.compareCombined) ChipRow {
-                for (option in WorkspaceView.entries.filter { it.frontal && it != ui.view }) {
-                    Choice("Compare against " + option.label.lowercase(), ui.comparisonView == option) {
-                        ui.comparisonView = option
-                        if (option.usesSheet && state.shownSheet == null && stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
+                    for (option in WorkspaceView.entries.filter { !it.virtualEvidence || state.progressive }) {
+                        Choice("View " + option.label.lowercase(), ui.view == option) {
+                            ui.selectView(option)
+                            if (option.usesSheet && state.shownSheet == null &&
+                                stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
+                            expanded = false
+                        }
                     }
                 }
             }
-            ChipRow {
-                for (option in WorkspaceView.entries) {
-                    Choice("View " + option.label.lowercase(), ui.view == option) {
-                        ui.selectView(option)
-                        if (option.usesSheet && state.shownSheet == null &&
-                            stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
-                        expanded = false
-                    }
+            if (overlaysExpanded) {
+                ChipRow {
+                    Choice("Cut boundaries", ui.cutOverlay) { ui.cutOverlay = !ui.cutOverlay }
+                    Choice("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay }
+                    Choice("Removed subject", ui.removedOverlay) { ui.removedOverlay = !ui.removedOverlay }
+                    Choice("Cut risk overlay", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay }
+                    Choice("Crop", ui.cropOverlay) { ui.cropOverlay = !ui.cropOverlay }
+                    Choice("Depth contours", ui.depthOverlay) { ui.depthOverlay = !ui.depthOverlay }
+                    Choice("Light direction", ui.lightOverlay) { ui.lightOverlay = !ui.lightOverlay }
+                    Choice("Bridges", ui.bridgeOverlay) { ui.bridgeOverlay = !ui.bridgeOverlay }
+                    Choice("Gradient guidance", ui.gradientOverlay) { ui.gradientOverlay = !ui.gradientOverlay }
+                    Choice("Candidate difference", ui.differenceOverlay) { ui.differenceOverlay = !ui.differenceOverlay }
+                    Choice("Assess all sheets", ui.assessAllSheets) { ui.assessAllSheets = !ui.assessAllSheets }
                 }
+                if (ui.cutOverlay) ScrubField("Cut boundary opacity", "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
+                if (ui.protectOverlay) ScrubField("Protection opacity", "${(ui.protectOpacity * 100).roundToInt()}%", ui.protectOpacity, 0f..1f) { ui.protectOpacity = it }
+                if (ui.removedOverlay) ScrubField("Removed subject opacity", "${(ui.removedOpacity * 100).roundToInt()}%", ui.removedOpacity, 0f..1f) { ui.removedOpacity = it }
+                if (ui.cropOverlay) ScrubField("Crop overlay opacity", "${(ui.cropOpacity * 100).roundToInt()}%", ui.cropOpacity, 0f..1f) { ui.cropOpacity = it }
+                if (ui.depthOverlay) ScrubField("Depth contour opacity", "${(ui.depthOpacity * 100).roundToInt()}%", ui.depthOpacity, 0f..1f) { ui.depthOpacity = it }
+                if (ui.lightOverlay) ScrubField("Light guide opacity", "${(ui.lightOpacity * 100).roundToInt()}%", ui.lightOpacity, 0f..1f) { ui.lightOpacity = it }
+                if (ui.bridgeOverlay) ScrubField("Bridge overlay opacity", "${(ui.bridgeOpacity * 100).roundToInt()}%", ui.bridgeOpacity, 0f..1f) { ui.bridgeOpacity = it }
+                if (ui.gradientOverlay) ScrubField("Gradient overlay opacity", "${(ui.gradientOpacity * 100).roundToInt()}%", ui.gradientOpacity, 0f..1f) { ui.gradientOpacity = it }
+                if (ui.differenceOverlay) ScrubField("Difference overlay opacity", "${(ui.differenceOpacity * 100).roundToInt()}%", ui.differenceOpacity, 0f..1f) { ui.differenceOpacity = it }
+                if (ui.riskOverlay) {
+                    ScrubField("Cut risk opacity", "${(ui.riskOpacity * 100).roundToInt()}%", ui.riskOpacity, 0f..1f) { ui.riskOpacity = it }
+                    val assessment = ui.currentInspection(ui.inspectionRequest(state))
+                    Text(when {
+                        state.shownSheet == null -> "Choose a sheet for risk assessment."
+                        assessment == null -> "Selected sheet risks not yet assessed."
+                        assessment.isFailure -> "Selected sheet risk assessment failed."
+                        else -> "Selected sheet: yellow caution, red danger."
+                    }, style = MaterialTheme.typography.labelSmall)
+                }
+                if (ui.assessAllSheets) {
+                    val all = ui.currentAggregateInspection(ui.aggregateInspectionRequest(state))
+                    Text(when {
+                        all == null -> "All-sheet risks not yet assessed."
+                        all.isFailure -> "All-sheet risk assessment failed."
+                        else -> {
+                            val summary = all.getOrThrow()
+                            "All sheets: ${summary.looseIslands} loose islands, ${summary.weakIslands} weakly held, " +
+                                "${summary.fineCuts} fine openings, ${summary.narrowStockPixels} narrow-stock pixels. Estimates only."
+                        }
+                    }, style = MaterialTheme.typography.labelSmall)
+                }
+                if (ui.bridgeOverlay) Text("Bridges: blue concealed, orange exposed, red weak. Estimates, not material guarantees.",
+                    style = MaterialTheme.typography.labelSmall)
+                if (ui.gradientOverlay) Text("Gradient arrows point towards the unpainted tail; guidance only, never a cut.",
+                    style = MaterialTheme.typography.labelSmall)
+                if (ui.differenceOverlay) Text("Difference: transparent where candidate and reference agree; tint marks divergence.",
+                    style = MaterialTheme.typography.labelSmall)
             }
-        }
-        if (overlaysExpanded) {
-            ChipRow {
-                Choice("Cut boundaries", ui.cutOverlay) { ui.cutOverlay = !ui.cutOverlay }
-                Choice("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay }
-                Choice("Removed subject", ui.removedOverlay) { ui.removedOverlay = !ui.removedOverlay }
-                Choice("Cut risk overlay", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay }
-                Choice("Crop", ui.cropOverlay) { ui.cropOverlay = !ui.cropOverlay }
-                Choice("Depth contours", ui.depthOverlay) { ui.depthOverlay = !ui.depthOverlay }
-                Choice("Light direction", ui.lightOverlay) { ui.lightOverlay = !ui.lightOverlay }
-                Choice("Bridges", ui.bridgeOverlay) { ui.bridgeOverlay = !ui.bridgeOverlay }
-                Choice("Gradient guidance", ui.gradientOverlay) { ui.gradientOverlay = !ui.gradientOverlay }
-                Choice("Candidate difference", ui.differenceOverlay) { ui.differenceOverlay = !ui.differenceOverlay }
-                Choice("Assess all sheets", ui.assessAllSheets) { ui.assessAllSheets = !ui.assessAllSheets }
-            }
-            if (ui.cutOverlay) ScrubField("Cut boundary opacity", "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
-            if (ui.protectOverlay) ScrubField("Protection opacity", "${(ui.protectOpacity * 100).roundToInt()}%", ui.protectOpacity, 0f..1f) { ui.protectOpacity = it }
-            if (ui.removedOverlay) ScrubField("Removed subject opacity", "${(ui.removedOpacity * 100).roundToInt()}%", ui.removedOpacity, 0f..1f) { ui.removedOpacity = it }
-            if (ui.cropOverlay) ScrubField("Crop overlay opacity", "${(ui.cropOpacity * 100).roundToInt()}%", ui.cropOpacity, 0f..1f) { ui.cropOpacity = it }
-            if (ui.depthOverlay) ScrubField("Depth contour opacity", "${(ui.depthOpacity * 100).roundToInt()}%", ui.depthOpacity, 0f..1f) { ui.depthOpacity = it }
-            if (ui.lightOverlay) ScrubField("Light guide opacity", "${(ui.lightOpacity * 100).roundToInt()}%", ui.lightOpacity, 0f..1f) { ui.lightOpacity = it }
-            if (ui.bridgeOverlay) ScrubField("Bridge overlay opacity", "${(ui.bridgeOpacity * 100).roundToInt()}%", ui.bridgeOpacity, 0f..1f) { ui.bridgeOpacity = it }
-            if (ui.gradientOverlay) ScrubField("Gradient overlay opacity", "${(ui.gradientOpacity * 100).roundToInt()}%", ui.gradientOpacity, 0f..1f) { ui.gradientOpacity = it }
-            if (ui.differenceOverlay) ScrubField("Difference overlay opacity", "${(ui.differenceOpacity * 100).roundToInt()}%", ui.differenceOpacity, 0f..1f) { ui.differenceOpacity = it }
-            if (ui.riskOverlay) {
-                ScrubField("Cut risk opacity", "${(ui.riskOpacity * 100).roundToInt()}%", ui.riskOpacity, 0f..1f) { ui.riskOpacity = it }
-                val assessment = ui.currentInspection(ui.inspectionRequest(state))
-                Text(when {
-                    state.shownSheet == null -> "Choose a sheet for risk assessment."
-                    assessment == null -> "Selected sheet risks not yet assessed."
-                    assessment.isFailure -> "Selected sheet risk assessment failed."
-                    else -> "Selected sheet: yellow caution, red danger."
-                }, style = MaterialTheme.typography.labelSmall)
-            }
-            if (ui.assessAllSheets) {
-                val all = ui.currentAggregateInspection(ui.aggregateInspectionRequest(state))
-                Text(when {
-                    all == null -> "All-sheet risks not yet assessed."
-                    all.isFailure -> "All-sheet risk assessment failed."
-                    else -> {
-                        val summary = all.getOrThrow()
-                        "All sheets: ${summary.looseIslands} loose islands, ${summary.weakIslands} weakly held, " +
-                            "${summary.fineCuts} fine openings, ${summary.narrowStockPixels} narrow-stock pixels. Estimates only."
-                    }
-                }, style = MaterialTheme.typography.labelSmall)
-            }
-            if (ui.bridgeOverlay) Text("Bridges: blue concealed, orange exposed, red weak. Estimates, not material guarantees.",
-                style = MaterialTheme.typography.labelSmall)
-            if (ui.gradientOverlay) Text("Gradient arrows point towards the unpainted tail; guidance only, never a cut.",
-                style = MaterialTheme.typography.labelSmall)
-            if (ui.differenceOverlay) Text("Difference: transparent where candidate and reference agree; tint marks divergence.",
-                style = MaterialTheme.typography.labelSmall)
         }
         if (stencil != null && (ui.view.usesSheet || (ui.compareCombined && ui.comparisonView.usesSheet) || ui.cutOverlay || ui.riskOverlay)) {
             SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true, locked = state.lockedSheets)
@@ -869,6 +876,33 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             WorkspaceView.ORIGINAL -> {
                 after = sourceBitmap
                 label = "Original picture"
+            }
+            WorkspaceView.FINE_SOURCE, WorkspaceView.FINE_PREPARED -> {
+                val raw = shown == WorkspaceView.FINE_SOURCE
+                val evidence = if (raw) state.sourceVirtualEvidence else state.preparedVirtualEvidence
+                val drawn = if (raw) null else frame
+                val fine by key(evidence, drawn) {
+                    produceState<Pair<ImageBitmap, QualityStats>?>(null) {
+                        if (evidence == null) return@produceState
+                        try {
+                            val (aligned, quality) = withContext(Dispatchers.Default) {
+                                val raster = evidence.render()
+                                Framing.inSource(raster, drawn, source.width, source.height) to evidence.reconstructionError(raster)
+                            }
+                            value = argbToImageBitmap(aligned.pixels, aligned.width, aligned.height) to quality
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Throwable) { /* The read-only reference must never block normal editing. */ }
+                    }
+                }
+                after = fine?.first
+                val quality = fine?.second
+                val title = if (raw) "Source fine reference" else if (state.busy || pending) "Last evaluated fine reference" else "Evaluated fine reference"
+                label = if (quality == null || evidence == null) {
+                    "$title — ${if (state.busy) "pending" else "unavailable"}"
+                } else {
+                    val mean = (quality.meanDeltaE * 1000).roundToInt() / 1000.0
+                    "$title · ${evidence.virtualLayers} virtual paints · mean Oklab difference $mean · ${quality.alphaMismatch} alpha mismatches"
+                }
             }
             WorkspaceView.MASKING -> {
                 val automatic = state.automaticMask
@@ -1200,7 +1234,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             if (compare && ui.wipeComparison) {
                 PaneLabel(beforeLabel, Modifier.align(Alignment.TopStart))
                 PaneLabel(label, Modifier.align(Alignment.TopEnd))
-            }
+            } else if (shown.virtualEvidence) PaneLabel(label, Modifier.align(Alignment.TopStart))
             if (guideAlpha > 0.01f && frontal) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null,
                 Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight, width, height, ui.activeCanvasView,
                 clipLeftFraction = if (before != null) fraction else 0f)
@@ -1299,7 +1333,11 @@ private fun ZoomControls(ui: StudioUi, imageW: Int, imageH: Int, modifier: Modif
 internal enum class WorkspaceView(val label: String) {
     PREVIEW("Preview"), ORIGINAL("Original"), PREPARED("Prepared"), MASKING("Masking"), LAYERS("Sheets"),
     DEPTH("Depth"), FALSE_COLOUR("False colour"), SHADED("Shaded relief"),
-    ORBIT("Orbit"), OCCLUSION("Occlusion"), CUT_RISKS("Cut risks"), PROGRESSION("Paint progression");
+    ORBIT("Orbit"), OCCLUSION("Occlusion"), CUT_RISKS("Cut risks"), PROGRESSION("Paint progression"),
+    FINE_SOURCE("Fine source"), FINE_PREPARED("Fine evaluated");
+
+    /** Read-only virtual paint references, not physical stencil masks. */
+    val virtualEvidence: Boolean get() = this == FINE_SOURCE || this == FINE_PREPARED
 
     /** Orbit and occlusion are separate projections and cannot share source-space gestures. */
     val frontal: Boolean get() = this != ORBIT && this != OCCLUSION

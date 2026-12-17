@@ -173,18 +173,20 @@ class StencilStateTest {
     @Test
     fun stageCacheAccountingReportsHitsAndMissesAndResetsWithTheWork() {
         val stats = StencilState.StageCacheStats()
-        assertEquals("cache=prepared:0h/0m separation:0h/0m approx_bytes=0", stats.summary())
+        assertEquals("cache=prepared:0h/0m separation:0h/0m fine:0h/0m approx_bytes=0", stats.summary())
         stats.preparedHits++
         stats.preparedMisses += 2
         stats.separationHits += 3
         stats.separationMisses++
+        stats.fineHits += 4
+        stats.fineMisses++
         stats.approxBytes = 4096L
         assertEquals(
-            "cache=prepared:1h/2m separation:3h/1m approx_bytes=4096",
+            "cache=prepared:1h/2m separation:3h/1m fine:4h/1m approx_bytes=4096",
             stats.summary(),
         )
         stats.reset()
-        assertEquals("cache=prepared:0h/0m separation:0h/0m approx_bytes=0", stats.summary())
+        assertEquals("cache=prepared:0h/0m separation:0h/0m fine:0h/0m approx_bytes=0", stats.summary())
     }
 
     @Test

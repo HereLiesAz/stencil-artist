@@ -7,7 +7,16 @@ The shared processing state emits one line per completed, current generation whe
 - Browser: open the app with `?profile=1`; capture console lines prefixed `StencilPerf`. The existing browser smoke harness accepts `--profile` and stores timing records alongside screenshots in the artifact directory.
 - Android: enable the log tag with `adb shell setprop log.tag.StencilPerf DEBUG`, then use `adb logcat -s StencilPerf:D '*:S'`. Disable with `adb shell setprop log.tag.StencilPerf INFO`.
 
-Records identify working dimensions, requested lighting/separation mode, actual sheet count, depth cache/availability, relief availability, completion status and elapsed milliseconds. The stages are settle, depth acquisition, isolation, mask edits, depth edits, source adjustments, original-light compensation, lighting, prepared adjustments, separation and finishing (including preview construction). Total includes dispatch and other overhead. A failed generation may have incomplete stage records. Depth acquisition may include download and initialization; it is not an isolated inference benchmark. Cancelled or superseded generations do not emit a completion record.
+Records identify working dimensions, requested lighting/separation mode, actual sheet count, depth cache/availability, relief availability, completion status and elapsed milliseconds. The stages are settle, depth acquisition, isolation, mask edits, depth edits, source adjustments, original-light compensation, lighting, prepared adjustments, fine-feature evaluation, separation and finishing (including preview construction). Total includes dispatch and other overhead. A failed generation may have incomplete stage records. Depth acquisition may include download and initialization; it is not an isolated inference benchmark. Cancelled or superseded generations do not emit a completion record.
+
+The fine-feature stage records its own hits/misses (fine:) and fine_features_ms.
+One source-label plane and one current evaluated feature plane are retained, keyed by source/mode
+and prepared-image/protection/smoothing identity respectively. approx_bytes includes their
+primitive arrays (excluding shared source/protection arrays and object/list/bitmap overhead);
+a preceding committed reference may also be live during an update. It is not a heap measurement.
+The synthetic VirtualPaintEvidenceTest exercises a flat source, checkerboard and transparent
+source; its array counts are structural expectations, not measured latency or resident memory.
+
 
 ## Real-photo acceptance protocol (open)
 
