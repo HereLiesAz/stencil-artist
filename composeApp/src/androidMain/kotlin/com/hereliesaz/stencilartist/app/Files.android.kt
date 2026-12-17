@@ -72,11 +72,13 @@ private object PendingExports {
 
 private class DocumentSaver(private val context: Context, private val scope: CoroutineScope) : FileSaver {
     var openPicker: (Intent) -> Unit = {}
-    var token: String? = null
+    var token: String? by mutableStateOf(null)
+    private var saving by mutableStateOf(false)
+    override val pending: Boolean get() = token != null || saving
     var setToken: (String?) -> Unit = {}
 
     override fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
-        if (!isCurrent()) { onResult(false); return }
+        if (pending || !isCurrent()) { onResult(false); return }
         // DocumentsUI appends the canonical MIME extension if the requested filename
         // disagrees with it (e.g. stencil.plt.hpgl or stencil.gcode.txt).
         // Cutter filenames are part of their import contract. Ask Android for the
@@ -89,41 +91,55 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
             else -> file.mimeType
         }
         val fresh = UUID.randomUUID().toString()
+        saving = true
         scope.launch {
-            // Stash the bytes before the picker opens: the picker can outlive this activity instance.
-            val stashed = withContext(Dispatchers.IO) {
-                runCatching {
-                    val folder = directory(context)
-                    token?.let { old -> File(folder, "$old.bin").delete(); File(folder, "$old.meta").delete() }
-                    File(folder, "$fresh.bin").writeBytes(file.bytes)
-                    File(folder, "$fresh.meta").writeText(file.name + "\n" + file.mimeType)
-                }.exceptionOrNull()
-            }
-            if (stashed is CancellationException) throw stashed
-            if (stashed != null) { onResult(false); return@launch }
-            if (!isCurrent()) {
-                withContext(Dispatchers.IO) {
-                    File(directory(context), "$fresh.bin").delete()
-                    File(directory(context), "$fresh.meta").delete()
+            try {
+                // Stash the bytes before the picker opens: the picker can outlive this activity instance.
+                val stashed = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val folder = directory(context)
+                        File(folder, "$fresh.bin").writeBytes(file.bytes)
+                        File(folder, "$fresh.meta").writeText(file.name + "\n" + file.mimeType)
+                    }.exceptionOrNull()
                 }
-                onResult(false)
-                return@launch
-            }
-            token?.let { PendingExports.waiting.remove(it) }
-            PendingExports.waiting[fresh] = PendingExports.Waiting(this@DocumentSaver, isCurrent, onResult)
-            token = fresh
-            setToken(fresh)
-            openPicker(
-                Intent(Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(documentMime)
-                    .putExtra(Intent.EXTRA_TITLE, file.name)
-            )
+                if (stashed is CancellationException) throw stashed
+                if (stashed != null) { onResult(false); return@launch }
+                if (!isCurrent()) {
+                    withContext(Dispatchers.IO) {
+                        File(directory(context), "$fresh.bin").delete()
+                        File(directory(context), "$fresh.meta").delete()
+                    }
+                    onResult(false)
+                    return@launch
+                }
+                PendingExports.waiting[fresh] = PendingExports.Waiting(this@DocumentSaver, isCurrent, onResult)
+                token = fresh
+                setToken(fresh)
+                try {
+                    openPicker(
+                        Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType(documentMime)
+                            .putExtra(Intent.EXTRA_TITLE, file.name)
+                    )
+                } catch (error: Exception) {
+                    PendingExports.waiting.remove(fresh)
+                    token = null
+                    setToken(null)
+                    withContext(Dispatchers.IO) {
+                        File(directory(context), "$fresh.bin").delete()
+                        File(directory(context), "$fresh.meta").delete()
+                    }
+                    if (error is CancellationException) throw error
+                    onResult(false)
+                }
+            } finally { saving = false }
         }
     }
 
     fun finish(chosen: Intent?) {
         val current = token ?: return
+        saving = true
         token = null
         setToken(null)
         val waiting = PendingExports.waiting.remove(current)
@@ -134,37 +150,40 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
         // the process died) tells the user itself, because the original caller no longer exists.
         val live = waiting != null && waiting.owner === this
         scope.launch {
-            val name = withContext(Dispatchers.IO) { runCatching { metaFile.readLines().firstOrNull() }.getOrNull() } ?: "your file"
-            if (uri == null) {
-                withContext(Dispatchers.IO) { bytesFile.delete(); metaFile.delete() }
-                // The user backed out: only a live caller needs to hear it; there is nothing to announce otherwise.
-                if (live) waiting?.onResult?.invoke(false)
-                return@launch
-            }
-            // The platform already created a destination. Reject an outdated live request
-            // before opening it, and remove the empty destination just as on a write failure.
-            if (live && waiting?.isCurrent?.invoke() != true) {
-                withContext(Dispatchers.IO) {
-                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                    bytesFile.delete(); metaFile.delete()
+            try {
+                val name = withContext(Dispatchers.IO) { runCatching { metaFile.readLines().firstOrNull() }.getOrNull() } ?: "your file"
+                if (uri == null) {
+                    withContext(Dispatchers.IO) { bytesFile.delete(); metaFile.delete() }
+                    // The user backed out: only a live caller needs to hear it; there is nothing to announce otherwise.
+                    if (live) waiting?.onResult?.invoke(false)
+                    return@launch
                 }
-                waiting?.onResult?.invoke(false)
-                return@launch
-            }
-            val failure = withContext(Dispatchers.IO) {
-                runCatching {
-                    check(bytesFile.isFile) { "The export was no longer available" }
-                    val out = context.contentResolver.openOutputStream(uri) ?: error("Could not open the chosen document")
-                    out.use { stream -> bytesFile.inputStream().use { it.copyTo(stream) } }
-                }.exceptionOrNull().also {
-                    // A failed write must not leave the empty document the system already created.
-                    if (it != null) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                    bytesFile.delete(); metaFile.delete()
+                // The platform already created a destination. Reject an outdated live request
+                // before opening it, and remove the empty destination just as on a write failure.
+                if (waiting != null && !waiting.isCurrent()) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                        bytesFile.delete(); metaFile.delete()
+                    }
+                    if (live) waiting.onResult(false)
+                    else toast("The stencil changed. Export it again.")
+                    return@launch
                 }
-            }
-            if (failure is CancellationException) throw failure
-            if (live) waiting?.onResult?.invoke(failure == null)
-            else toast(if (failure == null) "Saved $name" else "Couldn't save $name: export again")
+                val failure = withContext(Dispatchers.IO) {
+                    runCatching {
+                        check(bytesFile.isFile) { "The export was no longer available" }
+                        val out = context.contentResolver.openOutputStream(uri) ?: error("Could not open the chosen document")
+                        out.use { stream -> bytesFile.inputStream().use { it.copyTo(stream) } }
+                    }.exceptionOrNull().also {
+                        // A failed write must not leave the empty document the system already created.
+                        if (it != null) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                        bytesFile.delete(); metaFile.delete()
+                    }
+                }
+                if (failure is CancellationException) throw failure
+                if (live) waiting?.onResult?.invoke(failure == null)
+                else toast(if (failure == null) "Saved $name" else "Couldn't save $name: export again")
+            } finally { saving = false }
         }
     }
 

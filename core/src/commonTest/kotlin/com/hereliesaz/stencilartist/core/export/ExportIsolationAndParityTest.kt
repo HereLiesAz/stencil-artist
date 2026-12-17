@@ -37,6 +37,7 @@ class ExportIsolationAndParityTest {
         val masks: List<List<Boolean>>,
         val manifest: String,
         val exports: List<String>,
+        val pdf: List<Byte>,
     )
 
     private fun snapshot(s: Separation): Snapshot {
@@ -57,6 +58,7 @@ class ExportIsolationAndParityTest {
             masks = s.sheets.indices.map { s.mask(it).toList() },
             manifest = StencilPackManifest.encode(s),
             exports = exports,
+            pdf = PrintPdf.make(s, PrintOptions(300.0)).toList(),
         )
     }
 
@@ -80,6 +82,7 @@ class ExportIsolationAndParityTest {
         val before = snapshot(s)
         runAllDiagnostics(s)
         val after = snapshot(s)
+        assertEquals(before.pdf, after.pdf, "PDF changed")
         assertEquals(before.manifest, after.manifest)
         assertEquals(before.masks, after.masks)
         assertEquals(before.renders, after.renders)

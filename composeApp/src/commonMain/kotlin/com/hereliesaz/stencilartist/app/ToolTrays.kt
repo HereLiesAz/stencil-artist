@@ -670,7 +670,9 @@ private fun RegionInspectorSection(state: StencilState, ui: StudioUi) = Section(
     }
     evaluatedRegion?.let { region ->
         val w = evaluated?.width ?: 1
-        Hint("Evaluated atom (diagnostic) (${region.anchor % w + (frame?.x0 ?: 0)}, ${region.anchor / w + (frame?.y0 ?: 0)}) · paint ${region.paintId} · ${region.pixels} pixels · ${region.neighbourCount} adjacent regions")
+        val source = state.source
+        val anchor = source?.let { CanvasGeometry.frameToSource(region.anchor % w, region.anchor / w, frame, it.width, it.height) }
+        if (anchor != null) Hint("Evaluated atom (diagnostic) (${anchor.first}, ${anchor.second}) · paint ${region.paintId} · ${region.pixels} pixels · ${region.neighbourCount} adjacent regions")
     }
     info.assignedSheet?.let { sheet -> Hint("A local paint assignment names sheet ${sheet + 1} for this source region.") }
     info.riskLabel?.let { risk -> Hint("Cut risk: $risk") }

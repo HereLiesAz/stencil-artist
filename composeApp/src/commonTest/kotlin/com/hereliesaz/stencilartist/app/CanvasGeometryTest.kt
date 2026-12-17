@@ -78,4 +78,46 @@ class CanvasGeometryTest {
         assertFalse(CanvasGeometry.sideBySide(1f, hasOriginal = true), "1 shows the original alone")
         assertFalse(CanvasGeometry.sideBySide(.5f, hasOriginal = false), "nothing to compare with")
     }
+
+    @Test fun focalPointSurvivesUnequalPanesAndOrientation() {
+        val view = ViewTransform(4f, 80f, -40f)
+        for ((w, h) in listOf(400f to 200f, 180f to 250f, 360f to 180f)) {
+            val rect = CanvasGeometry.sourceRect(200, 100, w, h, view)
+            val (x, y) = rect.toImage(w / 2, h / 2, 200, 100)
+            assertEquals(80f, x, .001f)
+            assertEquals(60f, y, .001f)
+        }
+    }
+
+    @Test fun clampedNarrowPaneDoesNotDestroySavedFocus() {
+        val view = ViewTransform(2f, 40f, 0f)
+        val tall = CanvasGeometry.sourceRect(100, 100, 500f, 100f, view)
+        assertEquals(50f, tall.toImage(250f, 50f, 100, 100).first)
+        val square = CanvasGeometry.sourceRect(100, 100, 200f, 200f, view)
+        assertEquals(30f, square.toImage(100f, 100f, 100, 100).first)
+    }
+
+    @Test fun frameAnchorAndRestoredExtentRoundTrip() {
+        val crop = CropRect(3, 2, 9, 6)
+        assertEquals(5 to 3, CanvasGeometry.frameToSource(2, 1, crop, 11, 7))
+        assertNull(CanvasGeometry.frameToSource(6, 1, crop, 11, 7))
+        assertNull(CanvasGeometry.sourceToFrame(1, 1, crop, 11, 7))
+        assertEquals(1 to 1, CanvasGeometry.sourceToFrame(1, 1, null, 11, 7))
+    }
+
+    @Test fun referenceNeverReceivesAuthoringGestureAtFullWipe() {
+        val r = ImageRect(20f, 10f, 100f, 50f)
+        assertFalse(CanvasGeometry.editableAt(69f, r, .5f, true))
+        assertTrue(CanvasGeometry.editableAt(70f, r, .5f, true))
+        assertFalse(CanvasGeometry.editableAt(150f, r, 1f, true))
+        assertTrue(CanvasGeometry.editableAt(69f, r, .5f, false))
+    }
+
+    @Test fun aVerticalPanInClampedPanePreservesHorizontalFocus() {
+        val original = ViewTransform(2f, 40f, 0f)
+        val displayed = ViewTransform(2f, 0f, 0f)
+        val moved = ViewTransform(2f, 0f, 20f)
+        assertEquals(ViewTransform(2f, 40f, 20f),
+            CanvasGeometry.panResult(original, displayed, moved, 100, 100, 500f, 100f))
+    }
 }

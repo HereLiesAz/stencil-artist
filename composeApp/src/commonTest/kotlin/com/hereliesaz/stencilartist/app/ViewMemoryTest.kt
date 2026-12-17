@@ -24,4 +24,13 @@ class ViewMemoryTest {
             assertEquals(ViewTransform.Identity, ViewMemory.load(store, "a"), bad)
         }
     }
+
+    @Test fun legacyPanMigratesAtFirstMeasuredViewport() {
+        val store = MemoryStore()
+        store.put("view/a", "2,60,-30")
+        val migrated = ViewMemory.load(store, "a") { CanvasGeometry.sourceView(it, 100, 50, 200f, 100f) }
+        assertEquals(ViewTransform(2f, 30f, -15f), migrated)
+        ViewMemory.save(store, "a", migrated)
+        assertEquals(ViewTransform(2f, 30f, -15f), ViewMemory.load(store, "a") { error("must not migrate twice") })
+    }
 }

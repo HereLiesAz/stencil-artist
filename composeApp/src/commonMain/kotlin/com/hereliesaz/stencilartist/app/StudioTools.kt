@@ -42,3 +42,27 @@ internal enum class MaskBrush(val label: String, val restore: Boolean, val regio
         fun of(restore: Boolean, region: Boolean): MaskBrush = entries.first { it.restore == restore && it.region == region }
     }
 }
+
+/** Authoring action resolved independently of the displayed frontal raster. */
+internal enum class GestureRoute { PAN, CROP, MASK, PROTECT, DEPTH, LIGHT, COLOUR, CUT, INSPECT }
+
+/** Tool eligibility is explicit; perspective projections and inactive editors can never author source edits. */
+internal fun resolveCanvasGesture(
+    view: WorkspaceView, tool: StudioTool, cropping: Boolean, mask: Boolean, protect: Boolean,
+    depth: Boolean, light: Boolean, colour: Boolean, cut: Boolean,
+): GestureRoute = if (!view.frontal) GestureRoute.PAN else when (tool) {
+    StudioTool.SUBJECT -> when {
+        cropping -> GestureRoute.CROP
+        mask -> GestureRoute.MASK
+        else -> GestureRoute.PAN
+    }
+    StudioTool.LIGHT -> when {
+        protect -> GestureRoute.PROTECT
+        depth -> GestureRoute.DEPTH
+        light -> GestureRoute.LIGHT
+        else -> GestureRoute.PAN
+    }
+    StudioTool.COLOUR -> if (colour) GestureRoute.COLOUR else GestureRoute.PAN
+    StudioTool.CHECK -> if (cut) GestureRoute.CUT else GestureRoute.INSPECT
+    StudioTool.EDGES -> GestureRoute.PAN
+}

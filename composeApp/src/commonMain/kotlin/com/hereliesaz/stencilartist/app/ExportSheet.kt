@@ -38,6 +38,7 @@ import com.hereliesaz.stencilartist.core.export.TileSpec
 import com.hereliesaz.stencilartist.core.export.Tiling
 import compose.conveyance.ConveyWeight
 import compose.conveyance.foundation.ConveyOutcome
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,7 +64,7 @@ internal class ExportController(
     var exporting: String? by mutableStateOf(null)
         private set
 
-    val ready: Boolean get() = state.separation != null && !state.busy && !hasPendingDraft() && exporting == null
+    val ready: Boolean get() = state.separation != null && !state.busy && !hasPendingDraft() && exporting == null && !saver.pending
 
     /** Why exports are held back right now, or null when they can run. */
     val waiting: String?
@@ -71,6 +72,7 @@ internal class ExportController(
             state.separation == null -> "Available when the stencil is made."
             state.busy || hasPendingDraft() -> "Available when the update finishes."
             exporting != null -> "Finishing $exporting first."
+            saver.pending -> "Finish the open save dialog first."
             else -> null
         }
 
@@ -93,6 +95,9 @@ internal class ExportController(
                     if (!saved) state.fail(if (!current()) "The stencil or export settings changed. Export it again." else "$label wasn't saved.")
                     exporting = null
                 }
+            } catch (cancelled: CancellationException) {
+                exporting = null
+                throw cancelled
             } catch (error: Exception) {
                 state.fail("$label export failed: " + (error.message ?: "unknown error"))
                 exporting = null
@@ -100,7 +105,8 @@ internal class ExportController(
         }
     }
 
-    fun shareStencilPack() {
+    /** Builder injected only to drive the same asynchronous path in controlled tests. */
+    fun shareStencilPack(build: (Separation) -> ExportFile = RasterExports::stencilPack) {
         if (!ready) return
         val snapshot = state.separation ?: return
         val revision = state.evaluationRevision
@@ -108,9 +114,11 @@ internal class ExportController(
         exporting = "StencilPack share"
         scope.launch {
             try {
-                val file = withContext(Dispatchers.Default) { RasterExports.stencilPack(snapshot) }
+                val file = withContext(Dispatchers.Default) { build(snapshot) }
                 if (!current()) state.fail("The stencil changed before sharing. Share it again.")
                 else sharer.share(file, current)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 state.fail("StencilPack sharing failed: " + (error.message ?: "unknown error"))
             } finally {
@@ -323,7 +331,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     produces = ConveyOutcome.ExternalAction("a $noun file is saved"),
                 ) { Text(if (exports.exporting != null) "Exporting…" else "Save $noun") }
                 if (exportFormat == ExportFormat.PACK) ConveyAction(
-                    onClick = exports::shareStencilPack,
+                    onClick = { exports.shareStencilPack() },
                     gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
                 ) { Text("Share StencilPack") }
                 Spacer(Modifier.padding(bottom = Space.s))

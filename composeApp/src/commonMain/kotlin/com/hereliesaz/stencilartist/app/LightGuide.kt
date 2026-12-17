@@ -51,7 +51,7 @@ internal fun LightGuide(
     Canvas(
         modifier = modifier.graphicsLayer { this.alpha = alpha }.semantics { contentDescription = G.describe(azimuthDeg, elevationDeg) },
     ) {
-        val rect = CanvasGeometry.imageRect(imageW, imageH, size.width, size.height, view)
+        val rect = CanvasGeometry.sourceRect(imageW, imageH, size.width, size.height, view)
         val c = Offset(rect.left + rect.width / 2f, rect.top + rect.height / 2f)
         val r = min(rect.width, rect.height) * LightPointer.GUIDE_RADIUS_FRACTION
         fun px(p: GuidePoint) = Offset(c.x + p.x * r, c.y + p.y * r)
