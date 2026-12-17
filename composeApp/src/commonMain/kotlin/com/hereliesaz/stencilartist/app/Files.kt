@@ -12,6 +12,9 @@ class ExportFile(val name: String, val mimeType: String, val bytes: ByteArray)
  * chooser, in a browser a download.
  */
 interface FileSaver {
+    /** A system document request can outlive the controller that launched it. */
+    val pending: Boolean get() = false
+
     /**
      * Offers [file] to the user. [onResult] gets true once it has been written (or, in a browser,
      * once the download has been started, which is all a page can know) and false if the user

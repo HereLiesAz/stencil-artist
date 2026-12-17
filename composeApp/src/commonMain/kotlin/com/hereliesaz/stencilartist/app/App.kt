@@ -173,6 +173,7 @@ import kotlinx.coroutines.channels.Channel
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.disabled
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** Below this width the tray goes under the canvas instead of beside it. */
 private val WIDE_LAYOUT = 720.dp
@@ -976,7 +977,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
             WorkspaceView.PREPARED -> {
                 after = prepared ?: lastPrepared ?: sourceBitmap
-                label = "Prepared image"
+                label = if (state.busy || pending || (prepared == null && lastPrepared != null)) "Last prepared image" else "Prepared image"
                 if (protectEditing && !referencePane) {
                     // Marked on the whole source, whose pixels the strokes are measured in, washed where protected.
                     val protect = !ui.protectErase
@@ -1026,17 +1027,21 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     val height = if (frontal) source.height else after?.height ?: source.height
     // Tools own gestures. All frontal representations use source coordinates, even when the
     // selected view is an individual sheet or a diagnostic. Orbit/occlusion never author pixels.
-    if (frontal) when {
-        ui.tool == StudioTool.SUBJECT && ui.cropping ->
+    val gestureRoute = resolveCanvasGesture(shown, ui.tool, ui.cropping, maskEditing, protectEditing, depthEditing,
+        !ui.depthEditing && (state.flatLighting.enabled || state.lighting.enabled),
+        ui.editingLayer != null && !state.snapped,
+        ui.cutBrushOpen != null && stencil != null && sheet != null && !state.busy)
+    when (gestureRoute) {
+        GestureRoute.CROP ->
             gesture = CanvasGesture.Crop(state.crop) { state.updateCrop(it) }
-        maskEditing -> gesture = CanvasGesture.Brush(
+        GestureRoute.MASK -> gesture = CanvasGesture.Brush(
             radius = ui.maskRadius,
             ink = if (ui.maskRestore) Color(0xAAFFFFFF) else Color(0xAAFF1830),
             region = ui.maskRegion,
             onLive = { liveStroke = it },
             onStroke = { points -> liveStroke = emptyList(); ui.maskDraft = ui.maskDraft + maskBrush.stroke(points, ui.maskRadius) },
         )
-        protectEditing -> gesture = CanvasGesture.Brush(
+        GestureRoute.PROTECT -> gesture = CanvasGesture.Brush(
             radius = ui.protectRadius,
             ink = if (ui.protectErase) Color(0xAAFF1830) else Color(0xAAFFD070),
             region = false,
@@ -1046,7 +1051,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 ui.protectDraft = ui.protectDraft + MaskStroke(points, ui.protectRadius, restore = !ui.protectErase)
             },
         )
-        depthEditing -> gesture = CanvasGesture.Brush(
+        GestureRoute.DEPTH -> gesture = CanvasGesture.Brush(
             radius = ui.depthRadius, ink = Color(0xAAFFFFFF), region = false,
             onLive = { liveStroke = it },
             onStroke = { points ->
@@ -1055,7 +1060,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                     DepthStroke(points, ui.depthRadius, ui.depthMode, ui.depthStrength, ui.depthHardness, ui.depthTarget))
             },
         )
-        ui.tool == StudioTool.LIGHT && !ui.depthEditing && (state.flatLighting.enabled || state.lighting.enabled) ->
+        GestureRoute.LIGHT ->
             gesture = CanvasGesture.PlaceLight { x, y, w, h ->
                 ui.lightPoke++
                 if (state.lighting.enabled) {
@@ -1070,7 +1075,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                     state.updateFlatLighting(current.copy(azimuth = angles.azimuth, elevation = angles.elevation))
                 }
             }
-        ui.tool == StudioTool.COLOUR && ui.editingLayer != null && !state.snapped ->
+        GestureRoute.COLOUR ->
             gesture = CanvasGesture.Pick { x, y ->
                 val layer = ui.editingLayer ?: return@Pick
                 // colourAt samples the framed prepared image; map the source-space gesture back.
@@ -1078,18 +1083,19 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 val colour = state.colourAt(fx, fy) ?: return@Pick
                 state.setSheetColor(layer, colour)
             }
-        ui.tool == StudioTool.CHECK && ui.cutBrushOpen != null && stencil != null && sheet != null && !state.busy ->
+        GestureRoute.CUT ->
             gesture = CanvasGesture.Brush(
                 radius = ui.cutRadius,
                 ink = if (ui.cutBrushOpen == true) Color(0xAAFFFFFF) else Color(0xAAFF375F),
                 region = false, onLive = { liveStroke = it },
                 onStroke = { points ->
                     liveStroke = emptyList()
-                    state.editCut(stencil, sheet, MaskStroke(points, ui.cutRadius, restore = ui.cutBrushOpen == true))
+                    if (stencil != null && sheet != null) state.editCut(stencil, sheet, MaskStroke(points, ui.cutRadius, restore = ui.cutBrushOpen == true))
                 },
             )
-        ui.tool == StudioTool.CHECK ->
+        GestureRoute.INSPECT ->
             gesture = CanvasGesture.Pick { x, y -> ui.inspectedPoint = x to y }
+        GestureRoute.PAN -> Unit
     }
     // Frontal images use the whole source extent. Orbit is a separate projection.
     val cutOverlay = remember(source, stencil, frame, sheet, ui.cutOverlay) {
@@ -1110,6 +1116,19 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 if (source.pixels[i] ushr 24 > 0 && corrected.pixels[i] ushr 24 == 0) 0xFFFF1830.toInt() else 0
             }, source.width, source.height)
         } else null
+    }
+    // Restoration needs the discarded source as a reference even while the artist views actual cuts.
+    // Keep this ghost in the display overlay list; it is not an authored restoration or an export.
+    val restoreContext = frontal && maskEditing && ui.maskRestore && shown != WorkspaceView.ORIGINAL && shown != WorkspaceView.MASKING
+    val restoreOverlay = remember(source, state.automaticMask, ui.maskDraft, frame, restoreContext) {
+        if (!restoreContext) null else state.automaticMask?.let { automatic ->
+            val corrected = MaskCorrections.apply(source, automatic, ui.maskDraft).image
+            val ghost = IntArray(source.pixels.size) { i ->
+                if (corrected.pixels[i] ushr 24 == 0 || frame?.contains(i % source.width, i / source.width) == false)
+                    source.pixels[i] else 0
+            }
+            argbToImageBitmap(ghost, source.width, source.height)
+        }
     }
     val riskImage = ui.currentInspection(inspectionRequest)?.getOrNull()?.image
     val riskOverlay = remember(source, riskImage, frame, ui.riskOverlay) {
@@ -1157,6 +1176,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         }
     }
     val overlays = if (frontal) listOfNotNull(
+        restoreOverlay?.let { it to .35f },
         cutOverlay?.let { it to ui.overlayOpacity },
         protectOverlay?.let { it to ui.protectOpacity },
         removedOverlay?.let { it to ui.removedOpacity },
@@ -1184,10 +1204,14 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     // Each image opens where it was last left: its whole picture the first time.
     val viewStore = rememberKeyValueStore()
     var viewKey by remember(source) { mutableStateOf<String?>(null) }
+    var resultBounds by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(source) {
         ui.canvasView = ViewTransform.Identity
         val key = withContext(Dispatchers.Default) { WorkspaceCodec.sourceKey(source) }
-        ui.canvasView = ViewMemory.load(viewStore, key)
+        val bounds = snapshotFlow { resultBounds }.first { it.width > 0 && it.height > 0 }
+        ui.canvasView = ViewMemory.load(viewStore, key) {
+            CanvasGeometry.sourceView(it, source.width, source.height, bounds.width.toFloat(), bounds.height.toFloat())
+        }
         viewKey = key
     }
     LaunchedEffect(viewKey, ui.canvasView) {
@@ -1215,7 +1239,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     StudioCanvas(
                         after = after, before = null, imageW = width, imageH = height, label = label, gesture = gesture,
-                        overlays = overlays,
+                        overlays = overlays, onBounds = { resultBounds = it }, editIdentity = listOf(source, shown.frontal, ui.tool, gestureRoute, sheet.takeIf { gestureRoute == GestureRoute.CUT }, ui.editingLayer.takeIf { gestureRoute == GestureRoute.COLOUR }),
                         wipe = 0f, onWipe = {}, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -1226,7 +1250,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         } else Box(Modifier.fillMaxSize()) {
             StudioCanvas(
                 after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
-                overlays = overlays,
+                overlays = overlays, onBounds = { resultBounds = it }, editIdentity = listOf(source, shown.frontal, ui.tool, gestureRoute, sheet.takeIf { gestureRoute == GestureRoute.CUT }, ui.editingLayer.takeIf { gestureRoute == GestureRoute.COLOUR }),
                 wipe = fraction, onWipe = { ui.wipe = it }, divider = ui.wipeComparison && before != null,
                 view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
                 modifier = Modifier.fillMaxSize(),
@@ -1254,8 +1278,9 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             }
         }
 
+        if (restoreOverlay != null) PaneLabel("Faint source · restoration reference", Modifier.align(Alignment.BottomCenter))
         CanvasStatus(state, ui, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
-        if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
+        if (zoomControls) ZoomControls(ui, width, height, resultBounds, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
 }
 
@@ -1307,14 +1332,16 @@ private fun CanvasStatus(state: StencilState, ui: StudioUi, modifier: Modifier) 
 }
 
 @Composable
-private fun ZoomControls(ui: StudioUi, imageW: Int, imageH: Int, modifier: Modifier) {
-    var bounds by remember { mutableStateOf(IntSize.Zero) }
+private fun ZoomControls(ui: StudioUi, imageW: Int, imageH: Int, bounds: IntSize, modifier: Modifier) {
     val zoom = ui.activeCanvasView.scale
     fun zoomTo(target: Float) {
-        val (cw, ch) = CanvasGeometry.fitted(imageW, imageH, bounds.width.toFloat(), bounds.height.toFloat())
-        ui.activeCanvasView = ui.activeCanvasView.zoomedAbout(0f, 0f, target / zoom, cw, ch, bounds.width.toFloat(), bounds.height.toFloat())
+        if (bounds.width <= 0 || bounds.height <= 0 || imageW <= 0 || imageH <= 0) return
+        val next = target.coerceIn(ViewTransform.MIN_SCALE, ViewTransform.MAX_SCALE)
+        // Zoom buttons are about the remembered source focus, even when a narrow pane clips it.
+        val view = ui.activeCanvasView
+        ui.activeCanvasView = if (next == 1f) ViewTransform.Identity else
+            ViewTransform(next, view.panX * next / zoom, view.panY * next / zoom)
     }
-    Box(Modifier.fillMaxSize().onSizeChanged { bounds = it })
     Row(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f)),
         verticalAlignment = Alignment.CenterVertically) {
         TextAction(onClick = { zoomTo(zoom / 1.5f) }, enabled = zoom > 1f,

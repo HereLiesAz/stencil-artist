@@ -19,6 +19,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StudioToolsTest {
+    @Test fun allFrontalViewsShareToolRoutingAndOrbitNeverAuthors() {
+        for (view in WorkspaceView.entries) {
+            fun route(tool: StudioTool, crop: Boolean = false, mask: Boolean = false, protect: Boolean = false,
+                      depth: Boolean = false, light: Boolean = false, colour: Boolean = false, cut: Boolean = false) =
+                resolveCanvasGesture(view, tool, crop, mask, protect, depth, light, colour, cut)
+            val expected = if (view.frontal) listOf(GestureRoute.CROP, GestureRoute.MASK, GestureRoute.PROTECT,
+                GestureRoute.DEPTH, GestureRoute.LIGHT, GestureRoute.COLOUR, GestureRoute.CUT, GestureRoute.INSPECT)
+                else List(8) { GestureRoute.PAN }
+            assertEquals(expected, listOf(route(StudioTool.SUBJECT, crop = true, mask = true),
+                route(StudioTool.SUBJECT, mask = true), route(StudioTool.LIGHT, protect = true, depth = true),
+                route(StudioTool.LIGHT, depth = true, light = true), route(StudioTool.LIGHT, light = true),
+                route(StudioTool.COLOUR, colour = true), route(StudioTool.CHECK, cut = true), route(StudioTool.CHECK)), view.name)
+        }
+    }
+
     @Test fun everyOldStageOpensOnTheToolThatNowHoldsItsControls() {
         val expected = listOf(
             StudioTool.SUBJECT, StudioTool.SUBJECT, // Image, Subject

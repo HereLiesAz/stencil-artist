@@ -102,10 +102,14 @@ internal fun StudioCanvas(
     wipe: Float,
     onWipe: (Float) -> Unit,
     divider: Boolean,
+    /** Camera pan is in source pixels at scale 1, never viewport pixels. */
     view: ViewTransform,
     onView: (ViewTransform) -> Unit,
     modifier: Modifier = Modifier,
     overlays: List<Pair<ImageBitmap, Float>> = emptyList(),
+    /** Cancels an in-flight edit when its source or authored tool changes. */
+    editIdentity: Any? = null,
+    onBounds: (IntSize) -> Unit = {},
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var stroke by remember { mutableStateOf(emptyList<MaskPoint>()) }
@@ -121,15 +125,20 @@ internal fun StudioCanvas(
     val grab = with(density) { WIPE_GRAB.toPx() }
     val inset = with(density) { 18.dp.toPx() }
 
-    fun rectFor(bounds: IntSize) = CanvasGeometry.imageRect(imageW, imageH, bounds.width.toFloat(), bounds.height.toFloat(), currentView)
+    fun rectFor(bounds: IntSize) = CanvasGeometry.sourceRect(imageW, imageH, bounds.width.toFloat(), bounds.height.toFloat(), currentView)
     fun fitted(bounds: IntSize) = CanvasGeometry.fitted(imageW, imageH, bounds.width.toFloat(), bounds.height.toFloat())
     fun transform(centroid: Offset, factor: Float, delta: Offset, bounds: IntSize) {
         val (cw, ch) = fitted(bounds)
         val focus = centroid - Offset(bounds.width / 2f, bounds.height / 2f)
-        changeView(currentView.transformedBy(focus.x, focus.y, factor, delta.x, delta.y, cw, ch, bounds.width.toFloat(), bounds.height.toFloat()))
+        if (cw <= 0f || ch <= 0f) return
+        val w = bounds.width.toFloat(); val h = bounds.height.toFloat()
+        val screen = CanvasGeometry.viewportView(currentView, imageW, imageH, w, h).clamped(cw, ch, w, h)
+        val next = screen.transformedBy(focus.x, focus.y, factor, delta.x, delta.y, cw, ch, w, h)
+        changeView(if (factor == 1f) CanvasGeometry.panResult(currentView, screen, next, imageW, imageH, w, h)
+            else CanvasGeometry.sourceView(next, imageW, imageH, w, h))
     }
 
-    Box(modifier.clipToBounds().checkerboard().onSizeChanged { size = it }) {
+    Box(modifier.clipToBounds().checkerboard().onSizeChanged { size = it; onBounds(it) }) {
         Canvas(
             Modifier.fillMaxSize()
                 .semantics { contentDescription = label }
@@ -147,7 +156,7 @@ internal fun StudioCanvas(
                         }
                     }
                 }
-                .pointerInput(imageW, imageH) {
+                .pointerInput(imageW, imageH, size, editIdentity, wipeable, wipeShown) {
                     var lastTapAt = 0L
                     var lastTap = Offset.Zero
                     awaitEachGesture {
@@ -167,7 +176,7 @@ internal fun StudioCanvas(
                             return@awaitEachGesture
                         }
                         // The reference half is read-only; its gestures can pan, never author source pixels.
-                        val mode = if (wipeable && down.position.x < CanvasGeometry.wipeX(rect, currentWipe)) CanvasGesture.Pan else currentGesture
+                        val mode = if (!CanvasGeometry.editableAt(down.position.x, rect, currentWipe, wipeShown)) CanvasGesture.Pan else currentGesture
                         fun image(at: Offset): MaskPoint {
                             val (x, y) = rectFor(bounds).toImage(at.x, at.y, imageW, imageH)
                             return MaskPoint(x, y)
@@ -179,6 +188,7 @@ internal fun StudioCanvas(
                         down.consume()
                         var multi = false
                         var moved = false
+                        var crossedReference = false
                         try {
                             do {
                                 val event = awaitPointerEvent()
@@ -194,7 +204,13 @@ internal fun StudioCanvas(
                                 } else if (!multi && pressed == 1) {
                                     val c = event.changes.first { it.pressed }
                                     if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                                    if (c.position != c.previousPosition) when {
+                                    if (mode != CanvasGesture.Pan && !CanvasGeometry.editableAt(c.position.x, rectFor(bounds), currentWipe, wipeShown)) {
+                                        crossedReference = true
+                                        stroke = emptyList()
+                                        liveCrop = null
+                                        (mode as? CanvasGesture.Brush)?.onLive?.invoke(emptyList())
+                                    }
+                                    if (!crossedReference && c.position != c.previousPosition) when {
                                         painting -> if (stroke.isNotEmpty()) {
                                             stroke = stroke + image(c.position)
                                             (mode as CanvasGesture.Brush).onLive(stroke)
@@ -212,7 +228,7 @@ internal fun StudioCanvas(
                                 }
                                 event.changes.forEach { it.consume() }
                             } while (event.changes.any { it.pressed })
-                            if (!multi) when (mode) {
+                            if (!multi && !crossedReference) when (mode) {
                                 is CanvasGesture.Brush ->
                                     if (!mode.region && stroke.isNotEmpty()) mode.onStroke(stroke)
                                     else if (mode.region && !moved && inside(start)) mode.onStroke(listOf(start))
@@ -227,7 +243,10 @@ internal fun StudioCanvas(
                                         (down.position - lastTap).getDistance() < viewConfiguration.touchSlop * 4) {
                                         val (cw, ch) = fitted(bounds)
                                         val focus = down.position - Offset(bounds.width / 2f, bounds.height / 2f)
-                                        changeView(currentView.doubleTapped(focus.x, focus.y, cw, ch, bounds.width.toFloat(), bounds.height.toFloat()))
+                                        val w = bounds.width.toFloat(); val h = bounds.height.toFloat()
+                                        val screen = CanvasGeometry.viewportView(currentView, imageW, imageH, w, h).clamped(cw, ch, w, h)
+                                        val next = screen.doubleTapped(focus.x, focus.y, cw, ch, w, h)
+                                        changeView(CanvasGeometry.sourceView(next, imageW, imageH, w, h))
                                         lastTapAt = 0L
                                     } else { lastTapAt = now; lastTap = down.position }
                                 }
@@ -239,7 +258,7 @@ internal fun StudioCanvas(
                     }
                 },
         ) {
-            val rect = CanvasGeometry.imageRect(imageW, imageH, this.size.width, this.size.height, view)
+            val rect = CanvasGeometry.sourceRect(imageW, imageH, this.size.width, this.size.height, view)
             val offset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt())
             val extent = IntSize(rect.width.roundToInt().coerceAtLeast(1), rect.height.roundToInt().coerceAtLeast(1))
             after?.let {
@@ -273,31 +292,33 @@ internal fun StudioCanvas(
             if (overlayLeft < rect.right) clipRect(left = overlayLeft, top = rect.top, right = rect.right, bottom = rect.bottom) {
                 for ((overlay, opacity) in overlays) drawImage(overlay, dstOffset = offset, dstSize = extent, alpha = opacity.coerceIn(0f, 1f))
             }
-            val cropping = gesture as? CanvasGesture.Crop
-            val box = liveCrop ?: cropping?.box
-            if (cropping != null && box != null && imageW > 0) {
-                // The part of the picture that stays is clear; everything else is dimmed, as it will be removed.
-                val (left, top) = rect.toCanvas(box.x0.toFloat(), box.y0.toFloat(), imageW, imageH)
-                val (right, bottom) = rect.toCanvas(box.x1.toFloat(), box.y1.toFloat(), imageW, imageH)
-                val dim = Color.Black.copy(alpha = .55f)
-                drawRect(dim, Offset(rect.left, rect.top), Size(rect.width, top - rect.top))
-                drawRect(dim, Offset(rect.left, bottom), Size(rect.width, rect.bottom - bottom))
-                drawRect(dim, Offset(rect.left, top), Size(left - rect.left, bottom - top))
-                drawRect(dim, Offset(right, top), Size(rect.right - right, bottom - top))
-                drawRect(Color.Black.copy(alpha = .6f), Offset(left, top), Size(right - left, bottom - top), style = Stroke(3.dp.toPx()))
-                drawRect(Color.White, Offset(left, top), Size(right - left, bottom - top), style = Stroke(1.dp.toPx()))
-            }
-            val brush = gesture as? CanvasGesture.Brush
-            if (brush != null && stroke.isNotEmpty() && imageW > 0) {
-                val width = 2 * brush.radius * rect.width / imageW
-                fun at(p: MaskPoint): Offset { val (cx, cy) = rect.toCanvas(p.x, p.y, imageW, imageH); return Offset(cx, cy) }
-                drawCircle(brush.ink, width / 2f, at(stroke.first()))
-                for (i in 1 until stroke.size) drawLine(brush.ink, at(stroke[i - 1]), at(stroke[i]), strokeWidth = width, cap = StrokeCap.Round)
+            if (overlayLeft < rect.right) clipRect(left = overlayLeft, top = rect.top, right = rect.right, bottom = rect.bottom) {
+                val cropping = gesture as? CanvasGesture.Crop
+                val box = liveCrop ?: cropping?.box
+                if (cropping != null && box != null && imageW > 0) {
+                    // The part of the picture that stays is clear; everything else is dimmed, as it will be removed.
+                    val (left, top) = rect.toCanvas(box.x0.toFloat(), box.y0.toFloat(), imageW, imageH)
+                    val (right, bottom) = rect.toCanvas(box.x1.toFloat(), box.y1.toFloat(), imageW, imageH)
+                    val dim = Color.Black.copy(alpha = .55f)
+                    drawRect(dim, Offset(rect.left, rect.top), Size(rect.width, top - rect.top))
+                    drawRect(dim, Offset(rect.left, bottom), Size(rect.width, rect.bottom - bottom))
+                    drawRect(dim, Offset(rect.left, top), Size(left - rect.left, bottom - top))
+                    drawRect(dim, Offset(right, top), Size(rect.right - right, bottom - top))
+                    drawRect(Color.Black.copy(alpha = .6f), Offset(left, top), Size(right - left, bottom - top), style = Stroke(3.dp.toPx()))
+                    drawRect(Color.White, Offset(left, top), Size(right - left, bottom - top), style = Stroke(1.dp.toPx()))
+                }
+                val brush = gesture as? CanvasGesture.Brush
+                if (brush != null && stroke.isNotEmpty() && imageW > 0) {
+                    val width = 2 * brush.radius * rect.width / imageW
+                    fun at(p: MaskPoint): Offset { val (cx, cy) = rect.toCanvas(p.x, p.y, imageW, imageH); return Offset(cx, cy) }
+                    drawCircle(brush.ink, width / 2f, at(stroke.first()))
+                    for (i in 1 until stroke.size) drawLine(brush.ink, at(stroke[i - 1]), at(stroke[i]), strokeWidth = width, cap = StrokeCap.Round)
+                }
             }
         }
         if (wipeShown && divider && size.width > 0) {
             // The divider as an accessible slider: its value is how much of the original shows.
-            val rect = CanvasGeometry.imageRect(imageW, imageH, size.width.toFloat(), size.height.toFloat(), view)
+            val rect = CanvasGeometry.sourceRect(imageW, imageH, size.width.toFloat(), size.height.toFloat(), view)
             val (x, y) = knobAt(rect, wipe, size.width.toFloat(), size.height.toFloat(), inset)
             val change = changeWipe
             Box(

@@ -41,6 +41,45 @@ internal object CanvasGeometry {
         return ImageRect((viewW - w) / 2f + t.panX, (viewH - h) / 2f + t.panY, w, h)
     }
 
+    /** Convert a saved pan in source pixels (at scale 1) to the current viewport's pixel units. */
+    fun viewportView(view: ViewTransform, imageW: Int, imageH: Int, viewW: Float, viewH: Float): ViewTransform {
+        val fit = fitted(imageW, imageH, viewW, viewH).first / imageW.coerceAtLeast(1)
+        return ViewTransform(view.scale, view.panX * fit, view.panY * fit)
+    }
+
+    /** Inverse of [viewportView]; do not overwrite remembered focus while a pane is unmeasured. */
+    fun sourceView(view: ViewTransform, imageW: Int, imageH: Int, viewW: Float, viewH: Float): ViewTransform {
+        val fit = fitted(imageW, imageH, viewW, viewH).first / imageW.coerceAtLeast(1)
+        return if (fit > 0f) ViewTransform(view.scale, view.panX / fit, view.panY / fit)
+        else ViewTransform(view.scale)
+    }
+
+    /** Source-space camera projected into this pane; clamping affects display, not saved focus. */
+    fun sourceRect(imageW: Int, imageH: Int, viewW: Float, viewH: Float, view: ViewTransform): ImageRect =
+        imageRect(imageW, imageH, viewW, viewH, viewportView(view, imageW, imageH, viewW, viewH))
+
+    /** Pan on an axis that cannot move must not erase the other pane's remembered focus. */
+    fun panResult(original: ViewTransform, displayed: ViewTransform, moved: ViewTransform,
+                  imageW: Int, imageH: Int, viewW: Float, viewH: Float): ViewTransform {
+        val result = sourceView(moved, imageW, imageH, viewW, viewH)
+        return result.copy(
+            panX = if (moved.panX == displayed.panX) original.panX else result.panX,
+            panY = if (moved.panY == displayed.panY) original.panY else result.panY,
+        )
+    }
+
+    /** The same source pixel as [sourceToFrame], but in the opposite direction. */
+    fun frameToSource(x: Int, y: Int, frame: CropRect?, sourceW: Int, sourceH: Int): Pair<Int, Int>? {
+        if (x !in 0 until (frame?.width ?: sourceW) || y !in 0 until (frame?.height ?: sourceH)) return null
+        val sx = x + (frame?.x0 ?: 0)
+        val sy = y + (frame?.y0 ?: 0)
+        return if (sx in 0 until sourceW && sy in 0 until sourceH) sx to sy else null
+    }
+
+    /** A pointer on the result side of a comparison may author a stroke; reference cannot. */
+    fun editableAt(x: Float, rect: ImageRect, fraction: Float, hasReference: Boolean): Boolean =
+        !hasReference || fraction <= 0f || (fraction < 1f && x >= wipeX(rect, fraction))
+
     /** Source pixel to framed pixel, or null outside the frame. Null frame means full source. */
     fun sourceToFrame(x: Int, y: Int, frame: CropRect?, sourceW: Int, sourceH: Int): Pair<Int, Int>? {
         if (x !in 0 until sourceW || y !in 0 until sourceH || frame?.contains(x, y) == false) return null

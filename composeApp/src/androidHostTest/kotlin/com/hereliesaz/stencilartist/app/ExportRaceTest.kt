@@ -117,4 +117,79 @@ class ExportRaceTest {
         assertTrue(!built)
         assertEquals("Available when the update finishes.", exports.waiting)
     }
+
+    @Test fun pendingDraftAppearingDuringBuildRejectsOutput() {
+        val s = state()
+        s.commitSeparationForTest(stencil(0xFF000000.toInt()))
+        val saver = RecordingSaver()
+        var pending = false
+        val exports = ExportController(s, saver, saver, CoroutineScope(exportJob + Dispatchers.Unconfined)) { pending }
+        val gate = CompletableDeferred<Unit>()
+        exports.blockedSave(gate)
+        pending = true
+        gate.complete(Unit)
+        finish()
+        assertTrue(saver.saved.isEmpty())
+        assertNull(exports.exporting)
+    }
+
+    @Test fun shareRefusesChangedStencilWhileArchiveIsBeingBuilt() {
+        val s = state()
+        s.commitSeparationForTest(stencil(0xFF000000.toInt()))
+        val saver = RecordingSaver()
+        val exports = ExportController(s, saver, saver, CoroutineScope(exportJob + Dispatchers.Unconfined)) { false }
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        exports.shareStencilPack {
+            started.complete(Unit)
+            runBlocking { gate.await() }
+            ExportFile("x.stencilpack", "application/zip", ByteArray(1))
+        }
+        runBlocking { started.await() }
+        s.commitSeparationForTest(stencil(0xFFFFFFFF.toInt()))
+        gate.complete(Unit)
+        finish()
+        assertTrue(saver.shared.isEmpty())
+        assertEquals("The stencil changed before sharing. Share it again.", s.message)
+        assertNull(exports.exporting)
+    }
+
+    @Test fun recreatedControllerCannotReplaceOpenDocumentRequest() {
+        val s = state()
+        s.commitSeparationForTest(stencil(0xFF000000.toInt()))
+        val saver = object : FileSaver {
+            override val pending = true
+            override fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) = error("must not replace request")
+        }
+        val exports = ExportController(s, saver, RecordingSaver(), CoroutineScope(exportJob + Dispatchers.Unconfined)) { false }
+        assertEquals("Finish the open save dialog first.", exports.waiting)
+        exports.save("PDF", { true }) { error("must not build") }
+        exports.shareStencilPack { error("must not build") }
+        assertNull(exports.exporting)
+    }
+
+    @Test fun documentChooserRechecksLayoutBeforeWritingAndKeepsLock() {
+        val s = state()
+        s.commitSeparationForTest(stencil(0xFF000000.toInt()))
+        val entered = CompletableDeferred<Unit>()
+        var layoutCurrent = true
+        var guard: (() -> Boolean)? = null
+        var complete: ((Boolean) -> Unit)? = null
+        val saver = object : FileSaver {
+            override fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
+                guard = isCurrent
+                complete = onResult
+                entered.complete(Unit)
+            }
+        }
+        val exports = ExportController(s, saver, RecordingSaver(), CoroutineScope(exportJob + Dispatchers.Unconfined)) { false }
+        exports.save("Cutter", { layoutCurrent }) { ExportFile("out.svg", "image/svg+xml", ByteArray(1)) }
+        runBlocking { entered.await() }
+        assertEquals("Cutter", exports.exporting)
+        layoutCurrent = false
+        assertEquals(false, guard?.invoke())
+        complete?.invoke(false)
+        assertNull(exports.exporting)
+        assertEquals("The stencil or export settings changed. Export it again.", s.message)
+    }
 }
