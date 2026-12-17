@@ -1369,7 +1369,9 @@ class StencilState(
                     } else adjusted
                     if (generation != request) return@launch
                     profileStage("original_light_ms")
-                    val guard = ProtectedAreas.mask(compensated, wantedProtect)
+                    // Region membership is authored on the immutable source, not the cropped or relit pixels.
+                    val guard = withContext(Dispatchers.Default) { ProtectedAreas.mask(image, wantedProtect) }
+                    if (generation != request) return@launch
                     reliefScene = null // never pair a previous scene with this generation's result
                     val lightingNotes = ArrayList<String>()
                     val renderedImage = if (wantedFlatLighting.enabled && effectiveDepth != null) {

@@ -21,6 +21,15 @@ class ProtectedAreasTest {
         assertNull(ProtectedAreas.mask(img, listOf(stroke(10f, 10f, 3f), stroke(10f, 10f, 6f, protect = false))), "the last stroke wins")
     }
 
+    @Test fun originalRegionSurvivesCropAndAppearanceChanges() {
+        val source = RgbaImage(4, 1, intArrayOf(0xFF101010.toInt(), 0xFF202020.toInt(), -1, -1))
+        val region = MaskStroke(listOf(MaskPoint(0f, 0f)), 1f, true, region = true)
+        val guard = assertNotNull(ProtectedAreas.mask(source, listOf(region)))
+        assertContentEquals(booleanArrayOf(true, true, false, false), guard)
+        // The seed is clipped out, but the surviving part is still protected.
+        assertContentEquals(booleanArrayOf(true, false, false), Framing.crop(guard, 4, CropRect(1, 0, 4, 1)))
+    }
+
     @Test fun protectedDepthIsNotSmoothedOver() {
         val n = 40
         val image = flat(n, n)

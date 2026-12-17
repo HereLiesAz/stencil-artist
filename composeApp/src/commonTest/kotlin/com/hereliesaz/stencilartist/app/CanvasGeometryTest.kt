@@ -1,6 +1,9 @@
 package com.hereliesaz.stencilartist.app
 
 import com.hereliesaz.stencilartist.core.ViewTransform
+import com.hereliesaz.stencilartist.core.CropRect
+import com.hereliesaz.stencilartist.core.LightPointer
+import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -37,6 +40,28 @@ class CanvasGeometryTest {
         assertEquals(0f, CanvasGeometry.wipeFraction(-5f, r))
         assertTrue(CanvasGeometry.nearWipe(64f, r, .5f, 8f))
         assertFalse(CanvasGeometry.nearWipe(80f, r, .5f, 8f))
+    }
+
+    @Test fun asymmetricSourceAndFrameKeepTheSamePixelAcrossViewportSizes() {
+        val frame = CropRect(3, 2, 9, 6)
+        val first = CanvasGeometry.imageRect(11, 7, 220f, 140f, ViewTransform.Identity)
+        val second = CanvasGeometry.imageRect(11, 7, 110f, 300f, ViewTransform.Identity)
+        assertEquals(2 to 1, CanvasGeometry.sourceToFrame(5, 3, frame, 11, 7))
+        assertNull(CanvasGeometry.sourceToFrame(2, 3, frame, 11, 7))
+        assertEquals(100f to 60f, first.toCanvas(5f, 3f, 11, 7))
+        assertEquals(50f to 145f, second.toCanvas(5f, 3f, 11, 7))
+        assertEquals(5f to 3f, second.toImage(50f, 145f, 11, 7))
+    }
+
+    @Test fun lightAtRightGuideRimIsGrazingRegardlessOfPaneOrZoom() {
+        val rect = CanvasGeometry.imageRect(200, 100, 400f, 300f, ViewTransform(2f, 60f, 10f))
+        // At scale 2 the shorter side is 400 px; the guide radius is 168 px.
+        val centreX = 260f
+        val centreY = 160f
+        val (x, y) = rect.toImage(centreX + 168f, centreY, 200, 100)
+        val angles = LightPointer.fromPoint(x, y, 200f, 100f)
+        assertEquals(0f, angles.azimuth, .01f)
+        assertEquals(0f, angles.elevation, .05f)
     }
 
     @Test fun anEmptyViewHasNoPicture() {

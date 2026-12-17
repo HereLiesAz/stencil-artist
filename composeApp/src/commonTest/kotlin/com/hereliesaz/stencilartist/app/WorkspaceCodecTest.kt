@@ -220,6 +220,46 @@ class WorkspaceCodecTest {
         }
     }
 
+    @Test fun locksRoundTripWithEveryOptionalTailAndConstraintCombination() {
+        val base = populated()
+        val crop = CropRect(0, 0, 1, 2)
+        val protect = listOf(MaskStroke(listOf(MaskPoint(0f, 0f)), 1f, true))
+        val anchor = RegionPaintConstraint(0, 0, -1)
+        val cut = ManualCutStroke(-1, MaskStroke(listOf(MaskPoint(0f, 0f)), 1f, true), listOf(1))
+        for (progressive in listOf(false, true))
+            for (regions in listOf(emptyList(), listOf(anchor)))
+                for (cuts in listOf(emptyList(), listOf(cut)))
+                    for (box in listOf(null, crop))
+                        for (guards in listOf(emptyList(), protect))
+                            for (beam in listOf(2f, .4f)) {
+                                val expected = base.copy(stencil = base.stencil.copy(
+                                    progressive = progressive, regionPaintConstraints = regions, manualCuts = cuts,
+                                    crop = box, protectStrokes = guards,
+                                    flatLighting = base.stencil.flatLighting.copy(beamWidth = beam),
+                                    lockedSheets = setOf(0, 2),
+                                ))
+                                assertEquals("stencil-workspace/9", tokens(WorkspaceCodec.encode(expected, "k")).first())
+                                assertSame(expected, roundTrip(expected))
+                            }
+    }
+
+    @Test fun everyOptionalTailCombinationSurvivesVersionsFourFiveAndSix() {
+        val base = populated()
+        val crop = CropRect(0, 0, 1, 2)
+        val protect = listOf(MaskStroke(listOf(MaskPoint(0f, 0f)), 1f, true, true))
+        for (version in 4..6) for (box in listOf(null, crop))
+            for (guards in listOf(emptyList(), protect)) for (beam in listOf(2f, .4f)) {
+                val expected = base.copy(stencil = base.stencil.copy(
+                    progressive = version >= 5,
+                    regionPaintConstraints = if (version == 6) listOf(RegionPaintConstraint(0, 0, -1)) else emptyList(),
+                    crop = box, protectStrokes = guards,
+                    flatLighting = base.stencil.flatLighting.copy(beamWidth = beam),
+                ))
+                assertEquals("stencil-workspace/$version", tokens(WorkspaceCodec.encode(expected, "k")).first())
+                assertSame(expected, roundTrip(expected))
+            }
+    }
+
     @Test fun sourceKeyDependsOnContentAndSize() {
         val other = RgbaImage(2, 2, image.pixels.copyOf().also { it[3] = 1 })
         assertEquals(WorkspaceCodec.sourceKey(image), WorkspaceCodec.sourceKey(RgbaImage(2, 2, image.pixels.copyOf())))
@@ -287,6 +327,21 @@ class WorkspaceCodecTest {
         assertEquals(value.stencil.toneParams, decoded.stencil.toneParams)
         assertEquals(value.ui.cutterFormat, decoded.ui.cutterFormat)
         assertEquals(image.pixels.toList(), decoded.stencil.source.pixels.toList())
+        // v1 strokes have no region token, including any protection strokes in its optional tail.
+        for (crop in listOf(false, true)) for (protect in listOf(false, true)) for (beam in listOf(false, true)) {
+            val tail = mutableListOf<String>()
+            if (crop || protect || beam) {
+                tail += if (crop) "1" else "0"
+                if (crop) tail += listOf("0", "0", "1", "2")
+                tail += if (protect) "1" else "0"
+                if (protect) tail += listOf("1", "0.0", "0.0", "1.0", "1") // point count, x, y, radius, restore
+                if (beam) tail += listOf("0.4", "0.5", "0.6", "0.7")
+            }
+            val restored = WorkspaceCodec.decode(join(v1 + tail)).stencil
+            assertEquals(if (crop) CropRect(0, 0, 1, 2) else null, restored.crop)
+            assertEquals(if (protect) listOf(MaskStroke(listOf(MaskPoint(0f, 0f)), 1f, true)) else emptyList(), restored.protectStrokes)
+            assertEquals(if (beam) .4f else 2f, restored.flatLighting.beamWidth)
+        }
     }
 
     @Test fun unknownEnumNamesFallBackToDefaults() {

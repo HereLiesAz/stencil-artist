@@ -112,6 +112,7 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  * The beam of each light (width and height, as shares of the picture) is a second optional tail after the protect
  * strokes: four floats, flat then 3D, written only when either light is a beam. Absent, both are open.
  *
+ * v9 writes the complete v8 prefix, crop/protect block and all four beam fields before authored locks.
  * v8 adds exact local cut geometry identities to manual strokes.
  * v7 adds manual cut strokes after source-region assignments, before optional tails.
  * v6 stores source-region paint constraints before the optional tails. v5 remains the
@@ -184,28 +185,28 @@ internal object WorkspaceCodec {
         string(sourceKey)
         writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
-        if (value.stencil.regionPaintConstraints.isNotEmpty() || value.stencil.manualCuts.isNotEmpty()) {
+        if (value.stencil.regionPaintConstraints.isNotEmpty() || value.stencil.manualCuts.isNotEmpty() || value.stencil.lockedSheets.isNotEmpty()) {
             bool(value.stencil.progressive)
             list(value.stencil.regionPaintConstraints) { region -> int(region.x); int(region.y); int(region.color) }
         } else if (value.stencil.progressive) bool(true)
-        if (value.stencil.manualCuts.isNotEmpty()) list(value.stencil.manualCuts) { edit ->
+        if (value.stencil.manualCuts.isNotEmpty() || value.stencil.lockedSheets.isNotEmpty()) list(value.stencil.manualCuts) { edit ->
             int(edit.color); writeMaskStroke(edit.stroke)
             list(edit.expected) { int(it) }
         }
-        writeOptionalTail(value.stencil)
+        writeOptionalTail(value.stencil, mandatory = value.stencil.lockedSheets.isNotEmpty())
         // v9 tail: authored locks only. View-only hidden sheets are deliberately not artwork state.
         if (value.stencil.lockedSheets.isNotEmpty()) list(value.stencil.lockedSheets.sorted()) { int(it) }
     }.finish()
 
     /** The optional crop/protect/beam tail, shared so every version writes the identical structure. */
-    private fun Writer.writeOptionalTail(stencil: StencilSnapshot) {
+    private fun Writer.writeOptionalTail(stencil: StencilSnapshot, mandatory: Boolean = false) {
         val beamed = stencil.flatLighting.beamed || stencil.lighting.beamed
-        if (stencil.crop != null || stencil.protectStrokes.isNotEmpty() || beamed) {
+        if (mandatory || stencil.crop != null || stencil.protectStrokes.isNotEmpty() || beamed) {
             val box = stencil.crop
             bool(box != null)
             if (box != null) writeCrop(box)
             list(stencil.protectStrokes) { element -> writeMaskStroke(element) }
-            if (beamed) {
+            if (mandatory || beamed) {
                 float(stencil.flatLighting.beamWidth); float(stencil.flatLighting.beamHeight)
                 float(stencil.lighting.beamWidth); float(stencil.lighting.beamHeight)
             }
@@ -292,7 +293,7 @@ internal object WorkspaceCodec {
             protect = list { readMaskStroke() }.filterNotNull()
             if (!done()) beams = List(4) { float(LightingParams.BEAM_MIN, LightingParams.BEAM_OPEN, LightingParams.BEAM_OPEN) }
         }
-        val lockedSheets = if (version == VERSION_9 && !done()) list { int() }
+        val lockedSheets = if (version == VERSION_9) list { int() }
             .filter { it >= 0 && it < ColorParams.MAX_SHEETS }.toSet() else emptySet()
         if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
         WorkspaceSnapshot(

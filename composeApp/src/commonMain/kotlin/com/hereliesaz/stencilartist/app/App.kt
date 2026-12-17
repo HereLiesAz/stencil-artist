@@ -488,9 +488,9 @@ private fun TopBar(
     )
     @Composable fun RowScope.Previews() {
         val artwork = ui.view == WorkspaceView.PREVIEW
-        PreviewButton("1", "Original picture", artwork && ui.wipe >= 1f) { ui.selectView(WorkspaceView.PREVIEW, 1f) }
-        PreviewButton("2", "Stencil", artwork && ui.wipe <= 0f) { ui.showCompleteArtwork() }
-        PreviewButton("1/2", "Original and stencil side by side", artwork && ui.wipe > 0f && ui.wipe < 1f) {
+        PreviewButton("1", "Original picture", artwork && !ui.compareCombined && ui.wipe >= 1f) { ui.selectView(WorkspaceView.PREVIEW, 1f) }
+        PreviewButton("2", "Stencil", artwork && !ui.compareCombined && ui.wipe <= 0f) { ui.showCompleteArtwork() }
+        PreviewButton("1/2", "Original and stencil side by side", artwork && !ui.compareCombined && !ui.wipeComparison && ui.wipe > 0f && ui.wipe < 1f) {
             ui.selectView(WorkspaceView.PREVIEW, .5f)
         }
     }
@@ -655,16 +655,36 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
             Choice("Views", expanded) { expanded = !expanded }
             Choice("Overlays", overlaysExpanded) { overlaysExpanded = !overlaysExpanded }
             Text(ui.view.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            if (ui.view.frontal && ui.view != WorkspaceView.PREVIEW) {
-                Choice("Compare with stencil", ui.compareCombined) { ui.compareCombined = !ui.compareCombined }
+            if (ui.view.frontal) {
+                Choice("Compare views", ui.compareCombined) {
+                    ui.compareCombined = !ui.compareCombined
+                    ui.comparisonView = if (ui.view == WorkspaceView.PREVIEW) WorkspaceView.ORIGINAL else WorkspaceView.PREVIEW
+                    ui.wipe = if (ui.compareCombined) .5f else 0f
+                    ui.wipeComparison = false
+                    if (ui.compareCombined) expanded = true
+                }
             }
         }
         if (expanded) {
+            if (ui.view.frontal && (ui.compareCombined || ui.wipeComparison || ui.wipe in 0.001f..0.999f)) {
+                ChipRow {
+                    Choice("Side by side", !ui.wipeComparison) { ui.wipeComparison = false; ui.wipe = .5f }
+                    Choice("Wipe comparison", ui.wipeComparison) { ui.wipeComparison = true; ui.wipe = .5f }
+                }
+            }
+            if (ui.compareCombined) ChipRow {
+                for (option in WorkspaceView.entries.filter { it.frontal && it != ui.view }) {
+                    Choice("Compare against " + option.label.lowercase(), ui.comparisonView == option) {
+                        ui.comparisonView = option
+                        if (option.usesSheet && state.shownSheet == null && stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
+                    }
+                }
+            }
             ChipRow {
                 for (option in WorkspaceView.entries) {
                     Choice("View " + option.label.lowercase(), ui.view == option) {
                         ui.selectView(option)
-                        if (option == WorkspaceView.CUT_RISKS && state.shownSheet == null &&
+                        if (option.usesSheet && state.shownSheet == null &&
                             stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
                         expanded = false
                     }
@@ -723,7 +743,7 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi) {
             if (ui.differenceOverlay) Text("Difference: transparent where candidate and reference agree; tint marks divergence.",
                 style = MaterialTheme.typography.labelSmall)
         }
-        if (stencil != null && (ui.view.usesSheet || ui.cutOverlay || ui.riskOverlay)) {
+        if (stencil != null && (ui.view.usesSheet || (ui.compareCombined && ui.comparisonView.usesSheet) || ui.cutOverlay || ui.riskOverlay)) {
             SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true, locked = state.lockedSheets)
         }
     }
@@ -785,14 +805,6 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         }
     }
-    val sheetBitmap = remember(source, stencil, frame, sheet, shown, activeDraft) {
-        if ((shown == WorkspaceView.LAYERS || shown == WorkspaceView.PROGRESSION) && stencil != null && sheet != null) {
-            val previewStencil = activeDraft?.let { (s, c) -> stencil.withSheetColor(s, c) } ?: stencil
-            val pixels = if (shown == WorkspaceView.PROGRESSION) previewStencil.renderThrough(sheet) else previewStencil.render(sheet)
-            val aligned = Framing.inSource(RgbaImage(previewStencil.width, previewStencil.height, pixels), frame, source.width, source.height)
-            argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
-        } else null
-    }
     val preparedImage = state.prepared
     val prepared = remember(source, preparedImage, frame) {
         preparedImage?.let {
@@ -843,125 +855,141 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         if (ui.aggregateInspectionRequest(state) == request) ui.aggregateInspection = request to result
     }
 
-    var after: ImageBitmap?
-    var label: String
-    var width = source.width
-    var height = source.height
     val frontal = shown.frontal
     val maskBrush = MaskBrush.of(ui.maskRestore, ui.maskRegion)
     val maskEditing = ui.tool == StudioTool.SUBJECT && state.removeBackground && state.automaticMask != null && !ui.cropping
     val depthEditing = ui.tool == StudioTool.LIGHT && ui.depthEditing && state.inferredDepth != null && state.depthSubject != null
     val protectEditing = ui.tool == StudioTool.LIGHT && ui.protecting
     var gesture: CanvasGesture = CanvasGesture.Pan
-    when (shown) {
-        WorkspaceView.MASKING -> {
-            val automatic = state.automaticMask
-            val strokes = if (!maskEditing || liveStroke.isEmpty()) ui.maskDraft else ui.maskDraft + maskBrush.stroke(liveStroke, ui.maskRadius)
-            val overlay = ui.maskOverlay
-            val masked by produceState<ImageBitmap?>(null, source, automatic, strokes, overlay) {
-                if (automatic == null) return@produceState
-                if (liveStroke.isNotEmpty()) delay(LIVE_PREVIEW_MS)
-                // A failed preview render must leave the last picture visible, never end the session.
-                runCatching {
-                    val rendered = withContext(Dispatchers.Default) {
-                        val corrected = MaskCorrections.apply(source, automatic, strokes).image
-                        if (overlay) MaskCorrections.overlay(source, corrected) else corrected
-                    }
-                    argbToImageBitmap(rendered.pixels, rendered.width, rendered.height)
-                }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
+    // Both panes use the same rendering path; reference rendering cannot author edits.
+    @Composable fun renderView(shown: WorkspaceView, referencePane: Boolean): Pair<ImageBitmap?, String> {
+        var after: ImageBitmap?
+        var label: String
+        when (shown) {
+            WorkspaceView.ORIGINAL -> {
+                after = sourceBitmap
+                label = "Original picture"
             }
-            after = masked ?: sourceBitmap
-            label = "Subject mask"
-        }
-        WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED -> {
-            val subject = state.depthSubject
-            val inferred = state.inferredDepth
-            val live = if (depthEditing) liveStroke else emptyList()
-            val draft = if (live.isEmpty()) ui.depthDraft else ui.depthDraft.copy(strokes = ui.depthDraft.strokes +
-                DepthStroke(live, ui.depthRadius, ui.depthMode, ui.depthStrength, ui.depthHardness, ui.depthTarget))
-            val depth by produceState<ImageBitmap?>(null, subject, inferred, draft, shown) {
-                if (subject == null || inferred == null) return@produceState
-                delay(if (live.isEmpty()) 100 else LIVE_PREVIEW_MS)
-                runCatching {
-                    val image = withContext(Dispatchers.Default) {
-                        if (shown == WorkspaceView.SHADED) DepthLighting.relight(subject, draft.apply(inferred, subject),
-                            LightingParams(enabled = true, flatMatteMix = 1f, elevation = 35f, ambient = .2f, intensity = 1f))
-                        else draft.preview(inferred, subject, shown == WorkspaceView.FALSE_COLOUR)
-                    }
-                    argbToImageBitmap(image.pixels, image.width, image.height)
-                }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
-            }
-            after = depth
-            label = if (depth == null) "No depth yet" else "Depth map"
-            if (subject != null) { width = subject.width; height = subject.height }
-        }
-        WorkspaceView.ORBIT, WorkspaceView.OCCLUSION -> {
-            val scene = state.reliefScene
-            val light = state.lighting
-            val yaw = ui.yaw; val pitch = ui.pitch; val shadowOnly = shown == WorkspaceView.OCCLUSION
-            val effects = state.preparedAdjustments
-            val orbit by produceState<ImageBitmap?>(null, scene, light, yaw, pitch, shadowOnly, effects) {
-                if (scene == null) return@produceState
-                delay(80)
-                runCatching {
-                    val rendered = withContext(Dispatchers.Default) {
-                        val image = scene.renderOrbit(light, yaw, pitch, shadowOnly)
-                        if (shadowOnly) image else effects.apply(image)
-                    }
-                    argbToImageBitmap(rendered.pixels, rendered.width, rendered.height)
-                }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
-            }
-            after = orbit
-            label = shown.label
-            orbit?.let { width = it.width; height = it.height }
-        }
-        WorkspaceView.CUT_RISKS -> {
-            val inspected = ui.currentInspection(inspectionRequest)?.getOrNull()?.image
-            val bitmap = remember(source, inspected, frame) {
-                inspected?.takeIf { it.width == (frame?.width ?: source.width) && it.height == (frame?.height ?: source.height) }?.let {
-                    val aligned = Framing.inSource(it, frame, source.width, source.height)
-                    argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
-                }
-            }
-            after = bitmap ?: reference ?: sourceBitmap
-            label = if (bitmap != null && sheet != null) "Sheet ${sheet + 1} cut risks" else "Cut risks pending — combined reference"
-        }
-        WorkspaceView.PREPARED -> {
-            after = prepared ?: lastPrepared ?: sourceBitmap
-            label = "Prepared image"
-            if (protectEditing) {
-                // Marked on the whole source, whose pixels the strokes are measured in, washed where protected.
-                val protect = !ui.protectErase
-                fun stroke(points: List<MaskPoint>) = MaskStroke(points, ui.protectRadius, restore = protect)
-                val strokes = if (liveStroke.isEmpty()) ui.protectDraft else ui.protectDraft + stroke(liveStroke)
-                val marked by produceState<ImageBitmap?>(null, source, strokes) {
+            WorkspaceView.MASKING -> {
+                val automatic = state.automaticMask
+                val strokes = if (!maskEditing || liveStroke.isEmpty()) ui.maskDraft else ui.maskDraft + maskBrush.stroke(liveStroke, ui.maskRadius)
+                val overlay = ui.maskOverlay
+                val masked by produceState<ImageBitmap?>(null, source, automatic, strokes, overlay) {
+                    if (automatic == null) return@produceState
                     if (liveStroke.isNotEmpty()) delay(LIVE_PREVIEW_MS)
+                    // A failed preview render must leave the last picture visible, never end the session.
                     runCatching {
-                        val image = withContext(Dispatchers.Default) { ProtectedAreas.overlay(source, strokes) }
+                        val rendered = withContext(Dispatchers.Default) {
+                            val corrected = MaskCorrections.apply(source, automatic, strokes).image
+                            if (overlay) MaskCorrections.overlay(source, corrected) else corrected
+                        }
+                        argbToImageBitmap(rendered.pixels, rendered.width, rendered.height)
+                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
+                }
+                after = masked ?: sourceBitmap
+                label = "Subject mask"
+            }
+            WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED -> {
+                val subject = state.depthSubject
+                val inferred = state.inferredDepth
+                val live = if (depthEditing) liveStroke else emptyList()
+                val draft = if (live.isEmpty()) ui.depthDraft else ui.depthDraft.copy(strokes = ui.depthDraft.strokes +
+                    DepthStroke(live, ui.depthRadius, ui.depthMode, ui.depthStrength, ui.depthHardness, ui.depthTarget))
+                val depth by produceState<ImageBitmap?>(null, subject, inferred, draft, shown) {
+                    if (subject == null || inferred == null) return@produceState
+                    delay(if (live.isEmpty()) 100 else LIVE_PREVIEW_MS)
+                    runCatching {
+                        val image = withContext(Dispatchers.Default) {
+                            if (shown == WorkspaceView.SHADED) DepthLighting.relight(subject, draft.apply(inferred, subject),
+                                LightingParams(enabled = true, flatMatteMix = 1f, elevation = 35f, ambient = .2f, intensity = 1f))
+                            else draft.preview(inferred, subject, shown == WorkspaceView.FALSE_COLOUR)
+                        }
                         argbToImageBitmap(image.pixels, image.width, image.height)
                     }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
                 }
-                after = marked ?: sourceBitmap
-                label = "Protected detail"
+                after = depth
+                label = if (depth == null) "No depth yet" else "Depth map"
+            }
+            WorkspaceView.ORBIT, WorkspaceView.OCCLUSION -> {
+                val scene = state.reliefScene
+                val light = state.lighting
+                val yaw = ui.yaw; val pitch = ui.pitch; val shadowOnly = shown == WorkspaceView.OCCLUSION
+                val effects = state.preparedAdjustments
+                val orbit by produceState<ImageBitmap?>(null, scene, light, yaw, pitch, shadowOnly, effects) {
+                    if (scene == null) return@produceState
+                    delay(80)
+                    runCatching {
+                        val rendered = withContext(Dispatchers.Default) {
+                            val image = scene.renderOrbit(light, yaw, pitch, shadowOnly)
+                            if (shadowOnly) image else effects.apply(image)
+                        }
+                        argbToImageBitmap(rendered.pixels, rendered.width, rendered.height)
+                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
+                }
+                after = orbit
+                label = shown.label
+            }
+            WorkspaceView.CUT_RISKS -> {
+                val inspected = ui.currentInspection(inspectionRequest)?.getOrNull()?.image
+                val bitmap = remember(source, inspected, frame) {
+                    inspected?.takeIf { it.width == (frame?.width ?: source.width) && it.height == (frame?.height ?: source.height) }?.let {
+                        val aligned = Framing.inSource(it, frame, source.width, source.height)
+                        argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+                    }
+                }
+                after = bitmap ?: reference ?: sourceBitmap
+                label = if (bitmap != null && sheet != null) "Sheet ${sheet + 1} cut risks" else "Cut risks pending — combined reference"
+            }
+            WorkspaceView.PREPARED -> {
+                after = prepared ?: lastPrepared ?: sourceBitmap
+                label = "Prepared image"
+                if (protectEditing && !referencePane) {
+                    // Marked on the whole source, whose pixels the strokes are measured in, washed where protected.
+                    val protect = !ui.protectErase
+                    fun stroke(points: List<MaskPoint>) = MaskStroke(points, ui.protectRadius, restore = protect)
+                    val strokes = if (liveStroke.isEmpty()) ui.protectDraft else ui.protectDraft + stroke(liveStroke)
+                    val marked by produceState<ImageBitmap?>(null, source, strokes) {
+                        if (liveStroke.isNotEmpty()) delay(LIVE_PREVIEW_MS)
+                        runCatching {
+                            val image = withContext(Dispatchers.Default) { ProtectedAreas.overlay(source, strokes) }
+                            argbToImageBitmap(image.pixels, image.width, image.height)
+                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { value = it }
+                    }
+                    after = marked ?: sourceBitmap
+                    label = "Protected detail"
+                }
+            }
+            WorkspaceView.LAYERS, WorkspaceView.PROGRESSION -> {
+                val sheetBitmap = remember(source, stencil, frame, sheet, shown, activeDraft) {
+                    if (stencil != null && sheet != null) {
+                        val previewStencil = activeDraft?.let { (s, c) -> stencil.withSheetColor(s, c) } ?: stencil
+                        val pixels = if (shown == WorkspaceView.PROGRESSION) previewStencil.renderThrough(sheet) else previewStencil.render(sheet)
+                        val aligned = Framing.inSource(RgbaImage(previewStencil.width, previewStencil.height, pixels), frame, source.width, source.height)
+                        argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
+                    } else null
+                }
+                after = sheetBitmap ?: reference ?: sourceBitmap
+                label = if (sheetBitmap != null && sheet != null) {
+                    if (shown == WorkspaceView.PROGRESSION) "Painted through sheet ${sheet + 1}" else "Sheet ${sheet + 1}"
+                } else if (reference != null) referenceLabel else "Original picture — stencil pending"
+            }
+            WorkspaceView.PREVIEW -> {
+                after = if (referencePane) reference ?: sourceBitmap else editedPreview ?: reference ?: sourceBitmap
+                label = when {
+                    referencePane -> if (reference != null) referenceLabel else "Original picture — stencil pending"
+                    ui.wipe >= 1f && !ui.compareCombined -> "Original picture"
+                    activeDraft != null -> "Draft paint preview"
+                    hidden.isNotEmpty() -> "Visible sheets preview"
+                    reference != null -> referenceLabel
+                    else -> "Original picture — stencil pending"
+                }
             }
         }
-        WorkspaceView.LAYERS, WorkspaceView.PROGRESSION -> {
-            after = sheetBitmap ?: reference ?: sourceBitmap
-            label = if (sheetBitmap != null && sheet != null) {
-                if (shown == WorkspaceView.PROGRESSION) "Painted through sheet ${sheet + 1}" else "Sheet ${sheet + 1}"
-            } else if (reference != null) referenceLabel else "Original picture — stencil pending"
-        }
-        WorkspaceView.PREVIEW -> {
-            after = editedPreview ?: reference ?: sourceBitmap
-            label = when {
-                ui.wipe >= 1f -> "Original picture"
-                activeDraft != null -> "Draft paint preview"
-                hidden.isNotEmpty() -> "Visible sheets preview"
-                reference != null -> referenceLabel
-                else -> "Original picture — stencil pending"
-            }
-        }
+        return after to label
     }
+    val (after, label) = key(source, shown) { renderView(shown, referencePane = false) }
+    val width = if (frontal) source.width else after?.width ?: source.width
+    val height = if (frontal) source.height else after?.height ?: source.height
     // Tools own gestures. All frontal representations use source coordinates, even when the
     // selected view is an individual sheet or a diagnostic. Orbit/occlusion never author pixels.
     if (frontal) when {
@@ -1012,8 +1040,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             gesture = CanvasGesture.Pick { x, y ->
                 val layer = ui.editingLayer ?: return@Pick
                 // colourAt samples the framed prepared image; map the source-space gesture back.
-                val crop = state.frame
-                val colour = state.colourAt(x - (crop?.x0 ?: 0), y - (crop?.y0 ?: 0)) ?: return@Pick
+                val (fx, fy) = CanvasGeometry.sourceToFrame(x, y, state.frame, source.width, source.height) ?: return@Pick
+                val colour = state.colourAt(fx, fy) ?: return@Pick
                 state.setSheetColor(layer, colour)
             }
         ui.tool == StudioTool.CHECK && ui.cutBrushOpen != null && stencil != null && sheet != null && !state.busy ->
@@ -1030,7 +1058,6 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             gesture = CanvasGesture.Pick { x, y -> ui.inspectedPoint = x to y }
     }
     // Frontal images use the whole source extent. Orbit is a separate projection.
-    after?.let { width = it.width; height = it.height }
     val cutOverlay = remember(source, stencil, frame, sheet, ui.cutOverlay) {
         if (ui.cutOverlay && stencil != null && sheet != null) {
             val aligned = Framing.inSource(RgbaImage(stencil.width, stencil.height, stencil.cutBoundaryPixels(sheet)), frame, source.width, source.height)
@@ -1106,17 +1133,18 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         gradientOverlayImage?.let { it to ui.gradientOpacity },
         differenceOverlayImage?.let { it to ui.differenceOpacity },
     ) else emptyList()
-    val compare = frontal && shown != WorkspaceView.PREVIEW && ui.compareCombined && reference != null
-    val before = if (compare) reference else if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null
-    val beforeLabel = if (compare) referenceLabel else "Original"
-    val fraction = if (compare) .5f else ui.wipe
+    val compare = frontal && ui.compareCombined && ui.comparisonView.frontal && ui.comparisonView != shown
+    val (before, beforeLabel) = if (compare) {
+        key(source, ui.comparisonView) { renderView(ui.comparisonView, referencePane = true) }
+    } else (if (frontal && after != null && after !== sourceBitmap) sourceBitmap else null) to "Original"
+    val fraction = if (compare && !ui.wipeComparison) .5f else ui.wipe
 
     // The light guide shows while the light is being moved.
     var adjusting by remember { mutableStateOf(false) }
     LaunchedEffect(ui.lightPoke) { if (ui.lightPoke > 0) { adjusting = true; delay(900); adjusting = false } }
     val flat = state.flatLighting
     // The guide can also be a persistent, view-only overlay, independent of the light gesture.
-    val guideOn = flat.enabled && (ui.lightOverlay ||
+    val guideOn = frontal && flat.enabled && (ui.lightOverlay ||
         (gesture is CanvasGesture.PlaceLight && lightGuideVisible(adjusting, state.updating)))
     val guideAlpha by animateFloatAsState(if (guideOn) ui.lightOpacity else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
     // Each image opens where it was last left: its whole picture the first time.
@@ -1138,7 +1166,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         if (state.updating) ConveyYield.Determinate(state.processingProgress) else ConveyYield.Idle,
         fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
     )) {
-        if (CanvasGeometry.sideBySide(fraction, before != null)) {
+        if (!ui.wipeComparison && CanvasGeometry.sideBySide(fraction, before != null)) {
             // 1/2: the original and the result as two whole, labelled pictures under one zoom and pan, so a detail
             // found on one side is the same detail on the other. Painting, light and colour tools act on the result.
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -1157,21 +1185,32 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                         wipe = 0f, onWipe = {}, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight, width, height, ui.activeCanvasView)
                     PaneLabel(label, Modifier.align(Alignment.TopStart))
                 }
             }
-        } else StudioCanvas(
-            after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
-            overlays = overlays,
-            wipe = ui.wipe, onWipe = { ui.wipe = it }, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (!compare && (shown != WorkspaceView.PREVIEW || ui.wipe >= 1f || activeDraft != null || hidden.isNotEmpty() || overlays.isNotEmpty())) {
+        } else Box(Modifier.fillMaxSize()) {
+            StudioCanvas(
+                after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
+                overlays = overlays,
+                wipe = fraction, onWipe = { ui.wipe = it }, divider = ui.wipeComparison && before != null,
+                view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (compare && ui.wipeComparison) {
+                PaneLabel(beforeLabel, Modifier.align(Alignment.TopStart))
+                PaneLabel(label, Modifier.align(Alignment.TopEnd))
+            }
+            if (guideAlpha > 0.01f && frontal) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null,
+                Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight, width, height, ui.activeCanvasView,
+                clipLeftFraction = if (before != null) fraction else 0f)
+        }
+        if ((!compare || before == null || ui.comparisonView != WorkspaceView.PREVIEW || ui.wipeComparison) && (shown != WorkspaceView.PREVIEW || compare || ui.wipe >= 1f || activeDraft != null || hidden.isNotEmpty() || overlays.isNotEmpty())) {
             // Keep the complete artwork present without replacing the selected diagnostic or tool.
             if (reference != null) Column(
                 Modifier.align(Alignment.BottomStart).padding(Space.xs).width(112.dp)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = .95f), MaterialTheme.shapes.small)
-                    .clickable(role = Role.Button) { ui.showCompleteArtwork() }
+                    .clickable(role = Role.Button) { ui.selectView(WorkspaceView.PREVIEW) }
                     .semantics { contentDescription = "Show combined stencil" }
                     .padding(Space.xs),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1180,7 +1219,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 Text(referenceLabel, style = MaterialTheme.typography.labelSmall)
             }
         }
-        if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight)
+
         CanvasStatus(state, ui, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
@@ -1258,7 +1297,7 @@ private fun ZoomControls(ui: StudioUi, imageW: Int, imageH: Int, modifier: Modif
 
 /** Explicit views, independent of the active tool. Saved with the work. */
 internal enum class WorkspaceView(val label: String) {
-    PREVIEW("Preview"), PREPARED("Prepared"), MASKING("Masking"), LAYERS("Sheets"),
+    PREVIEW("Preview"), ORIGINAL("Original"), PREPARED("Prepared"), MASKING("Masking"), LAYERS("Sheets"),
     DEPTH("Depth"), FALSE_COLOUR("False colour"), SHADED("Shaded relief"),
     ORBIT("Orbit"), OCCLUSION("Occlusion"), CUT_RISKS("Cut risks"), PROGRESSION("Paint progression");
 
@@ -1335,6 +1374,10 @@ internal class StudioUi {
         set(value) { if (view.frontal) canvasView = value else orbitView = value }
     /** Side-by-side full artwork with the selected frontal diagnostic, without changing tools. */
     var compareCombined: Boolean by mutableStateOf(false)
+    /** Secondary frontal view; shares the source transform, not the tool gesture. */
+    var comparisonView: WorkspaceView by mutableStateOf(WorkspaceView.PREVIEW)
+    /** View-only draggable wipe, as an alternative to two complete panes. */
+    var wipeComparison: Boolean by mutableStateOf(false)
     var exportOpen: Boolean by mutableStateOf(false)
     var exportFormat: ExportFormat by mutableStateOf(ExportFormat.PNG)
     var exportOneSheet: Boolean by mutableStateOf(false)
@@ -1415,7 +1458,7 @@ internal class StudioUi {
 
     /** Nothing is assessed while an authored change is pending; a stale heatmap is not a safety result. */
     fun inspectionRequest(state: StencilState): InspectionRequest? {
-        if ((view != WorkspaceView.CUT_RISKS && !riskOverlay) || state.busy || pendingArtDrafts(state)) return null
+        if ((view != WorkspaceView.CUT_RISKS && !(compareCombined && comparisonView == WorkspaceView.CUT_RISKS) && !riskOverlay) || state.busy || pendingArtDrafts(state)) return null
         val stencil = state.separation ?: return null
         val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices } ?: return null
         return InspectionRequest(stencil, sheet, printWidthMm, safeBridgeWidthMm)
@@ -1473,6 +1516,8 @@ internal class StudioUi {
         view = next
         wipe = originalFraction.coerceIn(0f, 1f)
         compareCombined = false
+        comparisonView = WorkspaceView.PREVIEW
+        wipeComparison = false
     }
 
     fun newImage(image: RgbaImage) {
@@ -1615,8 +1660,7 @@ internal fun inspectPoint(
     val sourceColor = if (rawSource ushr 24 == 0) null else rawSource
     val insideCrop = crop?.contains(x, y) ?: true
     val depthPercent = inferredDepth?.getOrNull(sourceIndex)?.let { (it.coerceIn(0f, 1f) * 100f).roundToInt() }
-    val fx = x - (frame?.x0 ?: 0)
-    val fy = y - (frame?.y0 ?: 0)
+    val (fx, fy) = CanvasGeometry.sourceToFrame(x, y, frame, source.width, source.height) ?: (-1 to -1)
     val preparedColor = if (prepared != null && fx in 0 until prepared.width && fy in 0 until prepared.height) {
         prepared.pixels[fy * prepared.width + fx].takeIf { it ushr 24 != 0 }
     } else null

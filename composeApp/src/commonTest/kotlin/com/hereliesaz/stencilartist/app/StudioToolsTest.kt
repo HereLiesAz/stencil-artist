@@ -74,8 +74,12 @@ class StudioToolsTest {
         assertEquals(front, ui.activeCanvasView)
         assertTrue(ui.view.usesSheet)
         ui.compareCombined = true
+        ui.comparisonView = WorkspaceView.FALSE_COLOUR
+        ui.wipeComparison = true
         ui.openTool(StudioTool.SUBJECT)
         assertTrue(ui.compareCombined)
+        assertEquals(WorkspaceView.FALSE_COLOUR, ui.comparisonView)
+        assertTrue(ui.wipeComparison)
         assertEquals(WorkspaceView.PROGRESSION, ui.view)
         ui.selectView(WorkspaceView.OCCLUSION)
         assertEquals(orbit, ui.activeCanvasView)
@@ -84,6 +88,7 @@ class StudioToolsTest {
         ui.selectView(WorkspaceView.PREVIEW)
         assertEquals(front, ui.activeCanvasView)
         assertFalse(ui.compareCombined)
+        assertFalse(ui.wipeComparison)
     }
 
     @Test fun staleInspectionCannotSupplyEitherTheHeatmapOrItsLegend() {
