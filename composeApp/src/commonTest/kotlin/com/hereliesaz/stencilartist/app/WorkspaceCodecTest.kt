@@ -186,6 +186,40 @@ class WorkspaceCodecTest {
 
     private fun cutOf() = MaskStroke(listOf(MaskPoint(.5f, .5f)), .5f, false)
 
+    /**
+     * v2 (inline image) and v3 (keyed source) predate the tail writers, but the reader accepts the same
+     * optional crop/protect/beam tail after them. The tail bytes are taken from a v7 writer as the suffix
+     * that differs from the same snapshot written without a tail, then appended to the legacy layouts.
+     */
+    @Test fun everyOptionalTailCombinationSurvivesVersionTwoAndThreeCheckpoints() {
+        val base = populated()
+        val crop = CropRect(0, 0, 1, 2)
+        val protect = listOf(MaskStroke(listOf(MaskPoint(1f, 1f)), 2f, true, false))
+        val open = base.stencil.flatLighting
+        val beamed = open.copy(beamWidth = .4f, beamHeight = .3f)
+        val plain = base.copy(stencil = base.stencil.copy(crop = null, protectStrokes = emptyList(), flatLighting = open))
+        val key = WorkspaceCodec.sourceKey(plain.stencil.source)
+        val blob = WorkspaceCodec.encodeSource(plain.stencil.source)
+        val withoutTail = WorkspaceCodec.encodeV7(plain, key)
+        for (box in listOf(null, crop)) for (guard in listOf(emptyList(), protect)) for (light in listOf(open, beamed)) {
+            if (box == null && guard.isEmpty() && light == open) continue
+            val full = WorkspaceCodec.encodeV7(plain.copy(stencil = plain.stencil.copy(
+                crop = box, protectStrokes = guard, flatLighting = light)), key)
+            assertTrue(full.startsWith(withoutTail), "tail must be a pure suffix")
+            val tail = full.substring(withoutTail.length)
+            val label = "crop=${box != null} protect=${guard.isNotEmpty()} beam=${light != open}"
+            for ((name, decoded) in listOf(
+                "v3" to WorkspaceCodec.decode(WorkspaceCodec.encodeV3(plain, key) + tail, blob),
+                "v2" to WorkspaceCodec.decode(WorkspaceCodec.encodeLegacy(plain) + tail),
+            )) {
+                assertEquals(box, decoded.stencil.crop, "$name crop, $label")
+                assertEquals(guard, decoded.stencil.protectStrokes, "$name protect, $label")
+                assertEquals(light.beamWidth, decoded.stencil.flatLighting.beamWidth, "$name beam width, $label")
+                assertEquals(light.beamHeight, decoded.stencil.flatLighting.beamHeight, "$name beam height, $label")
+            }
+        }
+    }
+
     @Test fun sourceKeyDependsOnContentAndSize() {
         val other = RgbaImage(2, 2, image.pixels.copyOf().also { it[3] = 1 })
         assertEquals(WorkspaceCodec.sourceKey(image), WorkspaceCodec.sourceKey(RgbaImage(2, 2, image.pixels.copyOf())))

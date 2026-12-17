@@ -942,6 +942,11 @@ class StencilState(
         message = text
     }
 
+    /** Test-only: commit [value] as if the pipeline had just produced it, so export races can be driven without models. */
+    internal fun commitSeparationForTest(value: Separation?) {
+        separation = value
+    }
+
     /** The person has read the message line; it goes until something new needs saying. */
     fun dismissMessage() {
         message = null
@@ -1074,6 +1079,13 @@ class StencilState(
         val current = editablePalette
         if (from !in current.indices || to !in current.indices || from == to) return
         if (refuseLocked(from, to)) return
+        // Fixed-mask preview: what the existing openings would show sprayed in the new order, before the
+        // replan regenerates them. Only meaningful when the palette maps one-to-one onto the made sheets.
+        separation?.takeIf { it.sheets.size == current.size }?.let { made ->
+            val changed = com.hereliesaz.stencilartist.core.SheetReorder.preview(made, from, to).changedPixels
+            message = if (changed == 0) "Same picture in the new order; the layers don't overlap."
+                else "With the current cuts, $changed pixels would change colour. Re-planning for the new order."
+        }
         setPalette(current.toMutableList().also { it.add(to, it.removeAt(from)) })
         lockedSheets = lockedSheets.map { locked ->
             when (locked) {
