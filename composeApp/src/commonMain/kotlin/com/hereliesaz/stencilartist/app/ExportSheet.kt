@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
 
 /** What the export sheet can make. Each is one format; the Save button names it. */
 internal enum class ExportFormat(val label: String) {
-    PNG("PNG"), ZIP("ZIP"), PACK("StencilPack"), FUX("Graffux"), PRINT("Print PDF"), CUTTER("Cutter"),
+    FUX("Graffux"), PNG("PNG"), ZIP("ZIP"), PACK("StencilPack"), PRINT("Print PDF"), CUTTER("Cutter"),
 }
 
 /**

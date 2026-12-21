@@ -1447,7 +1447,8 @@ internal class StudioUi {
     /** View-only draggable wipe, as an alternative to two complete panes. */
     var wipeComparison: Boolean by mutableStateOf(false)
     var exportOpen: Boolean by mutableStateOf(false)
-    var exportFormat: ExportFormat by mutableStateOf(ExportFormat.PNG)
+    // The Graffux project (.fux) is how a stencil is saved: one layer per sheet, and the way into GraffitiXR too.
+    var exportFormat: ExportFormat by mutableStateOf(ExportFormat.FUX)
     var exportOneSheet: Boolean by mutableStateOf(false)
     /** Invalid export text belongs to the studio rather than a transient sheet composition. */
     var exportInvalidDrafts: Set<String> by mutableStateOf(emptySet())
