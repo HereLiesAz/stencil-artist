@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
 
 /** What the export sheet can make. Each is one format; the Save button names it. */
 internal enum class ExportFormat(val label: String) {
-    PNG("PNG"), ZIP("ZIP"), PACK("StencilPack"), PRINT("Print PDF"), CUTTER("Cutter"),
+    PNG("PNG"), ZIP("ZIP"), PACK("StencilPack"), FUX("Graffux"), PRINT("Print PDF"), CUTTER("Cutter"),
 }
 
 /**
@@ -106,12 +106,12 @@ internal class ExportController(
     }
 
     /** Builder injected only to drive the same asynchronous path in controlled tests. */
-    fun shareStencilPack(build: (Separation) -> ExportFile = RasterExports::stencilPack) {
+    fun shareStencilPack(build: (Separation) -> ExportFile = RasterExports::stencilPack, label: String = "StencilPack") {
         if (!ready) return
         val snapshot = state.separation ?: return
         val revision = state.evaluationRevision
         val current = { state.separation === snapshot && state.evaluationRevision == revision && !state.busy && !hasPendingDraft() }
-        exporting = "StencilPack share"
+        exporting = "$label share"
         scope.launch {
             try {
                 val file = withContext(Dispatchers.Default) { build(snapshot) }
@@ -120,7 +120,7 @@ internal class ExportController(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                state.fail("StencilPack sharing failed: " + (error.message ?: "unknown error"))
+                state.fail("$label sharing failed: " + (error.message ?: "unknown error"))
             } finally {
                 exporting = null
             }
@@ -160,7 +160,7 @@ internal fun StudioUi.exportLayoutIdentity(selectedSheet: Int?, shopping: List<c
     val scoped = exportFormat == ExportFormat.PNG || exportFormat == ExportFormat.PRINT || exportFormat == ExportFormat.CUTTER
     val sheet = selectedSheet.takeIf { scoped && exportOneSheet }
     val values = when (exportFormat) {
-        ExportFormat.PNG, ExportFormat.ZIP, ExportFormat.PACK -> emptyList()
+        ExportFormat.PNG, ExportFormat.ZIP, ExportFormat.PACK, ExportFormat.FUX -> emptyList()
         ExportFormat.PRINT -> listOf(print.options(printWidthMm.toDouble()).getOrNull()?.copy(shopping = shopping),
             print.activePrintDrafts(invalid))
         ExportFormat.CUTTER -> buildList {
@@ -267,6 +267,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     }
                     ExportFormat.ZIP -> Hint("Every sheet as its own PNG, plus the whole design, in one ZIP.")
                     ExportFormat.PACK -> Hint("A StencilPack holds every layer in paint order, for Graffux and GraffitiXR.")
+                    ExportFormat.FUX -> Hint("A Graffux project (.fux), one layer per sheet in paint order. GraffitiXR opens it too, as a new project.")
                     ExportFormat.PRINT -> {
                         SizeSection(state, ui)
                         PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) },
@@ -289,6 +290,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     ExportFormat.PNG -> "PNG"
                     ExportFormat.ZIP -> "ZIP"
                     ExportFormat.PACK -> "StencilPack"
+                    ExportFormat.FUX -> "Graffux project"
                     ExportFormat.PRINT -> "print PDF"
                     ExportFormat.CUTTER -> cutterFormat.label
                 }
@@ -311,6 +313,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                             ExportFormat.PNG -> exports.save(what, layoutCurrent) { RasterExports.png(it, only) }
                             ExportFormat.ZIP -> exports.save(what, layoutCurrent) { RasterExports.allPngsZip(it) }
                             ExportFormat.PACK -> exports.save(what, layoutCurrent) { RasterExports.stencilPack(it) }
+                            ExportFormat.FUX -> exports.save(what, layoutCurrent) { RasterExports.fux(it) }
                             ExportFormat.PRINT -> {
                                 // A stencil made from cans carries its shopping list (only the sheets exported); any other has none.
                                 val wanted = printOptions?.getOrNull()?.copy(shopping = state.shoppingFor(only))
@@ -334,6 +337,10 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     onClick = { exports.shareStencilPack() },
                     gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
                 ) { Text("Share StencilPack") }
+                if (exportFormat == ExportFormat.FUX) ConveyAction(
+                    onClick = { exports.shareStencilPack(RasterExports::fux, "Graffux project") },
+                    gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
+                ) { Text("Share Graffux project") }
                 Spacer(Modifier.padding(bottom = Space.s))
             }
         }
