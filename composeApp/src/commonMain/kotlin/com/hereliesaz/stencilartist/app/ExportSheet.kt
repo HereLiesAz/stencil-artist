@@ -266,8 +266,8 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                         Hint("Transparent PNG, ${it.width} × ${it.height} px" + if (only == null) ", every sheet in one picture." else ".")
                     }
                     ExportFormat.ZIP -> Hint("Every sheet as its own PNG, plus the whole design, in one ZIP.")
-                    ExportFormat.PACK -> Hint("A StencilPack holds every layer in paint order, for Graffux and GraffitiXR.")
-                    ExportFormat.FUX -> Hint("A Graffux project (.fux), one layer per sheet in paint order. GraffitiXR opens it too, as a new project.")
+                    ExportFormat.PACK -> Hint("A StencilPack holds every layer in paint order, for Graffux. GraffitiXR takes the Graffux project instead.")
+                    ExportFormat.FUX -> Hint("A Graffux project (.fux), one layer per sheet in paint order. It is the way into GraffitiXR too, as a new project.")
                     ExportFormat.PRINT -> {
                         SizeSection(state, ui)
                         PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) },

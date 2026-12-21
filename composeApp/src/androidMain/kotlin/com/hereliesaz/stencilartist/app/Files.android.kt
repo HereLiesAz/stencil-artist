@@ -227,7 +227,8 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
                 // A stencil made from a picture GraffitiXR sent goes straight back to it, no chooser; if it cannot take
                 // it (not installed any more), or the picture came from somewhere else, the usual chooser opens, where
                 // GraffitiXR is one of the choices.
-                if (IncomingShare.fromGraffitiXr) {
+                // GraffitiXR opens only a Graffux .fux, so only that goes straight back to it.
+                if (IncomingShare.fromGraffitiXr && file.name.endsWith(".fux")) {
                     val direct = Intent(send).setPackage(IncomingShare.GRAFFITIXR)
                     try {
                         context.startActivity(direct)
