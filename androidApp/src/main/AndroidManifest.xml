@@ -7,6 +7,12 @@
     <!-- Not required: a tablet without a camera can still install the app and type barcodes. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Package visibility (Android 11+): GraffitiXR sends a picture here, and this app sends the finished
+         StencilPack straight back to it. -->
+    <queries>
+        <package android:name="com.hereliesaz.graffitixr" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -18,10 +24,18 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|density|colorMode"
+            android:launchMode="singleTop"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A picture shared to this app (GraffitiXR's Stencil tool sends the user's image here): opened as the
+                 image to make a stencil from, as if it had been picked. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
         <!-- Exported StencilPacks are private cache files shared only through a temporary grant. -->

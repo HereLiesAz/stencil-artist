@@ -298,7 +298,8 @@ fun App() {
             kept = current.authored()
             libraryRevision++
         }
-        val pick = rememberImagePicker(onPicked = { image ->
+        // A picked image and one another app shared here (GraffitiXR's picture) open the same way.
+        val openImage: (RgbaImage) -> Unit = { image ->
             scope.launch {
                 try { keepCurrent() } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Throwable) { state.fail("Couldn't keep the previous work: ${describeFailure(error)}") }
@@ -308,7 +309,9 @@ fun App() {
                 kept = null
                 gallery = false
             }
-        }, onError = state::fail)
+        }
+        val pick = rememberImagePicker(onPicked = openImage, onError = state::fail)
+        rememberIncomingImage(onPicked = openImage, onError = state::fail)
         fun saveVersion() {
             val current = state.checkpoint() ?: return
             val thumbnail = thumbnailOf(state) ?: return
@@ -1444,7 +1447,8 @@ internal class StudioUi {
     /** View-only draggable wipe, as an alternative to two complete panes. */
     var wipeComparison: Boolean by mutableStateOf(false)
     var exportOpen: Boolean by mutableStateOf(false)
-    var exportFormat: ExportFormat by mutableStateOf(ExportFormat.PNG)
+    // The Graffux project (.fux) is how a stencil is saved: one layer per sheet, and the way into GraffitiXR too.
+    var exportFormat: ExportFormat by mutableStateOf(ExportFormat.FUX)
     var exportOneSheet: Boolean by mutableStateOf(false)
     /** Invalid export text belongs to the studio rather than a transient sheet composition. */
     var exportInvalidDrafts: Set<String> by mutableStateOf(emptySet())

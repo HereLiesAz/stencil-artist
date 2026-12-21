@@ -102,6 +102,50 @@ object RasterExports {
         )
     }
 
+    /** Graffux's project file: a ZIP of `project.json` and the PNGs it names. No registered MIME type exists for it. */
+    const val FUX_MIME = "application/vnd.hereliesaz.fux+zip"
+
+    /**
+     * A Graffux `.fux` project, with one raster layer per sheet in paint order (bottom first), so every sheet opens
+     * as its own layer. The same `project.json` also carries a stencil `design` (the composite plus each sheet's
+     * file, name, colour and visibility), which is what GraffitiXR reads; each app ignores the field it does not
+     * know. Every file is named under `/projects/<id>/`, the form both apps rewrite to their own storage on import.
+     */
+    fun fux(separation: Separation): ExportFile {
+        require(separation.width in 1..8192 && separation.height in 1..8192)
+        require(separation.sheets.size in 1..1024)
+        val id = "stencil-" + kotlin.random.Random.nextLong().toULong().toString(16)
+        val root = "file:///projects/$id/"
+        val files = ArrayList<ExportFile>(separation.sheets.size + 3)
+        var payload = 0L
+        fun add(file: ExportFile) {
+            payload += file.bytes.size.toLong()
+            require(payload <= MAX_ZIP_PAYLOAD_BYTES) { "Project exceeds 32 MiB. Export individual PNGs instead." }
+            files += file
+        }
+        val sheetFiles = separation.sheets.indices.map { "stencil_${id}_sheet_${it + 1}.png" }
+        val composite = png(separation)
+        for (i in separation.sheets.indices) add(ExportFile(sheetFiles[i], "image/png", png(separation, i).bytes))
+        add(ExportFile("design_$id.png", "image/png", composite.bytes))
+        add(ExportFile("thumbnail.png", "image/png", composite.bytes))
+        // Graffux scales a layer to fit its screen; a layer is a canvas-sized picture, so shrink the big ones.
+        val scale = minOf(1f, 1000f / separation.width)
+        val layers = separation.sheets.indices.joinToString(",") { i ->
+            """{"id":"$id-layer-${i + 1}","name":"Sheet ${i + 1}","uri":"$root${sheetFiles[i]}","scale":$scale}"""
+        }
+        val sheets = separation.sheets.mapIndexed { i, sheet ->
+            """{"name":"Sheet ${i + 1}","uri":"$root${sheetFiles[i]}","color":${sheet.color.toUInt().toLong()},"visible":true}"""
+        }.joinToString(",")
+        val manifest = """{"id":"$id","name":"Stencil","thumbnailUri":"${root}thumbnail.png",""" +
+            """"layers":[$layers],""" +
+            """"design":{"id":"$id-design","name":"Stencil","uri":"${root}design_$id.png","isStencil":true,"stencilSheets":[$sheets]}}"""
+        return ExportFile(
+            "stencil.fux",
+            FUX_MIME,
+            Zip.store(listOf(ExportFile("project.json", "application/json", manifest.encodeToByteArray())) + files),
+        )
+    }
+
     /**
      * One download for every sheet, in paint order, and the assembled preview. The ZIP contains
      * the original-size, transparent PNGs, never a white matte or an enlarged approximation.

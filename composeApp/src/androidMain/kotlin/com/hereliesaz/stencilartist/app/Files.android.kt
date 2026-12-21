@@ -203,12 +203,12 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
         object : StencilPackSharer {
             override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) {
                 check(isCurrent()) { "The stencil changed before sharing. Share it again." }
-                require(file.name.endsWith(".stencilpack")) { "Only StencilPack archives can be shared here" }
+                require(file.name.endsWith(".stencilpack") || file.name.endsWith(".fux")) { "Only StencilPack and Graffux project archives can be shared here" }
                 val written = withContext(Dispatchers.IO) {
                     val folder = File(context.cacheDir, "stencil-shares").apply { mkdirs() }
                     // The share target reads the file after we hand it over, so only old ones can go.
                     deleteStale(folder)
-                    folder.resolve("stencil-layers-${UUID.randomUUID()}.stencilpack")
+                    folder.resolve("stencil-layers-${UUID.randomUUID()}.${file.name.substringAfterLast('.')}")
                         .also { it.writeBytes(file.bytes) }
                 }
                 if (!isCurrent()) {
@@ -221,8 +221,19 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = file.mimeType
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newRawUri("StencilPack", uri)
+                    clipData = ClipData.newRawUri(file.name, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                // A stencil made from a picture GraffitiXR sent goes straight back to it, no chooser; if it cannot take
+                // it (not installed any more), or the picture came from somewhere else, the usual chooser opens, where
+                // GraffitiXR is one of the choices.
+                // GraffitiXR opens only a Graffux .fux, so only that goes straight back to it.
+                if (IncomingShare.fromGraffitiXr && file.name.endsWith(".fux")) {
+                    val direct = Intent(send).setPackage(IncomingShare.GRAFFITIXR)
+                    try {
+                        context.startActivity(direct)
+                        return
+                    } catch (e: android.content.ActivityNotFoundException) { /* fall through to the chooser */ }
                 }
                 context.startActivity(Intent.createChooser(send, "Send stencil layers"))
             }

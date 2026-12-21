@@ -20,6 +20,13 @@ const val MAX_WORKING_EDGE = 1600
 @Composable
 expect fun rememberImagePicker(onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit): () -> Unit
 
+/**
+ * Opens an image another app handed to this one (Android: a shared picture), exactly as if the user had picked it.
+ * Calls [onPicked] with the upright image or [onError] with a message. Platforms with no such handoff do nothing.
+ */
+@Composable
+expect fun rememberIncomingImage(onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit)
+
 /** Straight-alpha ARGB [pixels], row-major, as something Compose can draw. */
 expect fun argbToImageBitmap(pixels: IntArray, width: Int, height: Int): ImageBitmap
 

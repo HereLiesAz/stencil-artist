@@ -52,6 +52,10 @@ private fun chooseImage(maxEdge: Int, onDecoded: (JsAny, Int, Int) -> Unit, onFa
 
 private fun intAt(array: JsAny, index: Int): Int = js("array[index]")
 
+/** No other app hands this platform a picture. */
+@Composable
+actual fun rememberIncomingImage(onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit) = Unit
+
 @Composable
 actual fun rememberImagePicker(onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit): () -> Unit {
     val picked = rememberUpdatedState(onPicked)
