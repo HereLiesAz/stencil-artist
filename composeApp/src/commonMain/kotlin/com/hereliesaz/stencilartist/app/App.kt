@@ -298,7 +298,8 @@ fun App() {
             kept = current.authored()
             libraryRevision++
         }
-        val pick = rememberImagePicker(onPicked = { image ->
+        // A picked image and one another app shared here (GraffitiXR's picture) open the same way.
+        val openImage: (RgbaImage) -> Unit = { image ->
             scope.launch {
                 try { keepCurrent() } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Throwable) { state.fail("Couldn't keep the previous work: ${describeFailure(error)}") }
@@ -308,7 +309,9 @@ fun App() {
                 kept = null
                 gallery = false
             }
-        }, onError = state::fail)
+        }
+        val pick = rememberImagePicker(onPicked = openImage, onError = state::fail)
+        rememberIncomingImage(onPicked = openImage, onError = state::fail)
         fun saveVersion() {
             val current = state.checkpoint() ?: return
             val thumbnail = thumbnailOf(state) ?: return

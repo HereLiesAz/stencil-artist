@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.ImageBitmap
@@ -35,6 +36,20 @@ actual fun rememberImagePicker(onPicked: (RgbaImage) -> Unit, onError: (String) 
         }
     }
     return { launcher.launch("image/*") }
+}
+
+@Composable
+actual fun rememberIncomingImage(onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val picked = rememberUpdatedState(onPicked)
+    val failed = rememberUpdatedState(onError)
+    val shared = IncomingShare.uri
+    LaunchedEffect(shared) {
+        if (shared == null) return@LaunchedEffect
+        val image = withContext(Dispatchers.IO) { runCatching { decode(context, shared) }.getOrNull() }
+        IncomingShare.consume()
+        if (image != null) picked.value(image) else failed.value("Couldn't open that image.")
+    }
 }
 
 /** Reads [uri] upright, in software, no larger than [MAX_WORKING_EDGE]. */

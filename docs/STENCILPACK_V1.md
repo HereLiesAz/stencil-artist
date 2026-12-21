@@ -57,3 +57,10 @@ Stencil Artist writes one full-resolution transparent PNG per sheet using the
 same renderer as its live preview. The package is bounded to 32 MiB of PNG
 payload for its in-memory ZIP writer. This contract is independent of
 Graffux's `.fux` and GraffitiXR's `.gxr` project formats.
+
+## GraffitiXR handoff (Android)
+
+GraffitiXR's Stencil tool shares the user's picture to Stencil Artist (`ACTION_SEND`, `image/*`, a granted
+`content://` URI; Stencil Artist declares the intent filter). The picture opens as the image to make the stencil from.
+When the picture came from GraffitiXR (the launching app is `com.hereliesaz.graffitixr`), sharing the StencilPack goes
+straight back to GraffitiXR with no chooser; GraffitiXR imports every sheet. From any other sender the usual chooser opens.

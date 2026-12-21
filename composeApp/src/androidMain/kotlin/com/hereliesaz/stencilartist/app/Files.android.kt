@@ -224,6 +224,16 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
                     clipData = ClipData.newRawUri("StencilPack", uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
+                // A stencil made from a picture GraffitiXR sent goes straight back to it, no chooser; if it cannot take
+                // it (not installed any more), or the picture came from somewhere else, the usual chooser opens, where
+                // GraffitiXR is one of the choices.
+                if (IncomingShare.fromGraffitiXr) {
+                    val direct = Intent(send).setPackage(IncomingShare.GRAFFITIXR)
+                    try {
+                        context.startActivity(direct)
+                        return
+                    } catch (e: android.content.ActivityNotFoundException) { /* fall through to the chooser */ }
+                }
                 context.startActivity(Intent.createChooser(send, "Send stencil layers"))
             }
         }

@@ -25,6 +25,10 @@ import kotlin.math.max
 private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "bmp", "wbmp")
 private val IMAGE_FILTER = FilenameFilter { _, name -> name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS }
 
+/** No other app hands this platform a picture. */
+@Composable
+actual fun rememberIncomingImage(onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit) = Unit
+
 @Composable
 actual fun rememberImagePicker(onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
