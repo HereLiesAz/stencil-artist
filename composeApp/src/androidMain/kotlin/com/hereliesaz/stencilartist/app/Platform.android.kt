@@ -140,15 +140,6 @@ internal actual fun conveyStrictMode(): Boolean {
     return (info.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 }
 
-import android.app.Activity
-import android.content.ContentResolver
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.core.content.IntentCompat
-
 /**
  * A picture another app shared to Stencil Artist (`ACTION_SEND`, `image/*`), waiting to be opened, and who sent it.
  * GraffitiXR's Stencil tool is the one that does this; the finished StencilPack then goes straight back to it.
