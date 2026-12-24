@@ -338,7 +338,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
                 ) { Text("Share StencilPack") }
                 if (exportFormat == ExportFormat.FUX) ConveyAction(
-                    onClick = { exports.shareStencilPack(RasterExports::fux, "Graffux project") },
+                    onClick = { exports.shareStencilPack("Graffux project", RasterExports::fux) },
                     gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
                 ) { Text("Share Graffux project") }
                 Spacer(Modifier.padding(bottom = Space.s))
