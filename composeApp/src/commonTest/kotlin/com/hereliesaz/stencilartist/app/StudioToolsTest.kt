@@ -123,6 +123,7 @@ class StudioToolsTest {
 
     @Test fun exportIdentityIgnoresToolsButNotRelevantLayoutChanges() {
         val ui = StudioUi()
+        ui.exportFormat = ExportFormat.PNG
         val png = ui.exportLayoutIdentity(0)
         ui.openTool(StudioTool.LIGHT)
         ui.selectView(WorkspaceView.MASKING)

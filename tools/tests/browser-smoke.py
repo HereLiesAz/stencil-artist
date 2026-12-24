@@ -190,7 +190,11 @@ def smoke(browser, url, width, height, directory, profile=False):
         # View selection is global and must survive switching tools. Actual sheet progression
         # is reachable without going to Check and must retain a complete comparison.
         click(page, "Subject tool")
-        click(page, "Views")
+        # On narrow layouts, the accessible tree exposes a tray wrapper and its
+        # nested toggle with the same name. Activate the actual inner toggle.
+        views = page.get_by_role("button", name="Views", exact=True)
+        views.last.wait_for(state="visible")
+        views.last.click(force=True)
         click(page, "View paint progression")
         click(page, "Sheet 1 of 2")
         click(page, "Compare views")

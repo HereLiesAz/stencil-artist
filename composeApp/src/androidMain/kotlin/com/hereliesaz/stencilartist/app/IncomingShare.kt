@@ -10,7 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 
 /**
- * A picture another app shared to Stencil Artist (`ACTION_SEND`, `image/*`), waiting to be opened, and who sent it.
+ * A picture another app shared to Stencil Artist (`ACTION_SEND`, an image MIME type), waiting to be opened, and who sent it.
  * GraffitiXR's Stencil tool is the one that does this; the finished StencilPack then goes straight back to it.
  */
 object IncomingShare {
