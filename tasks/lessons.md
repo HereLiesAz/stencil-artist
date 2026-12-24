@@ -134,3 +134,10 @@ Rules written after corrections. Read at the start of every session on this repo
 - FUX archive tests must inspect ZIP entries, not decode the ZIP byte stream as UTF-8.
 - Android host-JVM tests cannot invoke the Android `Bitmap` PNG encoder. Inject deterministic PNG payloads when testing archive/manifest structure; leave the real platform encoder on the production path.
 - Browser smoke tests that target Compose semantic overlays over a canvas must use the established forced-pointer helper consistently; a normal Playwright click can be intercepted by the canvas even when the accessibility node is visible.
+
+
+## 2026-12-24 — Remove the browser-only artist-workflow CI job
+
+- The browser-only `artist-workflow` job was explicitly removed. Do not restore it, rename it, or recreate it as another CI workflow/job. The failing narrow-viewport Playwright test was not an Android emulator test.
+- Keep the independent `android-artist-workflow` emulator job. It is the actual Android end-to-end integration check; retain core JVM/Wasm tests and Android build/lint jobs as separate checks.
+- When removing a CI job, remove the entire job block and its setup, diagnostics, artifacts and reporting together. Do not spend more cycles repairing a job the user has directed us to remove.
