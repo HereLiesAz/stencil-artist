@@ -128,3 +128,9 @@ Rules written after corrections. Read at the start of every session on this repo
 - Tests for format-specific identity must select that format explicitly. The default FUX export is not sheet-scoped, so a PNG per-sheet assertion must set `ExportFormat.PNG` first.
 - In the mobile browser smoke test, a collapsible tray can expose a wrapper and its nested toggle under the same accessible name. Select the actual inner toggle rather than blindly clicking the first matching role; keep the test checking the visible control, not bypassing it with force-click.
 - Kotlin trailing-lambda syntax binds to the final function parameter. Keep injected builder lambdas last in APIs that are called as `shareStencilPack { ... }`; place optional labels before them.
+
+## 2026-12-24 — Host-JVM tests must inject platform encoders
+
+- FUX archive tests must inspect ZIP entries, not decode the ZIP byte stream as UTF-8.
+- Android host-JVM tests cannot invoke the Android `Bitmap` PNG encoder. Inject deterministic PNG payloads when testing archive/manifest structure; leave the real platform encoder on the production path.
+- Browser smoke tests that target Compose semantic overlays over a canvas must use the established forced-pointer helper consistently; a normal Playwright click can be intercepted by the canvas even when the accessibility node is visible.

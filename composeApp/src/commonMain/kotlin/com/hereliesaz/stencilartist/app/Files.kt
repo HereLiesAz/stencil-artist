@@ -111,7 +111,10 @@ object RasterExports {
      * file, name, colour and visibility), which is what GraffitiXR reads; each app ignores the field it does not
      * know. Every file is named under `/projects/<id>/`, the form both apps rewrite to their own storage on import.
      */
-    fun fux(separation: Separation): ExportFile {
+    fun fux(separation: Separation): ExportFile = fux(separation, ::encodePng)
+
+    /** Injects the platform encoder so archive structure can be tested on a host JVM without Android Bitmap. */
+    internal fun fux(separation: Separation, encoder: (IntArray, Int, Int) -> ByteArray): ExportFile {
         require(separation.width in 1..8192 && separation.height in 1..8192)
         require(separation.sheets.size in 1..1024)
         val id = "stencil-" + kotlin.random.Random.nextLong().toULong().toString(16)
@@ -123,9 +126,16 @@ object RasterExports {
             require(payload <= MAX_ZIP_PAYLOAD_BYTES) { "Project exceeds 32 MiB. Export individual PNGs instead." }
             files += file
         }
+        fun fuxPng(sheet: Int? = null): ExportFile {
+            val name = if (sheet == null) "stencil-composite.png" else {
+                val digits = maxOf(3, separation.sheets.size.toString().length)
+                "stencil-sheet-${(sheet + 1).toString().padStart(digits, '0')}.png"
+            }
+            return ExportFile(name, PNG_MIME, encoder(separation.render(sheet), separation.width, separation.height))
+        }
         val sheetFiles = separation.sheets.indices.map { "stencil_${id}_sheet_${it + 1}.png" }
-        val composite = png(separation)
-        for (i in separation.sheets.indices) add(ExportFile(sheetFiles[i], "image/png", png(separation, i).bytes))
+        val composite = fuxPng()
+        for (i in separation.sheets.indices) add(ExportFile(sheetFiles[i], "image/png", fuxPng(i).bytes))
         add(ExportFile("design_$id.png", "image/png", composite.bytes))
         add(ExportFile("thumbnail.png", "image/png", composite.bytes))
         // Graffux scales a layer to fit its screen; a layer is a canvas-sized picture, so shrink the big ones.
