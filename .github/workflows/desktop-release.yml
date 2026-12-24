@@ -1,5 +1,5 @@
 # centralized-by: HereLiesAz/workflows
-# central-source-path: .github/workflows/desktop-release.yml
+# central-source-path: .github/workflows/multi-platform-app-release.yml
 # central-source-sha256: 61865bceebcc36e8848a886b0b96ec068066d6627b31010288fc138c60cc1c9b
 # This file intentionally contains no repository secrets.
 # central-run-tracker: HereLiesAz/workflows

@@ -134,3 +134,10 @@ Rules written after corrections. Read at the start of every session on this repo
 - FUX archive tests must inspect ZIP entries, not decode the ZIP byte stream as UTF-8.
 - Android host-JVM tests cannot invoke the Android `Bitmap` PNG encoder. Inject deterministic PNG payloads when testing archive/manifest structure; leave the real platform encoder on the production path.
 - Browser smoke tests that target Compose semantic overlays over a canvas must use the established forced-pointer helper consistently; a normal Playwright click can be intercepted by the canvas even when the accessibility node is visible.
+
+
+## 2026-12-24 — Verify the central workflow path, not just the tracker run
+
+- A successful target-side handoff proves only that the tracker job ran. It does not prove the gateway found a registered workflow or started a central build.
+- For generalized workflows, `central-source-path` must name the actual central workflow implementation. Stencil Artist's desktop installer profile is keyed to `.github/workflows/multi-platform-app-release.yml`, not a nonexistent central `.github/workflows/desktop-release.yml`.
+- Verify the manifest mapping, central run, target commit status, and actual release assets. A successful handoff with no target status and no release asset is a skipped build, not a release.
