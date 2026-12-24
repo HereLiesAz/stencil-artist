@@ -126,3 +126,4 @@ Rules written after corrections. Read at the start of every session on this repo
 
 - Kotlin block comments nest. A literal `/*` inside KDoc is parsed as a nested comment even inside backticks; `image/*` left the outer comment unterminated and made the declaration below it disappear. Use prose such as “image MIME type” in KDoc, and inspect the first parser diagnostic before treating unresolved references as missing source files.
 - Tests for format-specific identity must select that format explicitly. The default FUX export is not sheet-scoped, so a PNG per-sheet assertion must set `ExportFormat.PNG` first.
+- In the mobile browser smoke test, a collapsible tray can expose a wrapper and its nested toggle under the same accessible name. Select the actual inner toggle rather than blindly clicking the first matching role; keep the test checking the visible control, not bypassing it with force-click.
