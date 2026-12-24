@@ -41,6 +41,10 @@ def click(page, name, timeout=30000, last=False):
     for attempt in range(6):
         node = control(page, name, last=last)
         try:
+            # A mobile tray can contain the requested semantic control below its
+            # clipped viewport. The accessibility tree still lists it, but Playwright
+            # considers it hidden until its scroll container brings it into view.
+            node.scroll_into_view_if_needed(timeout=5000)
             node.wait_for(state="visible", timeout=timeout)
             node.click(force=True, timeout=5000)
             return
