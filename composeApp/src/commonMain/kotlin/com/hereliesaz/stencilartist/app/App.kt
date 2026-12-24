@@ -441,7 +441,7 @@ private fun Studio(
         val trayMax = maxHeight * .42f
         Column(Modifier.fillMaxSize()) {
             TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
-            GlobalViewBar(state, ui, maxHeight * .28f)
+            GlobalViewBar(state, ui, this@BoxWithConstraints.maxHeight * .28f)
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
