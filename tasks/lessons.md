@@ -121,3 +121,8 @@ Rules written after corrections. Read at the start of every session on this repo
 - A scrub field is changed by dragging its number sideways. Right-aligned at the screen edge it had a few dp to travel rightward, so an increase moved the value by almost nothing (and the system back gesture lives there). Any control operated by a drag needs travel on both sides; check where the finger can go, not only that the gesture is wired.
 - Never measure depth shade against a flat surface's shade: at a high light it only darkens, at a low light it only brightens, and the clamp turns that into black or white. Measure against the subject's own average and squash the swing smoothly (tanh), so there is no hard threshold for the separator to flip into speckle.
 - Never mark a third of the subject as "keep detail" from depth: without smoothing the knit of a sweater becomes speckle. Depth keeps edges only; tones come from the image.
+
+## 2026-12-24 — Kotlin KDoc comments nest
+
+- Kotlin block comments nest. A literal `/*` inside KDoc is parsed as a nested comment even inside backticks; `image/*` left the outer comment unterminated and made the declaration below it disappear. Use prose such as “image MIME type” in KDoc, and inspect the first parser diagnostic before treating unresolved references as missing source files.
+- Tests for format-specific identity must select that format explicitly. The default FUX export is not sheet-scoped, so a PNG per-sheet assertion must set `ExportFormat.PNG` first.
