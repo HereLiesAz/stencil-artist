@@ -106,7 +106,7 @@ internal class ExportController(
     }
 
     /** Builder injected only to drive the same asynchronous path in controlled tests. */
-    fun shareStencilPack(build: (Separation) -> ExportFile = RasterExports::stencilPack, label: String = "StencilPack") {
+    fun shareStencilPack(label: String = "StencilPack", build: (Separation) -> ExportFile = RasterExports::stencilPack) {
         if (!ready) return
         val snapshot = state.separation ?: return
         val revision = state.evaluationRevision
