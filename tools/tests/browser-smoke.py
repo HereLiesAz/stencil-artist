@@ -41,10 +41,6 @@ def click(page, name, timeout=30000, last=False):
     for attempt in range(6):
         node = control(page, name, last=last)
         try:
-            # A mobile tray can contain the requested semantic control below its
-            # clipped viewport. The accessibility tree still lists it, but Playwright
-            # considers it hidden until its scroll container brings it into view.
-            node.scroll_into_view_if_needed(timeout=5000)
             node.wait_for(state="visible", timeout=timeout)
             node.click(force=True, timeout=5000)
             return
@@ -52,6 +48,16 @@ def click(page, name, timeout=30000, last=False):
             if attempt == 5:
                 raise
             page.wait_for_timeout(500)
+
+
+def scroll_view_choices(page):
+    """Scroll Compose's custom verticalScroll view menu with a real wheel gesture."""
+    # Compose Web's verticalScroll container is not reliably scrolled by DOM
+    # scroll_into_view_if_needed(). Hover a visible chip inside that container,
+    # then send the same wheel input a user would use to reveal lower choices.
+    control(page, "View orbit", last=True).hover()
+    page.mouse.wheel(0, 900)
+    control(page, "View paint progression", last=True).wait_for(state="visible", timeout=10000)
 
 
 def wait_ready(page, timeout=120000):
@@ -201,6 +207,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         views = page.get_by_role("button", name="Views", exact=True)
         views.last.wait_for(state="visible")
         views.last.click(force=True)
+        scroll_view_choices(page)
         click(page, "View paint progression", last=True)
         click(page, "Sheet 1 of 2")
         click(page, "Compare views")
