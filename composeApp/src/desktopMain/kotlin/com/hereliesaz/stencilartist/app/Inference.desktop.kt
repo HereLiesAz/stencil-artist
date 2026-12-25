@@ -15,14 +15,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.FloatBuffer
 import java.security.MessageDigest
-import kotlin.concurrent.thread
 
 private fun neuralModelFolder(): File = DesktopPaths.folder(DesktopPaths.data, "neural-models")
 
@@ -173,22 +171,10 @@ private object DesktopModelLoader : ModelLoader {
 }
 
 /**
- * Downloads [url] to [target], which appears only once its size and SHA-256 [sha256] check out. Cancelling
- * returns at once: the read runs on a thread of its own, because the JDK's `disconnect()` waits for the read
- * it is meant to end. That thread drops the download at its next chunk, or at the read timeout.
+ * Downloads [url] to [target], which appears only once its size and SHA-256 [sha256] check out. It blocks, and is
+ * not cancellable: it runs as a shared load, which outlives whoever asked, and ends with the read timeout or the process.
  */
-internal suspend fun downloadVerified(url: URL, target: File, sha256: String, maxBytes: Long): Unit =
-    suspendCancellableCoroutine { continuation ->
-        thread(isDaemon = true, name = "model-download") {
-            continuation.resumeWith(runCatching {
-                fetch(url, target, sha256, maxBytes) {
-                    if (!continuation.isActive) throw CancellationException("Model download cancelled")
-                }
-            })
-        }
-    }
-
-private fun fetch(url: URL, target: File, sha256: String, maxBytes: Long, checkWanted: () -> Unit) {
+internal fun downloadVerified(url: URL, target: File, sha256: String, maxBytes: Long) {
     val temp = File.createTempFile("depth-download-", ".tmp", target.parentFile)
     var connection: HttpURLConnection? = null
     try {
@@ -198,7 +184,6 @@ private fun fetch(url: URL, target: File, sha256: String, maxBytes: Long, checkW
             instanceFollowRedirects = true
         }
         connection = opened
-        checkWanted()
         require(opened.responseCode == HttpURLConnection.HTTP_OK) { "Depth model download returned HTTP " + opened.responseCode }
         require(opened.contentLengthLong in -1L..maxBytes) { "Depth model exceeds the maximum supported download size" }
         val digest = MessageDigest.getInstance("SHA-256")
@@ -207,7 +192,6 @@ private fun fetch(url: URL, target: File, sha256: String, maxBytes: Long, checkW
             temp.outputStream().buffered().use { output ->
                 val buffer = ByteArray(65536)
                 while (true) {
-                    checkWanted()
                     val n = input.read(buffer)
                     if (n < 0) break
                     size += n
@@ -217,7 +201,6 @@ private fun fetch(url: URL, target: File, sha256: String, maxBytes: Long, checkW
                 }
             }
         }
-        checkWanted()
         require(hex(digest.digest()) == sha256) { "Depth model failed its SHA-256 integrity check" }
         moveAtomically(temp, target)
     } finally {

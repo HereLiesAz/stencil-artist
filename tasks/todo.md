@@ -689,7 +689,7 @@ User: every finding gets fixed. Each fix carries a regression test where one can
 - [x] D: platform code (Android, desktop, web)
 - [x] E: build, CI, docs, licences, tools
 - [x] Integrate and run tests locally
-- [ ] CI green on the PR
+- [x] CI green on the PR (pull request 136, merged)
 
 ### Review (2026-12-25)
 - Outside this repository (central `HereLiesAz/workflows`): releases are not gated on CI; Play publishing fails on

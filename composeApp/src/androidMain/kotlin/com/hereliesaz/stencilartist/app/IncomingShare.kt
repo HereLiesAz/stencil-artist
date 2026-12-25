@@ -22,7 +22,12 @@ object IncomingShare {
     var uri: Uri? by mutableStateOf(null)
         private set
 
-    private val origin = ShareOrigin()
+    internal val origin = ShareOrigin()
+
+    /** Runs [accept] on the launch intent of a new activity only; see [isFreshLaunch]. */
+    fun acceptLaunch(savedInstanceState: Any?, intentFlags: Int, accept: () -> Unit) {
+        if (isFreshLaunch(savedInstanceState != null, intentFlags)) accept()
+    }
 
     /**
      * Whether a newly created activity should read its launch intent. A recreated one ([restored]) or one

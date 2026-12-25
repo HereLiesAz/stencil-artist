@@ -30,13 +30,7 @@ actual fun rememberImagePicker(onPicked: (RgbaImage) -> Unit, onError: (String) 
     // The system's own chooser: it needs no storage permission, and hands back only what was chosen.
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val image = withContext(Dispatchers.IO) { runCatching { decode(context, uri) }.getOrNull() }
-            if (image != null) {
-                IncomingShare.forgetOrigin()
-                picked.value(image)
-            } else failed.value("Couldn't open that image.")
-        }
+        scope.launch { openPicked({ decode(context, uri) }, { picked.value(it) }, { failed.value(it) }) }
     }
     return { launcher.launch("image/*") }
 }
@@ -49,10 +43,23 @@ actual fun rememberIncomingImage(onPicked: (RgbaImage) -> Unit, onError: (String
     val shared = IncomingShare.uri
     LaunchedEffect(shared) {
         if (shared == null) return@LaunchedEffect
-        val image = withContext(Dispatchers.IO) { runCatching { decode(context, shared) }.getOrNull() }
-        IncomingShare.consume(opened = image != null)
-        if (image != null) picked.value(image) else failed.value("Couldn't open that image.")
+        openShared({ decode(context, shared) }, { picked.value(it) }, { failed.value(it) })
     }
+}
+
+/** A picture the user picked. Once it opens it is the work, so nobody's to send back. */
+internal suspend fun openPicked(read: () -> RgbaImage?, onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit) {
+    val image = withContext(Dispatchers.IO) { runCatching(read).getOrNull() }
+    if (image == null) return onError("Couldn't open that image.")
+    IncomingShare.forgetOrigin()
+    onPicked(image)
+}
+
+/** The picture another app shared: offered once, and its sender remembered only if it opens. */
+internal suspend fun openShared(read: () -> RgbaImage?, onPicked: (RgbaImage) -> Unit, onError: (String) -> Unit) {
+    val image = withContext(Dispatchers.IO) { runCatching(read).getOrNull() }
+    IncomingShare.consume(opened = image != null)
+    if (image != null) onPicked(image) else onError("Couldn't open that image.")
 }
 
 /** Reads [uri] upright, in software, no larger than [MAX_WORKING_EDGE]. */

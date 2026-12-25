@@ -51,6 +51,20 @@ internal fun overwriteDocument(open: (mode: String) -> OutputStream?, source: In
     out.use { source.copyTo(it) }
 }
 
+/**
+ * Writes the stashed export [bytes] into the document the user chose; returns why it failed, or null. A failed write
+ * removes the document the system had already created ([deleteDocument]). The stash goes either way.
+ */
+internal fun writeExport(bytes: File, meta: File, open: (mode: String) -> OutputStream?, deleteDocument: () -> Unit): Throwable? =
+    runCatching {
+        check(bytes.isFile) { "The export was no longer available" }
+        bytes.inputStream().use { overwriteDocument(open, it) }
+    }.exceptionOrNull().also {
+        if (it != null) runCatching(deleteDocument)
+        bytes.delete()
+        meta.delete()
+    }
+
 @Composable
 actual fun rememberFileSaver(): FileSaver {
     val context = LocalContext.current.applicationContext
@@ -181,16 +195,11 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
                     return@launch
                 }
                 val failure = withContext(Dispatchers.IO) {
-                    runCatching {
-                        check(bytesFile.isFile) { "The export was no longer available" }
-                        bytesFile.inputStream().use { source ->
-                            overwriteDocument({ mode -> context.contentResolver.openOutputStream(uri, mode) }, source)
-                        }
-                    }.exceptionOrNull().also {
-                        // A failed write must not leave the empty document the system already created.
-                        if (it != null) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                        bytesFile.delete(); metaFile.delete()
-                    }
+                    writeExport(
+                        bytesFile, metaFile,
+                        open = { mode -> context.contentResolver.openOutputStream(uri, mode) },
+                        deleteDocument = { DocumentsContract.deleteDocument(context.contentResolver, uri) },
+                    )
                 }
                 if (failure is CancellationException) throw failure
                 if (live) waiting?.onResult?.invoke(failure == null)
