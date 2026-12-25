@@ -1,0 +1,24 @@
+{
+  "repository": "HereLiesAz/stencil-artist",
+  "repository_id": "1467921409",
+  "workflow_path": ".github/workflows/android-play-release.yml",
+  "execution_repository": "Azcamehere/workflows-overflow",
+  "run_id": "51750408493",
+  "attempt": "1",
+  "created_at": "2026-12-25T07:50:37Z",
+  "conclusion": "success",
+  "target_sha": "61f6ffc087e921d676557e65efff6ef0cece0e61",
+  "target_ref": "main",
+  "event": "workflow_dispatch",
+  "archive": {
+    "status": "complete",
+    "bytes": 201701,
+    "parts": [
+      {
+        "name": "logs.zip",
+        "bytes": 201701,
+        "sha": "42cbeb59177c37d4c21f4e03c11ae96c5ad673d8"
+      }
+    ]
+  }
+}
