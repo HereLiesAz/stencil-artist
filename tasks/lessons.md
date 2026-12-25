@@ -73,7 +73,7 @@ Rules written after corrections. Read at the start of every session on this repo
 ## 2026-11-24 — Loading advice belongs to one processing generation
 
 - Advance the tip on every process start or restart, even if the previous overlay is still visible. Never advance on a timer. The same tip remains through that process's completion.
-- Use a modal dialog to block interaction with the workspace until the current generation succeeds or fails. After completion, replace progress with Continue; the button or a tap anywhere dismisses the overlay. A stale completion must not unlock current work.
+- Superseded 2026-12: there is no blocking modal. Its removal was deliberate (`todo.md` E7): progress shows in place on the canvas, the studio stays usable and Export waits, with its reason shown, until the current generation is done. Do not bring the modal back. A stale completion must still not publish or unlock anything.
 
 ## 2026-11-24 — Depth editing shapes geometry, not paint or segmentation
 
@@ -99,6 +99,7 @@ Rules written after corrections. Read at the start of every session on this repo
 
 ## 2026-11-24 — Wasm loading modal accessibility
 
+- History only: the blocking dialog this describes has since been removed (`todo.md` E7).
 - CI screenshot and accessibility evidence contradicted each other: Continue dismissed the canvas dialog, but Compose's accessibility tree stayed frozen on that dialog (CMP-10623). Use a native HTML top-layer loading dialog on Wasm and keep the Android Compose dialog. Preserve the guarded one-tip lifecycle; do not bypass modal or export assertions to make browser CI green.
 
 ## 2026-12-09 — Light first, in the tools and in the pipeline
@@ -141,3 +142,8 @@ Rules written after corrections. Read at the start of every session on this repo
 - The browser-only `artist-workflow` job was explicitly removed. Do not restore it, rename it, or recreate it as another CI workflow/job. The failing narrow-viewport Playwright test was not an Android emulator test.
 - Keep the independent `android-artist-workflow` emulator job. It is the actual Android end-to-end integration check; retain core JVM/Wasm tests and Android build/lint jobs as separate checks.
 - When removing a CI job, remove the entire job block and its setup, diagnostics, artifacts and reporting together. Do not spend more cycles repairing a job the user has directed us to remove.
+
+## 2026-12-25 — Claims of verification must match the recorded outcome
+
+- **What happened:** an audit found docs saying `main` CI passed (dated 2026-12-02) while its last completed runs had failed, installers "built in CI" that nothing built, desktop installers promised in releases that never carried one, publishing described as working while it was failing, and a CI step named "no paint catalogue" for an APK that ships it.
+- **Rule:** every claim of CI, release or verification in docs, step names and report summaries must match the recorded outcome. Check the run, the release assets or the artifact before writing it; link the live badge instead of writing a dated "passed"; say "not run" or "not tested" when that is the case. A green hand-off tracker is not a green run, and a ticked box is not evidence.

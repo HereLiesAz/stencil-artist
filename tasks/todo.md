@@ -56,7 +56,7 @@ The historical sequential UI requirements below are superseded where they force 
 
 The artist has approved the entire depth/stencil plan and instructed continuous implementation, not a fresh approval at each phase. Preserve Image → Subject → Palette → Light → Adjust → Edges → Inspect → export. Depth remains optional inside Light; the original-image workflow must not require inference. See [approved architecture and material plan](../docs/DEPTH_RELIGHT_DISCUSSION.md). The original plan's implementation checkpoints remain above.
 
-- [x] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions. Checked 2026-12-02: the latest `CI` run on `main` (run 46870894952, commit d0727d8) passed all four jobs (Core tests JVM and Wasm, Android build and lint, artist-workflow, Android artist workflow emulator); an earlier run that day (af8e00b) had failed and was followed by passing runs. Re-check before relying on this.
+- [ ] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions. It passed on 2026-12-02 (run 46870894952, commit d0727d8) and regressed afterwards. On 2026-12-25 the last completed `main` run (51604613142, commit 479eb26) failed only in the Android emulator job, on an export read before it was fully written; the gate now waits for a complete file, not yet proven by a CI run. See the workflow badge for the current outcome.
 - [x] Remove the browser-only `artist-workflow` CI job on 2026-12-24 as explicitly directed. Do not restore it. The independent Android emulator workflow remains.
 - [ ] Improve shadow quality where controlled fixtures expose acne, striping or bias; test finite and directional lights, opacity, self/cast visibility and source framing. Keep coarse mesh limits explicit.
 - [ ] Collect opt-in pipeline timing records and real device memory observations using [the performance protocol](../docs/PERFORMANCE.md); CI's small synthetic browser fixture is a telemetry smoke test, not a performance baseline.
@@ -217,7 +217,7 @@ Each phase is a commit series on `ccr-14f6f879-ovc7dn`, one draft PR, verified b
       Krylon 229, Molotow 204, Ironlak 102, Liquitex 50, Dupli-Color 31. **1,422 cans have no colour value** (all of MTN,
       Flame, Molotow and Clash; 16 Montana; 87 Rust-Oleum; 34 Krylon; 2 Liquitex): they can be listed, searched and
       scanned but not matched to an image colour. 79 values (Liquitex, Dupli-Color) are our own sampling, flagged.
-      **Do not ship this data publicly yet:** no licence to redistribute was found (see `models/paints.NOTICE.txt`).
+      Superseded: the owner has since cleared the licence to distribute it, and every build ships it unless built with `-PpaintsLicenceCleared=false` (see `models/paints.NOTICE.txt`).
       **Next: the picker UI (brands, search, selection, "pick for my image"), the PDF shopping list, the barcode scanner.**
       Verified: 35 new tests on JVM and Wasm, including every row of the real file on both.
 
@@ -273,7 +273,7 @@ Each phase is a commit series on `ccr-14f6f879-ovc7dn`, one draft PR, verified b
 ## Verification
 
 - Phase 5: model CPU inference comparison is reproducible in
-  `tools/depth/benchmark.py` and `.github/workflows/depth-model-comparison.yml`. On-device
+  `tools/depth/benchmark.py` and the `depth-comparison` job in `.github/workflows/ci.yml` (its own workflow until 2026-12-25). On-device
   model loading and visual quality still require hands-on Android and PWA checks.
 - `commonTest` on JVM and Wasm for everything in `core`.
 - Exporters: parse-back tests (SVG/DXF/HPGL/G-code round-trip to the same polylines; print PDF page
@@ -410,7 +410,7 @@ Decisions (user): keep 3D scene but smooth the extrusion; depth relight is the d
 
 ## Convey adoption (whole UI)
 
-Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`, pinned to commit `c91ef3e` in `composeApp/build.gradle.kts`, not a release tag) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
+Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`, version `0.6.0` in `composeApp/build.gradle.kts` (first adopted at commit `c91ef3e`)) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
 
 - [x] Spike: dependency resolves; wasm compile + dist and Android assemble pass
 - [x] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings (`StencilConveySystem` in `ConveyBindings.kt`: seven meanings, `maxPrimaryWeight = 2`; `App.kt` wraps the whole UI in it)
@@ -438,7 +438,7 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] B1 Paint catalogue: gated, then the owner cleared the licence — ships by default; `-PpaintsLicenceCleared=false` leaves it out
 - [x] B2 Rewrite PRIVACY_POLICY (camera, model download, update check, backup, ML Kit)
 - [x] B3 Backup rules; `allowBackup` data-extraction exclusions
-- [x] B4 Pin convey by full SHA; dependency verification metadata
+- [x] B4 Pin convey (then by full SHA, now release `0.6.0`); dependency verification metadata
 - [x] B5 Gradle wrapper `distributionSha256Sum`; wrapper validation in every job
 - [x] B6 Pin `ci-report` to SHA; drop unneeded `id-token: write`; version comments
 - [x] B7 Web depth model SHA-256 check
@@ -446,7 +446,7 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] B9 Service worker: automated versioning, awaited/caught cache.put
 - [x] B10 Drop source map from public dist; SRI/lock for ort/zxing
 - [x] B11 NOTICE/LICENSE, bundle OFL + ORT licences, OSS licence screen
-- [x] B12 CI assertion: no private fonts / paints in public artifacts
+- [x] B12 CI assertion: no private fonts or source maps in public artifacts (the paint catalogue ships, by the owner's clearance, and is not asserted absent)
 - [x] B13 `if-no-files-found: error` on gate artifact uploads; ci-report summaries carry real result
 - [x] B14 versionCode comment/maths
 
@@ -508,7 +508,7 @@ Notes on F (2026-12-02):
 
 ## Convey 0.6.0 and review follow-up (#105, #107, #108)
 
-- [x] Convey 0.5.2 -> 0.6.0 in `composeApp/build.gradle.kts`. UNBUILT: JitPack is unreachable from the authoring sandbox, so `gradle/verification-metadata.xml` still lists 0.5.2 only. CI must regenerate the 0.6.0 entries (`convey`, `convey-android`, `convey-desktop`, `convey-wasm-js`: `.jar`/`.aar`/`.klib` and `.module`) with `./gradlew --write-verification-metadata sha256 ...`, then drop the 0.5.2 ones.
+- [x] Convey 0.5.2 -> 0.6.0 in `composeApp/build.gradle.kts`. The 0.6.0 entries (`convey`, `convey-android`, `convey-desktop`, `convey-wasm-js`) are now in `gradle/verification-metadata.xml`; the unused 0.5.2 entries are still listed there.
 - [x] #105: smoothing shows and takes the real kernel size (odd, step 2); extrusion thickness in hundredths; backdrop gap keeps "% of image edge"; `ScrubField` takes explicit `step` and `decimals`. Integer-readout controls (degrees, mm, px) still snap to whole units by design.
 - [x] #105: 1/2 preview selects the stencil view.
 - [x] #107: workspace format v4 stores relief detail and smoothing (v3 reads with defaults); zero smoothing skips the detail filter; DetailTest checks the whole broad profile.
