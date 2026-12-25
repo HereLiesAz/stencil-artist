@@ -11,12 +11,12 @@ import kotlinx.coroutines.withContext
  * One on-demand Depth Anything model session shared by background masking and source relighting.
  * The model is never fetched merely to open the app; the state requests it only when needed.
  */
-class DepthEstimator(private val loader: ModelLoader) {
+class DepthEstimator(loader: ModelLoader) {
     private val lock = Mutex()
-    private var model: Inference? = null
+    private val model = SharedModel(loader, DepthLighting.MODEL_FILE)
 
     suspend fun estimate(image: RgbaImage): FloatArray = lock.withLock {
-        val net = model ?: loader.load(DepthLighting.MODEL_FILE).also { model = it }
+        val net = model.get()
         val input = withContext(Dispatchers.Default) { DepthLighting.input(image) }
         val prediction = net.run(input.values, input.shape)
         withContext(Dispatchers.Default) {
