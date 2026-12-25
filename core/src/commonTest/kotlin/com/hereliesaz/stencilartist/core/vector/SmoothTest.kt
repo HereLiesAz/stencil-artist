@@ -9,15 +9,21 @@ class SmoothTest {
     private val sq = square(0.0, 0.0, 4.0, 4.0)
 
     @Test
-    fun oneChaikinPassCutsEveryCornerOfASquare() {
+    fun onePassRoundsEveryCornerOfASquareByNoMoreThanHalfAPixel() {
         val out = Smooth.ring(sq, 1)
         val expected = setOf(
-            Point(1.0, 0.0), Point(3.0, 0.0), Point(4.0, 1.0), Point(4.0, 3.0),
-            Point(3.0, 4.0), Point(1.0, 4.0), Point(0.0, 3.0), Point(0.0, 1.0),
+            Point(0.5, 0.0), Point(3.5, 0.0), Point(4.0, 0.5), Point(4.0, 3.5),
+            Point(3.5, 4.0), Point(0.5, 4.0), Point(0.0, 3.5), Point(0.0, 0.5),
         )
         assertEquals(expected, out.points.toSet())
         assertEquals(8, out.points.size)
-        assertEquals(14.0, out.area)
+        assertEquals(15.5, out.area)
+    }
+
+    @Test
+    fun shortEdgesAreStillCutAQuarterOfTheWay() {
+        val out = Smooth.ring(square(0.0, 0.0, 1.0, 1.0), 1)
+        assertTrue(Point(0.25, 0.0) in out.points)
     }
 
     @Test

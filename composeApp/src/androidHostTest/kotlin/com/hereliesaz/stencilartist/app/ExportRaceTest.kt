@@ -168,6 +168,17 @@ class ExportRaceTest {
         assertNull(exports.exporting)
     }
 
+    @Test fun anErrorWhileBuildingEndsTheExport() {
+        val s = state()
+        s.commitSeparationForTest(stencil(0xFF000000.toInt()))
+        val saver = RecordingSaver()
+        val exports = ExportController(s, saver, saver, CoroutineScope(exportJob + Dispatchers.Unconfined)) { false }
+        exports.save("PNG", { true }) { throw AssertionError("out of memory, say") }
+        finish()
+        assertNull(exports.exporting)
+        assertTrue(saver.saved.isEmpty())
+    }
+
     @Test fun documentChooserRechecksLayoutBeforeWritingAndKeepsLock() {
         val s = state()
         s.commitSeparationForTest(stencil(0xFF000000.toInt()))

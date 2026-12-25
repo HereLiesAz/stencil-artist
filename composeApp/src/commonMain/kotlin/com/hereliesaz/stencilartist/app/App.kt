@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.lerp
@@ -222,18 +223,25 @@ fun App() {
         // The work as it was last kept in the gallery, so replacing it only keeps a copy when it changed.
         var kept by remember { mutableStateOf<StencilSnapshot?>(null) }
         LaunchedEffect(state, workspace) {
+            var mayAutosave = true
             try {
                 val loaded = loadWorkspace(workspace)
                 if (loaded != null) {
                     loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
-                    ui.restore(loaded.snapshot.ui)
+                    ui.restore(loaded.snapshot.ui, loaded.snapshot.stencil.source)
                     state.restoreCheckpoint(loaded.snapshot.stencil, ui.printWidthMm.toDouble())
                     ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Throwable) {
-                state.workspaceWarning = "Couldn't restore saved work (a copy was kept): ${describeFailure(error)}"
+            catch (failed: RestoreFailed) {
+                mayAutosave = failed.overwritable
+                state.workspaceWarning = restoreMessage(failed)
+            } catch (error: Throwable) {
+                // Read and decoded, but not applied: the checkpoint is fine where it is, so leave it alone.
+                mayAutosave = false
+                state.workspaceWarning = "Couldn't restore saved work. Autosave is off so it isn't overwritten: ${describeFailure(error)}"
             } finally { ready = true }
+            if (!mayAutosave) return@LaunchedEffect
             // Snapshot immutable authoring values on the UI thread; storage writes are debounced and serialized.
             autosave(
                 changes = snapshotFlow { state.checkpoint()?.let { WorkspaceSnapshot(it, ui.checkpoint()) } },
@@ -275,7 +283,9 @@ fun App() {
         }
 
         fun step(back: Boolean) {
-            // A change made a moment ago is recorded first, so undo never skips it.
+            // A change made a moment ago is recorded first, so undo never skips it: a stroke still waiting to
+            // settle is applied now.
+            commitDrafts(state, ui)
             state.checkpoint()?.authored()?.let(history::record)
             val target = (if (back) history.undo() else history.redo()) ?: return
             state.applyEdit(target)
@@ -301,17 +311,18 @@ fun App() {
         // A picked image and one another app shared here (GraffitiXR's picture) open the same way.
         val openImage: (RgbaImage) -> Unit = { image ->
             scope.launch {
-                try { keepCurrent() } catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Throwable) { state.fail("Couldn't keep the previous work: ${describeFailure(error)}") }
-                ui.newImage(image)
-                state.open(image)
-                startOver(null)
-                kept = null
-                gallery = false
+                replaceWork(::keepCurrent, state::fail) {
+                    ui.newImage(image)
+                    state.open(image)
+                    startOver(null)
+                    kept = null
+                    gallery = false
+                }
             }
         }
         val pick = rememberImagePicker(onPicked = openImage, onError = state::fail)
-        rememberIncomingImage(onPicked = openImage, onError = state::fail)
+        // A picture shared while the app starts waits until the saved work is back, so it cannot be overwritten by it.
+        if (ready) rememberIncomingImage(onPicked = openImage, onError = state::fail)
         fun saveVersion() {
             val current = state.checkpoint() ?: return
             val thumbnail = thumbnailOf(state) ?: return
@@ -332,7 +343,7 @@ fun App() {
                     keepCurrent()
                     val loaded = library.load(entry.id)
                     loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
-                    ui.restore(loaded.snapshot.ui)
+                    ui.restore(loaded.snapshot.ui, loaded.snapshot.stencil.source)
                     state.restoreCheckpoint(loaded.snapshot.stencil, ui.printWidthMm.toDouble())
                     ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                     startOver(loaded.snapshot.stencil)
@@ -352,15 +363,39 @@ fun App() {
                         onOpenImage = pick, onSaveVersion = ::saveVersion, onOpenVersion = ::openVersion,
                         onBack = { gallery = false }, onFailure = state::fail,
                         onHelp = { tutorialScreen?.let(tutorial::open) },
+                        deletes = scope,
                     )
                     state.source == null -> EmptyStudio(pick, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) })
                     else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) }, onUndo = { step(true) }, onRedo = { step(false) })
                 }
                 if (about) AboutScreen { about = false }
+                SideEffect { ui.aboutOpen = about }
+                // Over the studio the notes sit on the canvas; anywhere else they are hosted here.
+                if (!(ready && !gallery && state.source != null && !ui.exportOpen && !about)) Notices(
+                    state, ui, Modifier.align(if (ui.exportOpen) Alignment.TopCenter else Alignment.BottomCenter).padding(Space.s),
+                )
                 TutorialDialog(tutorial)
             }
         }
     } }
+}
+
+/** Applies any mask, protect or depth strokes that are still waiting to be applied. */
+internal fun commitDrafts(state: StencilState, ui: StudioUi) {
+    val source = state.source ?: return
+    if (ui.maskDraft != state.maskStrokes) state.updateMaskEdits(source, ui.maskDraft)
+    if (ui.protectDraft != state.protectStrokes) state.updateProtect(ui.protectDraft)
+    if (ui.depthDraft != state.depthEdits) state.updateDepthEdits(source, ui.depthDraft)
+}
+
+/** Replaces the work with [replace] once [keep] has saved what is there: work that cannot be kept is not replaced. */
+internal suspend fun replaceWork(keep: suspend () -> Unit, onFailed: (String) -> Unit, replace: () -> Unit) {
+    try { keep() } catch (cancelled: CancellationException) { throw cancelled }
+    catch (error: Throwable) {
+        onFailed("Couldn't keep the current work, so the new image wasn't opened: ${describeFailure(error)}")
+        return
+    }
+    replace()
 }
 
 /**
@@ -484,12 +519,13 @@ private fun TopBar(
         state.workspaceSaved -> "Saved"
         else -> "Saving…"
     }
-    val sheets = state.editablePalette.map(::Sheet)
+    // With spray cans the layers are the ones the cans made, not the palette slots of the free colours.
+    val sheets = state.separation?.sheets?.takeIf { state.snapped } ?: state.editablePalette.map(::Sheet)
     val gap = Arrangement.spacedBy(Space.xs)
     @Composable fun RowScope.Menu() = MenuButton(onMenu)
     @Composable fun RowScope.Swatches() = LayerSwatches(
-        state, sheets, ui.editingLayer, { ui.editingLayer = it },
-        Modifier.weight(1f), size = TOUCH_MIN_DP.dp,
+        state, sheets, ui.editingLayer, { ui.openLayer(state, it) },
+        Modifier.weight(1f), size = TOUCH_MIN_DP.dp, reorderable = !state.snapped,
     )
     @Composable fun RowScope.Previews() {
         val artwork = ui.view == WorkspaceView.PREVIEW
@@ -509,12 +545,13 @@ private fun TopBar(
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
             // Undo and redo sit at the far right of the top row, beside the 1 / 2 / 1/2 buttons, at every width.
-            Menu(); Swatches()
-            if (wide) Status()
+            Menu()
+            // On a narrow screen the buttons leave the swatches no room here, so they get a row of their own.
+            if (wide) { Swatches(); Status() } else Spacer(Modifier.weight(1f))
             Previews(); Actions()
         }
         if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.width(Space.s)); Box(Modifier.weight(1f)) { Row { Status() } }
+            Swatches(); Status()
         }
     }
 }
@@ -612,26 +649,53 @@ private fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onC
     }
 }
 
+/** The message and the saving warning, wherever the person is. */
+@Composable
+private fun Notices(state: StencilState, ui: StudioUi, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        WarningNote(state)
+        MessageNote(state, ui)
+    }
+}
+
+/** Why the work is not being saved, or could not be restored. It stays until tapped or the saving recovers. */
+@Composable
+private fun WarningNote(state: StencilState) {
+    val warning = state.workspaceWarning ?: return
+    var dismissed by remember { mutableStateOf<String?>(null) }
+    if (warning == dismissed) return
+    Text(
+        warning, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(role = Role.Button, onClickLabel = "Dismiss") { dismissed = warning }
+            .padding(horizontal = Space.m, vertical = Space.xs),
+    )
+}
+
 /**
- * The one place a message appears: a slim note on the very top edge of the canvas, out of the way of the
- * picture. It dismisses itself after [MESSAGE_SHOWN_MS]; a tap dismisses it sooner. The same words are not
- * shown again for [MESSAGE_COOLDOWN_MS], so a repeated condition does not nag.
+ * The one place a message appears: a slim note out of the way of the picture. It dismisses itself after
+ * [MESSAGE_SHOWN_MS]; a tap dismisses it sooner. An answer to something the person did is always shown; a note
+ * the generation repeats each time it runs is not shown again for [MESSAGE_COOLDOWN_MS].
  */
 @Composable
-private fun MessageNote(state: StencilState) {
+private fun MessageNote(state: StencilState, ui: StudioUi) {
     val text = state.message
-    val lastShown = remember { mutableMapOf<String, kotlin.time.TimeSource.Monotonic.ValueTimeMark>() }
-    val cooling = text != null && lastShown[text]?.let { it.elapsedNow().inWholeMilliseconds < MESSAGE_COOLDOWN_MS } == true
+    val repeatable = text != null && text == state.repeatableNote
+    // Decided once per appearance: showing it must not immediately make it "shown already".
+    val cooling = remember(text) {
+        repeatable && ui.notesShown[text]?.let { it.elapsedNow().inWholeMilliseconds < MESSAGE_COOLDOWN_MS } == true
+    }
     LaunchedEffect(text) {
         if (text == null) return@LaunchedEffect
         if (cooling) { state.dismissMessage(); return@LaunchedEffect }
-        lastShown[text] = kotlin.time.TimeSource.Monotonic.markNow()
+        if (repeatable) ui.notesShown[text] = kotlin.time.TimeSource.Monotonic.markNow()
         delay(MESSAGE_SHOWN_MS)
         if (state.message == text) state.dismissMessage()
     }
     if (text == null || cooling) return
     Text(
-        text, style = MaterialTheme.typography.labelMedium, maxLines = 2,
+        text, style = MaterialTheme.typography.labelMedium, maxLines = 3,
         modifier = Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .85f))
             .clickable(role = Role.Button, onClickLabel = "Dismiss", onClick = state::dismissMessage)
@@ -639,10 +703,10 @@ private fun MessageNote(state: StencilState) {
     )
 }
 
-/** How long a message stays on the canvas before it goes by itself. */
+/** How long a message stays before it goes by itself. */
 private const val MESSAGE_SHOWN_MS = 4_500L
 
-/** How long the same message stays quiet after it has been shown. */
+/** How long the same generation note stays quiet after it has been shown. */
 private const val MESSAGE_COOLDOWN_MS = 120_000L
 
 /**
@@ -709,7 +773,10 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi, expandedMaxHeight: 
                     Choice("Cut risk overlay", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay }
                     Choice("Crop", ui.cropOverlay) { ui.cropOverlay = !ui.cropOverlay }
                     Choice("Depth contours", ui.depthOverlay) { ui.depthOverlay = !ui.depthOverlay }
-                    Choice("Light direction", ui.lightOverlay) { ui.lightOverlay = !ui.lightOverlay }
+                    // With the original lighting there is no light whose direction could be shown.
+                    if (guidedLight(state.flatLighting, state.lighting) != null) {
+                        Choice("Light direction", ui.lightOverlay) { ui.lightOverlay = !ui.lightOverlay }
+                    }
                     Choice("Bridges", ui.bridgeOverlay) { ui.bridgeOverlay = !ui.bridgeOverlay }
                     Choice("Gradient guidance", ui.gradientOverlay) { ui.gradientOverlay = !ui.gradientOverlay }
                     Choice("Candidate difference", ui.differenceOverlay) { ui.differenceOverlay = !ui.differenceOverlay }
@@ -720,7 +787,7 @@ private fun GlobalViewBar(state: StencilState, ui: StudioUi, expandedMaxHeight: 
                 if (ui.removedOverlay) ScrubField("Removed subject opacity", "${(ui.removedOpacity * 100).roundToInt()}%", ui.removedOpacity, 0f..1f) { ui.removedOpacity = it }
                 if (ui.cropOverlay) ScrubField("Crop overlay opacity", "${(ui.cropOpacity * 100).roundToInt()}%", ui.cropOpacity, 0f..1f) { ui.cropOpacity = it }
                 if (ui.depthOverlay) ScrubField("Depth contour opacity", "${(ui.depthOpacity * 100).roundToInt()}%", ui.depthOpacity, 0f..1f) { ui.depthOpacity = it }
-                if (ui.lightOverlay) ScrubField("Light guide opacity", "${(ui.lightOpacity * 100).roundToInt()}%", ui.lightOpacity, 0f..1f) { ui.lightOpacity = it }
+                if (ui.lightOverlay && guidedLight(state.flatLighting, state.lighting) != null) ScrubField("Light guide opacity", "${(ui.lightOpacity * 100).roundToInt()}%", ui.lightOpacity, 0f..1f) { ui.lightOpacity = it }
                 if (ui.bridgeOverlay) ScrubField("Bridge overlay opacity", "${(ui.bridgeOpacity * 100).roundToInt()}%", ui.bridgeOpacity, 0f..1f) { ui.bridgeOpacity = it }
                 if (ui.gradientOverlay) ScrubField("Gradient overlay opacity", "${(ui.gradientOpacity * 100).roundToInt()}%", ui.gradientOpacity, 0f..1f) { ui.gradientOpacity = it }
                 if (ui.differenceOverlay) ScrubField("Difference overlay opacity", "${(ui.differenceOpacity * 100).roundToInt()}%", ui.differenceOpacity, 0f..1f) { ui.differenceOpacity = it }
@@ -825,7 +892,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     }
     // While the stencil is remade the last picture stays up rather than flashing to the original.
     var lastResult by remember(source) { mutableStateOf<ImageBitmap?>(null) }
-    composite?.let { lastResult = it }
+    // A generation that failed has no result to stand in for: the last one no longer matches the settings.
+    if (state.failure != null) lastResult = null else composite?.let { lastResult = it }
     val provisional = state.provisionalComposite
     val reference = composite ?: lastResult ?: provisional
     val pending = ui.pendingArtDrafts(state)
@@ -869,7 +937,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     val frontal = shown.frontal
     val maskBrush = MaskBrush.of(ui.maskRestore, ui.maskRegion)
     val maskEditing = ui.tool == StudioTool.SUBJECT && state.removeBackground && state.automaticMask != null && !ui.cropping
-    val depthEditing = ui.tool == StudioTool.LIGHT && ui.depthEditing && state.inferredDepth != null && state.depthSubject != null
+    val depthEditing = ui.tool == StudioTool.LIGHT && ui.depthEditing && state.inferredDepth != null && state.depthSubject != null &&
+        (state.flatLighting.enabled || state.lighting.enabled)
     val protectEditing = ui.tool == StudioTool.LIGHT && ui.protecting
     var gesture: CanvasGesture = CanvasGesture.Pan
     // Both panes use the same rendering path; reference rendering cannot author edits.
@@ -1107,8 +1176,9 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         } else null
     }
-    val protectOverlay = remember(source, ui.protectDraft, ui.protectOverlay) {
-        if (ui.protectOverlay) ProtectedAreas.mask(source, ui.protectDraft)?.let { mask ->
+    val protectWash = showsProtectWash(ui.protectOverlay, protectEditing, shown)
+    val protectOverlay = remember(source, ui.protectDraft, protectWash) {
+        if (protectWash) ProtectedAreas.mask(source, ui.protectDraft)?.let { mask ->
             argbToImageBitmap(IntArray(mask.size) { if (mask[it]) 0xFFFFD070.toInt() else 0 }, source.width, source.height)
         } else null
     }
@@ -1181,7 +1251,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     val overlays = if (frontal) listOfNotNull(
         restoreOverlay?.let { it to .35f },
         cutOverlay?.let { it to ui.overlayOpacity },
-        protectOverlay?.let { it to ui.protectOpacity },
+        protectOverlay?.let { it to if (ui.protectOverlay) ui.protectOpacity else PROTECT_WASH_ALPHA },
         removedOverlay?.let { it to ui.removedOpacity },
         riskOverlay?.let { it to ui.riskOpacity },
         cropOverlayImage?.let { it to ui.cropOpacity },
@@ -1199,9 +1269,9 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     // The light guide shows while the light is being moved.
     var adjusting by remember { mutableStateOf(false) }
     LaunchedEffect(ui.lightPoke) { if (ui.lightPoke > 0) { adjusting = true; delay(900); adjusting = false } }
-    val flat = state.flatLighting
+    val guided = guidedLight(state.flatLighting, state.lighting)
     // The guide can also be a persistent, view-only overlay, independent of the light gesture.
-    val guideOn = frontal && flat.enabled && (ui.lightOverlay ||
+    val guideOn = frontal && guided != null && (ui.lightOverlay ||
         (gesture is CanvasGesture.PlaceLight && lightGuideVisible(adjusting, state.updating)))
     val guideAlpha by animateFloatAsState(if (guideOn) ui.lightOpacity else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
     // Each image opens where it was last left: its whole picture the first time.
@@ -1246,7 +1316,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                         wipe = 0f, onWipe = {}, divider = false, view = ui.activeCanvasView, onView = { ui.activeCanvasView = it },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    if (guideAlpha > 0.01f) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null, Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight, width, height, ui.activeCanvasView)
+                    if (guideAlpha > 0.01f && guided != null) LightGuide(guided.azimuth, guided.elevation, guided.intensity, null, Modifier.matchParentSize(), guideAlpha, guided.beamWidth, guided.beamHeight, width, height, ui.activeCanvasView)
                     PaneLabel(label, Modifier.align(Alignment.TopStart))
                 }
             }
@@ -1262,8 +1332,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 PaneLabel(beforeLabel, Modifier.align(Alignment.TopStart))
                 PaneLabel(label, Modifier.align(Alignment.TopEnd))
             } else if (shown.virtualEvidence) PaneLabel(label, Modifier.align(Alignment.TopStart))
-            if (guideAlpha > 0.01f && frontal) LightGuide(flat.azimuth, flat.elevation, flat.intensity, null,
-                Modifier.matchParentSize(), guideAlpha, flat.beamWidth, flat.beamHeight, width, height, ui.activeCanvasView,
+            if (guideAlpha > 0.01f && frontal && guided != null) LightGuide(guided.azimuth, guided.elevation, guided.intensity, null,
+                Modifier.matchParentSize(), guideAlpha, guided.beamWidth, guided.beamHeight, width, height, ui.activeCanvasView,
                 clipLeftFraction = if (before != null) fraction else 0f)
         }
         if ((!compare || before == null || ui.comparisonView != WorkspaceView.PREVIEW || ui.wipeComparison) && (shown != WorkspaceView.PREVIEW || compare || ui.wipe >= 1f || activeDraft != null || hidden.isNotEmpty() || overlays.isNotEmpty())) {
@@ -1287,6 +1357,15 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     }
 }
 
+/**
+ * Whether protected areas are washed over the picture: asked for as an overlay, or being painted in a view that
+ * does not already draw them (the prepared view does).
+ */
+internal fun showsProtectWash(overlayOn: Boolean, painting: Boolean, view: WorkspaceView): Boolean =
+    overlayOn || (painting && view != WorkspaceView.PREPARED)
+
+private const val PROTECT_WASH_ALPHA = .45f
+
 /** The name of one picture in the side-by-side comparison. Decorative: the canvas already carries the same label. */
 @Composable
 private fun PaneLabel(text: String, modifier: Modifier) {
@@ -1306,17 +1385,11 @@ private const val LIVE_PREVIEW_MS = 40L
  */
 @Composable
 private fun CanvasStatus(state: StencilState, ui: StudioUi, modifier: Modifier) {
-    val text = when {
-        state.updating -> "Updating stencil ${(state.processingProgress.coerceIn(0f, 1f) * 100).roundToInt()}%"
-        state.busy -> "Working…"
-        ui.pendingArtDrafts(state) -> "Updating stencil"
-        state.separation == null && state.message != null -> "No completed stencil"
-        state.separation == null -> "Making the stencil…"
-        else -> null
-    }
+    val text = canvasStatusText(state.updating, state.busy, state.processingProgress, ui.pendingArtDrafts(state),
+        state.separation != null, state.failure)
     Column(modifier.conveyGateLocation(conveyGateOf(EXPORT_GATE, false)),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        MessageNote(state)
+        if (!ui.exportOpen && !ui.aboutOpen) Notices(state, ui, Modifier)
         if (state.separation == null && state.provisionalComposite != null)
             Text("Provisional stencil · before isolation, lighting and cut planning",
                 style = MaterialTheme.typography.labelSmall,
@@ -1332,6 +1405,18 @@ private fun CanvasStatus(state: StencilState, ui: StudioUi, modifier: Modifier) 
                 },
         )
     }
+}
+
+/** What the canvas says about the stencil, or null when it has nothing to say. */
+internal fun canvasStatusText(
+    updating: Boolean, busy: Boolean, progress: Float, pendingDrafts: Boolean, hasStencil: Boolean, failure: String?,
+): String? = when {
+    updating -> "Updating stencil ${(progress.coerceIn(0f, 1f) * 100).roundToInt()}%"
+    busy -> "Working…"
+    pendingDrafts -> "Updating stencil"
+    hasStencil -> null
+    failure != null -> failure
+    else -> "Making the stencil…"
 }
 
 @Composable
@@ -1447,6 +1532,10 @@ internal class StudioUi {
     /** View-only draggable wipe, as an alternative to two complete panes. */
     var wipeComparison: Boolean by mutableStateOf(false)
     var exportOpen: Boolean by mutableStateOf(false)
+    /** The About screen is over the studio. */
+    var aboutOpen: Boolean by mutableStateOf(false)
+    /** When each repeatable generation note was last shown, so it does not nag. */
+    val notesShown = mutableMapOf<String, kotlin.time.TimeSource.Monotonic.ValueTimeMark>()
     // The Graffux project (.fux) is how a stencil is saved: one layer per sheet, and the way into GraffitiXR too.
     var exportFormat: ExportFormat by mutableStateOf(ExportFormat.FUX)
     var exportOneSheet: Boolean by mutableStateOf(false)
@@ -1574,6 +1663,17 @@ internal class StudioUi {
         state.updatePrintWidth(width.toDouble())
     }
 
+    /**
+     * A top-bar swatch was tapped: its layer is opened where the result can be seen, which is the Colour tool.
+     * A can's layer has no colour to edit, so it is shown instead.
+     */
+    fun openLayer(state: StencilState, layer: Int?) {
+        editingLayer = layer
+        if (layer == null) return
+        openTool(StudioTool.COLOUR)
+        if (state.snapped) state.show(layer)
+    }
+
     /** Changing tools never changes the selected picture, layer, comparison or zoom. */
     fun openTool(next: StudioTool) {
         step = next.step
@@ -1596,7 +1696,7 @@ internal class StudioUi {
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = false; riskOverlay = false
         resetDiagnosticOverlays()
-        protectRadius = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
+        protectRadius = protectBrushFor(image)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
         depthRadius = (maxOf(image.width, image.height) / 40f).coerceAtLeast(1f)
         maskRestore = false; maskOverlay = true; maskRegion = true; depthMode = DepthBrush.RAISE
@@ -1619,7 +1719,11 @@ internal class StudioUi {
         boardHeightIn = print.boardHeightIn, borderIn = print.borderIn,
     )
 
-    fun restore(saved: StudioUiSnapshot) {
+    /** A brush that suits [image]. The protect brush's size is not saved, so it is set for a restored picture too. */
+    private fun protectBrushFor(image: RgbaImage): Float = (maxOf(image.width, image.height) / 60f).coerceAtLeast(1f)
+
+    fun restore(saved: StudioUiSnapshot, image: RgbaImage? = null) {
+        if (image != null) protectRadius = protectBrushFor(image)
         // Older saves name one of ten stages; each maps onto the tool that now holds its controls.
         step = StudioTool.ofStep(saved.step).step
         selectView(saved.view)

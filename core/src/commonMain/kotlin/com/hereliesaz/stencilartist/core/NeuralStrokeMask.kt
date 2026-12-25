@@ -29,7 +29,14 @@ data class NeuralStroke(
 object NeuralStrokeMask {
     private const val RASTER_EDGE = 256
 
-    fun apply(original: Separation, marks: List<List<NeuralStroke>>, maximumRemovedFraction: Double = 0.20): Separation {
+    fun apply(
+        original: Separation,
+        marks: List<List<NeuralStroke>>,
+        maximumRemovedFraction: Double = 0.20,
+        /** Detail the artist protects: no gap is opened in the paint over these pixels. */
+        protect: BooleanArray? = null,
+    ): Separation {
+        require(protect == null || protect.size == original.width * original.height) { "the protected area is not the picture's size" }
         require(maximumRemovedFraction in 0.0..0.40)
         require(marks.size == original.sheets.size)
         if (original.width < 16 || original.height < 16 || maximumRemovedFraction == 0.0) return original
@@ -124,7 +131,7 @@ object NeuralStrokeMask {
                     if (!input[q]) {
                         seen[q] = true
                         queue[tail++] = q
-                    } else if (!wanted[q] && thickness[q] >= 1) {
+                    } else if (!wanted[q] && thickness[q] >= 1 && protect?.get(q) != true) {
                         // Do not strip thin details. At least one point 5 pixels farther into
                         // the opening must exist in the same direction as the candidate.
                         val dx = q % w - x

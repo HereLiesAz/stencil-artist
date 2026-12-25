@@ -21,11 +21,29 @@ import kotlin.time.TimeSource
 internal class LoadedWorkspace(val snapshot: WorkspaceSnapshot, val sourceKey: String?)
 
 /**
+ * The saved checkpoint could not be restored. [overwritable] is true only when a copy of it was kept, so an autosave
+ * over it destroys nothing; when false, nothing may be autosaved.
+ */
+internal class RestoreFailed(cause: Throwable, val overwritable: Boolean, val wasRead: Boolean) : Exception(cause.message, cause)
+
+/** What to tell the person about [failure]. */
+internal fun restoreMessage(failure: RestoreFailed): String {
+    val why = describeFailure(failure.cause ?: failure)
+    return when {
+        failure.overwritable -> "Couldn't restore saved work (a copy was kept): $why"
+        failure.wasRead -> "Couldn't restore saved work, and couldn't keep a copy. Autosave is off so it isn't overwritten: $why"
+        else -> "Couldn't read your saved work. Autosave is off so it isn't overwritten; restart to try again: $why"
+    }
+}
+
+/**
  * Reads the saved workspace, or null if there is none. An unreadable checkpoint is copied to
- * [WorkspaceNames.UNREADABLE] before the error is rethrown, so the next autosave cannot destroy it.
+ * [WorkspaceNames.UNREADABLE] before [RestoreFailed] is thrown, so the next autosave cannot destroy it.
  */
 internal suspend fun loadWorkspace(store: WorkspaceStore): LoadedWorkspace? {
-    val encoded = store.read() ?: return null
+    val encoded = try { store.read() }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (error: Throwable) { throw RestoreFailed(error, overwritable = false, wasRead = false) } ?: return null
     try {
         val key = WorkspaceCodec.sourceKeyOf(encoded)
         val blob = key?.let { store.read(WorkspaceNames.source(it)) }
@@ -34,8 +52,8 @@ internal suspend fun loadWorkspace(store: WorkspaceStore): LoadedWorkspace? {
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Throwable) {
-        try { store.write(WorkspaceNames.UNREADABLE, encoded) } catch (_: Throwable) { /* best effort */ }
-        throw error
+        val kept = try { store.write(WorkspaceNames.UNREADABLE, encoded); true } catch (_: Throwable) { false }
+        throw RestoreFailed(error, overwritable = kept, wasRead = true)
     }
 }
 
@@ -75,12 +93,13 @@ internal class WorkspaceSaver(private val store: WorkspaceStore) {
         try {
             val keep = HashSet<String>()
             keep += WorkspaceNames.source(current)
-            val backups = store.names().filter { it == WorkspaceNames.UNREADABLE || it.endsWith("-unreadable") }
+            val saved = ProjectLibrary(store).references() ?: return
+            saved.sources.forEach { keep += WorkspaceNames.source(it) }
+            // Backups are not source images, so names() does not list them: each is read by its own name.
+            val backups = listOf(WorkspaceNames.UNREADABLE) + saved.ids.map(WorkspaceNames::unreadableVersion)
             backups.forEach { name ->
                 store.read(name)?.let { WorkspaceCodec.sourceKeyOf(it) }?.let { keep += WorkspaceNames.source(it) }
             }
-            val saved = ProjectLibrary(store).referencedSources() ?: return
-            saved.forEach { keep += WorkspaceNames.source(it) }
             store.names().filter { it !in keep }.forEach { store.delete(it) }
         } catch (cancelled: CancellationException) {
             throw cancelled

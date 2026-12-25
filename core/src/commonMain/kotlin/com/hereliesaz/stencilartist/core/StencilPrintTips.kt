@@ -10,8 +10,8 @@ data class PrintTip(val kind: PrintTipKind, val x: Int, val y: Int, val directio
  * Finds physical cutting problems without modifying the cuts.
  *
  * An island is an uncut four-connected region that cannot reach the image boundary, so it would
- * fall out once the surrounding opening is removed. Fine cuts are separate openings whose
- * narrowest bounding dimension is under the requested physical threshold. The same full-sheet
+ * fall out once the surrounding opening is removed. Fine cuts are separate openings that are
+ * nowhere as wide as the requested physical threshold ([StencilInspection.narrowerThan]). The same full-sheet
  * analysis is used for every tile, avoiding false islands created by a page boundary.
  * A tip is anchored to a pixel belonging to its own component, never an empty bounding box center.
  */
@@ -69,7 +69,7 @@ object StencilPrintTips {
 
             val island = !opening && !boundary
             val fine = opening &&
-                minOf(maxX - minX + 1, maxY - minY + 1) * mmPerPixel < fineCutMm
+                StencilInspection.narrowerThan(fineCutMm / mmPerPixel, queue, tail, mask, width, height)
             if (island || fine) {
                 // Reject impossible outputs before allocating millions of notes or looking for
                 // printable positions. Rejecting is preferable to silently losing guidance.

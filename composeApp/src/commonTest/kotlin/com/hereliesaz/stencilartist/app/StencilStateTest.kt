@@ -214,6 +214,9 @@ class StencilStateTest {
         s.updateCrop(CropRect(0, 0, 5, 5))
         assertNull(s.crop, "nothing is open to crop")
         assertNull(s.frame)
+        s.open(RgbaImage(4, 4, IntArray(16) { 0xFF000000.toInt() or it }))
+        s.updateCrop(CropRect(1, 1, 500, 500))
+        assertEquals(CropRect(1, 1, 4, 4), s.crop, "held to the picture")
     }
 
     @Test

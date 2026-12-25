@@ -30,6 +30,8 @@ enum class ColorOrder {
  *   the image. If given there must be exactly [sheets] of them, with distinct RGB. Each pixel then
  *   goes to the nearest of them in Oklab and no clustering runs; [order] still decides which of them
  *   is sprayed first. A colour no pixel is nearest to still gets its (empty) sheet.
+ * @property keepColorOrder spray [colors] in exactly the order given, ignoring [order]: for a paint
+ *   order the user arranged. Sheet `i` is then `colors[i]`. Ignored when [colors] is null.
  */
 data class ColorParams(
     val sheets: Int = 4,
@@ -37,6 +39,7 @@ data class ColorParams(
     val closing: Int = 5,
     val order: ColorOrder = ColorOrder.AUTO,
     val colors: List<Int>? = null,
+    val keepColorOrder: Boolean = false,
 ) {
     init {
         require(sheets in 1..MAX_SHEETS) { "a colour stencil has 1..$MAX_SHEETS sheets, not $sheets" }
@@ -219,7 +222,7 @@ object ColorSeparator {
             else -> params.order
         }
         val lightness = DoubleArray(colors.size) { Oklab.fromArgb(colors[it]).l }
-        val ranked = colors.indices.sortedWith(
+        val ranked = if (given != null && params.keepColorOrder) colors.indices.toList() else colors.indices.sortedWith(
             when (order) {
                 ColorOrder.LIGHT_TO_DARK -> compareBy<Int>({ -lightness[it] }, { -area[it] }, { it })
                 ColorOrder.DARK_TO_LIGHT -> compareBy<Int>({ lightness[it] }, { -area[it] }, { it })

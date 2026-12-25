@@ -185,13 +185,14 @@ class PrintShoppingTest {
 
     @Test
     fun withoutAListMatchesTheVerifiedPdfGoldenAfterCuttingGuidanceUpdate() {
-        // Output lengths and FNV-1a hashes of this exporter's files. They follow the traced outline, so a change to
-        // vectorisation changes them: regenerate from the failure message once the difference is understood.
+        // Fixed output lengths and FNV-1a hashes, recomputed from a local JVM run when cut paths stopped
+        // chamfering corners and the
+        // print layout was corrected. The new PDFs have not been rendered or checked with an independent reader.
         val golden = mapOf(
-            "stripes450" to (13846 to "a40110e7dcee414a"),
-            "three-a4-land" to (20577 to "d011867712cf427b"),
-            "mounted" to (65010 to "6d54f8e394068c8c"),
-            "one-sheet-of-three" to (8018 to "36c845f1432f7d5c"),
+            "stripes450" to (12116 to "2b898dd09f8e59e"),
+            "three-a4-land" to (18641 to "7cb3aa5a6580237a"),
+            "mounted" to (53930 to "37a0cbc817ad24e8"),
+            "one-sheet-of-three" to (7586 to "60e5d6693d9375e9"),
         )
         val now = noListFixtures()
         assertEquals(golden, now.mapValues { (_, bytes) -> bytes.size to fnv(bytes) }, "No-list PDF goldens")

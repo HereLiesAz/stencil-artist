@@ -144,7 +144,7 @@ object IslandPlanner {
          * next sheet below shows through). Zero keeps the finished image exactly unchanged.
          */
         maxColourShift: Int = ADAPT_SHIFT,
-        /** Detail the artist protects: no bridge is cut through these pixels (an island that needs one is left, and reported). */
+        /** Detail the artist protects: no bridge is cut through these pixels and no correction repaints them (an island that needs either is left, and reported). */
         protect: BooleanArray? = null,
     ): IslandPlan {
         require(protect == null || protect.size == original.width * original.height) { "the protected area is not the picture's size" }
@@ -220,10 +220,14 @@ object IslandPlanner {
                 if (truth != null && now ushr 24 != 0 && colourError(truth, color) > colourError(truth, now) + maxColourShift / 2) return false
                 return true
             }
+            // The shift is measured from the finished colour the pixel had, not from this sheet's paint: an
+            // earlier correction or loan may already show something else there, and shifts must not add up.
             fun lossError(q: Int): Int {
                 if ((sheet + 1 until cuts.size).any { cuts[it][q] }) return 0
+                val before = renderedBefore[q]
+                if (before ushr 24 == 0) return Int.MAX_VALUE
                 for (s in sheet - 1 downTo 0) if (cuts[s][q]) {
-                    return if (fits(q, original.sheets[s].color)) colourError(original.sheets[sheet].color, original.sheets[s].color) else Int.MAX_VALUE
+                    return if (fits(q, original.sheets[s].color)) colourError(before, original.sheets[s].color) else Int.MAX_VALUE
                 }
                 return Int.MAX_VALUE
             }
@@ -231,9 +235,11 @@ object IslandPlanner {
             fun lender(q: Int): Int {
                 var best = -1
                 var bestError = maxColourShift
+                val before = renderedBefore[q]
+                if (before ushr 24 == 0) return -1
                 for (t in sheet + 1 until cuts.size) {
                     if (cuts[t][q]) continue
-                    val e = colourError(original.sheets[sheet].color, original.sheets[t].color)
+                    val e = colourError(before, original.sheets[t].color)
                     if (e <= bestError && fits(q, original.sheets[t].color)) { best = t; bestError = e }
                 }
                 return best
@@ -358,6 +364,11 @@ object IslandPlanner {
                         for (i in 0 until tail) {
                             val pixel = queue[i]
                             if ((sheet + 1 until cuts.size).any { later -> cuts[later][pixel] }) continue
+                            // A correction repaints this pixel, which protected detail never allows.
+                            if (protect != null && protect[pixel]) {
+                                viable = false
+                                break
+                            }
                             if (++missing > maxCorrectivePaintPixels) {
                                 viable = false
                                 break

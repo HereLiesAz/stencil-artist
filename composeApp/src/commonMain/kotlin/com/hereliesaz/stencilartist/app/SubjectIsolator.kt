@@ -25,16 +25,16 @@ sealed interface Isolation {
  * on first use, because a session that never isolates should not pay for it, and runs one image at
  * a time.
  */
-class SubjectIsolator(private val loader: ModelLoader) {
+class SubjectIsolator(loader: ModelLoader) {
 
     private val lock = Mutex()
-    private var model: Inference? = null
+    private val model = SharedModel(loader, MODEL)
 
     /** [depth] may refine uncertain saliency edges. Null retains the original U²-Net behavior. */
     suspend fun isolate(image: RgbaImage, depth: FloatArray? = null): Isolation {
         val map = try {
             lock.withLock {
-                val net = model ?: loader.load(MODEL).also { model = it }
+                val net = model.get()
                 val input = withContext(Dispatchers.Default) { Saliency.input(image) }
                 net.run(input, Saliency.INPUT_SHAPE)
             }

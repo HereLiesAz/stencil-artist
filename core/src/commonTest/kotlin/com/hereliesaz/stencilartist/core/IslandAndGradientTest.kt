@@ -448,8 +448,11 @@ class IslandAndGradientTest {
         val source = Separation.fromMasks(w, h, listOf(black, white), listOf(base, top))
         val result = IslandPlanner.repair(source, null, minimumBridgePixels = 1)
         assertEquals(1, result.concealedBridges, "B joins the carved route, so it needs no second bridge")
-        assertTrue(IslandPlanner.repair(source, null, 1).separation.mask(0).count { !it } < w * h)
         val cut = result.separation.mask(0)
+        for (x in 1..2) {
+            assertTrue(source.mask(0)[4 * w + x], "the route starts as opening")
+            assertFalse(cut[4 * w + x], "the route from A to the border is carved as stock")
+        }
         assertFalse(cut[a])
         assertFalse(cut[b])
         assertContentEquals(source.render(), result.separation.render(), "appearance is unchanged")
