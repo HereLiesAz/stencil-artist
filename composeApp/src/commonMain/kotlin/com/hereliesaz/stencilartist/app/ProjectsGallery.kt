@@ -69,9 +69,14 @@ internal fun ProjectsGallery(
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var changes by remember { mutableIntStateOf(0) }
+    var unreadable by remember { mutableStateOf(false) }
     val entries by produceState<List<ProjectEntry>?>(null, library, revision, changes) {
-        value = try { library.entries() } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Throwable) { onFailure("Couldn't read saved versions: ${describeFailure(error)}"); emptyList() }
+        value = try { library.entries().also { unreadable = false } } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Throwable) {
+            unreadable = true
+            onFailure("Couldn't read saved versions: ${describeFailure(error)}")
+            emptyList()
+        }
     }
     Column(Modifier.fillMaxSize().background(scheme.background).padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
         // Three short rows rather than one long one: Back and Help on the first, the title, then the Hero and Save,
@@ -93,6 +98,8 @@ internal fun ProjectsGallery(
         val list = entries
         when {
             list == null -> Hint("Loading…")
+            // Not the same as having none: saying so would tell the person their work is gone.
+            unreadable -> Hint("The list of saved versions is unreadable. Nothing has been deleted.")
             list.isEmpty() -> Hint("No saved versions yet. Save one from the studio and it appears here.")
             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                 items(list.size, key = { list[it].id }) { i ->

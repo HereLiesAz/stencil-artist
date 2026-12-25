@@ -102,6 +102,20 @@ class WorkspacePersistenceTest {
         assertNotNull(store.entries[kept], "the backup's picture survives pruning")
     }
 
+    @Test fun aBackupFromAnUnknownVersionKeepsItsImage() = runBlocking<Unit> {
+        val store = MemoryWorkspaceStore()
+        val header = "stencil-workspace/99"
+        val key = "7x7-feed"
+        store.write(WorkspaceNames.source(key), "blob")
+        store.write(WorkspaceNames.MAIN, "${header.length}:$header${key.length}:$key")
+        assertFailsWith<RestoreFailed> { loadWorkspace(store) }
+        val saver = WorkspaceSaver(store)
+        saver.save(snapshot(image(1)))
+        saver.save(snapshot(image(2)))
+        assertNotNull(store.read(WorkspaceNames.source(key)))
+        assertNull(store.read(WorkspaceNames.source(WorkspaceCodec.sourceKey(image(1)))), "pruning still ran")
+    }
+
     @Test fun aFailedReadDoesNotClaimACopyWasKept() = runBlocking<Unit> {
         val failing = object : WorkspaceStore by MemoryWorkspaceStore() {
             override suspend fun read(name: String): String? = error("disk")

@@ -64,7 +64,7 @@ class StencilPipelineTest {
 
     private fun StencilState.settle() = runBlocking { withTimeout(60_000) { while (busy) delay(10) } }
 
-    @Test fun openingMakesAStencilAndAFailedDownloadIsTriedAgain() {
+    @Test fun aFailedDownloadIsTriedAgainOnlyWhenAsked() {
         val models = FakeModels()
         val s = state(models)
         s.open(image)
@@ -74,7 +74,18 @@ class StencilPipelineTest {
         assertEquals(1, models.loads.count { it == "u2netp.onnx" })
         s.setSmoothing(5)
         s.settle()
-        assertEquals(2, models.loads.count { it == "u2netp.onnx" }, "an unavailable model is not a settled answer")
+        s.setSheetCount(3)
+        s.settle()
+        assertEquals(1, models.loads.count { it == "u2netp.onnx" }, "an edit must not fetch the model again")
+        assertTrue("Background removal unavailable" in assertNotNull(s.message), "the person is still told")
+        s.removeBackground(false)
+        s.settle()
+        s.removeBackground(true)
+        s.settle()
+        assertEquals(2, models.loads.count { it == "u2netp.onnx" }, "turning it on again is a retry")
+        s.depthAssistedBackground(false)
+        s.settle()
+        assertEquals(3, models.loads.count { it == "u2netp.onnx" }, "so is changing how it is done")
     }
 
     @Test fun anEditDuringTheFirstDownloadNeitherRestartsItNorPublishesTheStaleRun() {
@@ -135,8 +146,11 @@ class StencilPipelineTest {
 
     @Test fun choosingTheSelectedStrokeEngineAgainStartsNothing() {
         val s = state(FakeModels())
+        s.useStrokeBased(true)
         s.open(image)
         s.settle()
+        // A late repaint is what a needless remake would throw away.
+        assertTrue(s.recolorSheet(assertNotNull(s.separation), 0, 0xFF00FF00.toInt()))
         val made = s.separation
         s.selectStrokeEngine(s.strokeEngine)
         assertFalse(s.busy)

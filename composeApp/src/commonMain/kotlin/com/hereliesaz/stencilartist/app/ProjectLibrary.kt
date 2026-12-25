@@ -16,9 +16,6 @@ internal data class ProjectEntry(val id: String, val name: String, val sourceKey
  */
 internal val workspaceBlobLock = Mutex()
 
-/** What the gallery still needs: the ids of the saved versions and the source-image keys they refer to. */
-internal class LibraryReferences(val ids: List<String>, val sources: Set<String>)
-
 /**
  * Saved versions of work, kept beside the autosaved checkpoint in the same [WorkspaceStore]: an index, and
  * per version its checkpoint (encoded as the autosave is) and a small thumbnail. Versions refer to
@@ -77,6 +74,7 @@ internal class ProjectLibrary(private val store: WorkspaceStore) {
         store.write(WorkspaceNames.thumb(entry.id), withContext(Dispatchers.Default) {
             WorkspaceCodec.encodeSource(Thumbnails.of(thumbnail))
         })
+        if (order > highestWritten()) store.write(WorkspaceNames.LIBRARY_HIGHEST, order.toString())
         // The index is written last: until it is, nothing refers to the new files.
         store.write(WorkspaceNames.LIBRARY, WorkspaceCodec.encodeLibrary(index + entry))
         entry
@@ -120,12 +118,53 @@ internal class ProjectLibrary(private val store: WorkspaceStore) {
     }
 
     /**
-     * What the autosave's pruning has to keep for the gallery; null when that cannot be known (the index cannot be
-     * read, or an older unreadable one was set aside), in which case nothing may be pruned.
+     * Which of the source-image [keys] something still refers to: the index, the checkpoints kept because they could
+     * not be read and, while an index is unreadable or has been set aside, every surviving version it might have
+     * listed. A checkpoint is searched for the key rather than decoded, so one from any version of the app counts.
      */
-    suspend fun references(): LibraryReferences? {
-        if (store.read(WorkspaceNames.LIBRARY_UNREADABLE) != null) return null
-        val index = readIndexOrNull() ?: return null
-        return LibraryReferences(index.map { it.id }, index.map { it.sourceKey }.toSet())
+    suspend fun referenced(keys: Collection<String>): Set<String> {
+        val found = HashSet<String>()
+        suspend fun search(name: String): Boolean {
+            val text = store.read(name) ?: return false
+            keys.forEach { if (it in text) found += it }
+            return true
+        }
+        search(WorkspaceNames.UNREADABLE)
+        val index = readIndexOrNull()
+        index?.forEach {
+            found += it.sourceKey
+            search(WorkspaceNames.unreadableVersion(it.id))
+        }
+        val broken = ArrayList<String>()
+        if (index == null) store.read(WorkspaceNames.LIBRARY)?.let(broken::add)
+        var aside = store.read(WorkspaceNames.LIBRARY_UNREADABLE)
+        var n = 2
+        while (aside != null) {
+            broken += aside
+            aside = store.read("${WorkspaceNames.LIBRARY_UNREADABLE}-${n++}")
+        }
+        if (broken.isEmpty()) return found
+        // Versions can only be asked for by name: try every number up to the largest known, then past it until none answer.
+        val named = broken.flatMap { text -> VERSION_ID.findAll(text).mapNotNull { it.groupValues[1].toLongOrNull() } }
+        val top = maxOf(highestWritten(), index?.maxOfOrNull { it.order } ?: 0L,
+            named.filter { it <= MAX_PLAUSIBLE_ID }.maxOrNull() ?: 0L)
+        var order = 1L
+        var misses = 0
+        while (order <= top || misses < PROBE_MISSES) {
+            val version = search(WorkspaceNames.version("v$order"))
+            val backup = search(WorkspaceNames.unreadableVersion("v$order"))
+            misses = if (version || backup) 0 else misses + 1
+            order++
+        }
+        return found
+    }
+
+    private suspend fun highestWritten(): Long = store.read(WorkspaceNames.LIBRARY_HIGHEST)?.toLongOrNull() ?: 0L
+
+    private companion object {
+        val VERSION_ID = Regex("v([0-9]{1,9})")
+        /** A damaged index must not send the search off to an absurd number. */
+        const val MAX_PLAUSIBLE_ID = 100_000L
+        const val PROBE_MISSES = 256
     }
 }
