@@ -247,12 +247,16 @@ fun App() {
                 changes = snapshotFlow { state.checkpoint()?.let { WorkspaceSnapshot(it, ui.checkpoint()) } },
                 flush = flushRequests,
                 saver = saver,
-                onDirty = { state.workspaceSaved = false },
+                onDirty = { state.workspaceSaved = false; UnsavedWork.changed() },
                 onSaved = { saved ->
                     state.workspaceWarning = null
                     state.workspaceSaved = state.checkpoint()?.let { WorkspaceSnapshot(it, ui.checkpoint()) } == saved
+                    if (state.workspaceSaved) UnsavedWork.settled()
                 },
-                onFailed = { error -> state.workspaceWarning = "Work not saved: ${describeFailure(error)}" },
+                onFailed = { error ->
+                    state.workspaceWarning = "Work not saved: ${describeFailure(error)}"
+                    UnsavedWork.settled()
+                },
             )
         }
         // One history for every edit: each settled change (a slider drag records once, when it pauses) is a step.
@@ -311,7 +315,8 @@ fun App() {
         // A picked image and one another app shared here (GraffitiXR's picture) open the same way.
         val openImage: (RgbaImage) -> Unit = { image ->
             scope.launch {
-                replaceWork(::keepCurrent, state::fail) {
+                // The platform already credits the new picture to whoever shared it, even if it is not opened.
+                replaceWork(::keepCurrent, { forgetIncomingImageOrigin(); state.fail(it) }) {
                     ui.newImage(image)
                     state.open(image)
                     startOver(null)
@@ -347,6 +352,7 @@ fun App() {
                     state.restoreCheckpoint(loaded.snapshot.stencil, ui.printWidthMm.toDouble())
                     ui.protectDraft = loaded.snapshot.stencil.protectStrokes
                     startOver(loaded.snapshot.stencil)
+                    forgetIncomingImageOrigin()
                     kept = loaded.snapshot.stencil.authored()
                     gallery = false
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -358,17 +364,23 @@ fun App() {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 when {
                     !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Restoring your work…") }
-                    gallery -> ProjectsGallery(
+                    gallery -> {
+                        PlatformBackHandler { gallery = false }
+                        ProjectsGallery(
                         library = library, hasWork = state.source != null, revision = libraryRevision,
                         onOpenImage = pick, onSaveVersion = ::saveVersion, onOpenVersion = ::openVersion,
                         onBack = { gallery = false }, onFailure = state::fail,
                         onHelp = { tutorialScreen?.let(tutorial::open) },
                         deletes = scope,
-                    )
+                        )
+                    }
                     state.source == null -> EmptyStudio(pick, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) })
                     else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) }, onUndo = { step(true) }, onRedo = { step(false) })
                 }
-                if (about) AboutScreen { about = false }
+                if (about) {
+                    PlatformBackHandler { about = false }
+                    AboutScreen { about = false }
+                }
                 SideEffect { ui.aboutOpen = about }
                 // Over the studio the notes sit on the canvas; anywhere else they are hosted here.
                 if (!(ready && !gallery && state.source != null && !ui.exportOpen && !about)) Notices(
@@ -493,11 +505,17 @@ private fun Studio(
                 }
             }
         }
-        if (menuOpen) MenuSheet(
-            onClose = { menuOpen = false }, onProjects = onProjects,
-            onExport = { ui.exportOpen = true }, onHelp = onHelp, onAbout = onAbout,
-        )
-        if (ui.exportOpen) ExportSheet(state, ui, exports) { ui.exportOpen = false }
+        if (menuOpen) {
+            PlatformBackHandler { menuOpen = false }
+            MenuSheet(
+                onClose = { menuOpen = false }, onProjects = onProjects,
+                onExport = { ui.exportOpen = true }, onHelp = onHelp, onAbout = onAbout,
+            )
+        }
+        if (ui.exportOpen) {
+            PlatformBackHandler { ui.exportOpen = false }
+            ExportSheet(state, ui, exports) { ui.exportOpen = false }
+        }
     }
 }
 
