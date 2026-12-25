@@ -152,3 +152,12 @@ Rules written after corrections. Read at the start of every session on this repo
 
 - **What happened:** an audit found docs saying `main` CI passed (dated 2026-12-02) while its last completed runs had failed, installers "built in CI" that nothing built, desktop installers promised in releases that never carried one, publishing described as working while it was failing, and a CI step named "no paint catalogue" for an APK that ships it.
 - **Rule:** every claim of CI, release or verification in docs, step names and report summaries must match the recorded outcome. Check the run, the release assets or the artifact before writing it; link the live badge instead of writing a dated "passed"; say "not run" or "not tested" when that is the case. A green hand-off tracker is not a green run, and a ticked box is not evidence.
+
+## A green suite is not a closed finding (2026-12-25)
+
+A second audit of the fixes merged in #136 found findings still open, new faults the fixes introduced, and tests
+that passed with the fix removed. All checks had been green.
+
+- Before calling a finding closed, have it re-checked by someone who did not write the fix.
+- For each fix, remove it and watch its test fail. A test that stays green guards nothing.
+- Try inputs beyond the one the finding named.
