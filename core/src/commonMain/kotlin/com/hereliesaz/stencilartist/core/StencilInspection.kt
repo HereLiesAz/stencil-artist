@@ -199,7 +199,9 @@ object StencilInspection {
      * the smaller body's radius. Necks stay as bridges between bodies, however short they are. Each
      * island's bridges feed [holdingForceN]; a bridge to another island only passes on what that
      * island can spare after holding itself, shared among the islands that lean on it, relaxed over a
-     * few rounds so chains of islands are judged through every link.
+     * few rounds so chains of islands are judged through every link. Linked islands also hold each
+     * other: each group is judged once as a whole on its bridges to anchored stock, and a member
+     * gets the group's safety, limited by what its own bridges could hold.
      */
     fun assessIslands(
         mask: BooleanArray,
@@ -354,6 +356,34 @@ object StencilInspection {
             for (k in 0 until bodies) if (!bodyAnchored[k] && chained[k]) next[k] = held(k)
             next.copyInto(hold)
         }
+        // Relaxation starts every linked island at zero spare, so two that are each anchored on one side
+        // would never credit each other. Judge each linked group on its bridges to anchored stock.
+        val grouped = BooleanArray(bodies)
+        for (start in 0 until bodies) {
+            if (bodyAnchored[start] || grouped[start]) continue
+            val group = arrayListOf(start)
+            grouped[start] = true
+            var next = 0
+            while (next < group.size) {
+                for (b in support[group[next++]]) {
+                    val other = b.neighbour
+                    if (bodyAnchored[other] || grouped[other] || bridgeForceN(b.widthMm, board) <= 0.0) continue
+                    grouped[other] = true
+                    group += other
+                }
+            }
+            if (group.size < 2) continue
+            val area = group.sumOf { areaMm2[it] }
+            val gx = group.sumOf { centreX[it] * mmPerPixel * areaMm2[it] } / area
+            val gy = group.sumOf { centreY[it] * mmPerPixel * areaMm2[it] } / area
+            val outer = group.flatMap { k ->
+                support[k].filter { bodyAnchored[it.neighbour] }.map {
+                    BridgeSupport(it.widthMm, centreX[k] * mmPerPixel + it.offsetXMm - gx, centreY[k] * mmPerPixel + it.offsetYMm - gy)
+                }
+            }
+            val perArea = holdingForceN(outer, board) / area
+            for (k in group) hold[k] = maxOf(hold[k], minOf(holdingForceN(support[k], board), perArea * areaMm2[k]))
+        }
         val islands = List(bodies) { k ->
             IslandInfo(
                 k, areaMm2[k], centreX[k], centreY[k], bodyAnchored[k], support[k], hold[k],
@@ -361,6 +391,34 @@ object StencilInspection {
             )
         }
         return IslandAssessment(body, islands)
+    }
+
+    /**
+     * Whether the opening made of the first [count] [pixels] is nowhere [limitPx] pixels wide. The width
+     * at a pixel is the shortest run of opening through it along the row, the column and both diagonals,
+     * so a bent or slanted slit is as narrow as it is, however large its bounding box.
+     */
+    internal fun narrowerThan(limitPx: Double, pixels: IntArray, count: Int, mask: BooleanArray, w: Int, h: Int): Boolean {
+        for (at in 0 until count) {
+            val x = pixels[at] % w
+            val y = pixels[at] / w
+            fun wide(dx: Int, dy: Int): Boolean {
+                val step = if (dx != 0 && dy != 0) kotlin.math.sqrt(2.0) else 1.0
+                var length = 1
+                for (sign in -1..1 step 2) {
+                    var xx = x + sign * dx
+                    var yy = y + sign * dy
+                    while (length * step < limitPx && xx in 0 until w && yy in 0 until h && mask[yy * w + xx]) {
+                        length++
+                        xx += sign * dx
+                        yy += sign * dy
+                    }
+                }
+                return length * step >= limitPx
+            }
+            if (wide(1, 0) && wide(0, 1) && wide(1, 1) && wide(1, -1)) return false
+        }
+        return true
     }
 
     /**
@@ -373,8 +431,9 @@ object StencilInspection {
      *   a narrow neck between two bodies is a bridge, however short. Each bridge is a strip
      *   whose strength and root bending follow from its width ([holdingForceN]); the island's
      *   safety factor is that holding force over the lift pressure on its area ([islandSecurity]),
-     *   green from 3, red at 1 or less. Bridges are judged per island, not through chains of islands.
-     * - Openings under 1.5 mm: [FINE_DANGER]. Every other opening is [OPENING].
+     *   green from 3, red at 1 or less. An island that leans on other islands is judged through them
+     *   ([assessIslands]).
+     * - Openings nowhere 1.5 mm wide ([narrowerThan]): [FINE_DANGER]. Every other opening is [OPENING].
      *
      * All geometry comes from [Separation.mask], not finished-colour indices. No masks change.
      * Only one sheet is analysed at a time.
@@ -468,17 +527,11 @@ object StencilInspection {
             queue[tail++] = start
             visited[start] = true
             var boundary = false
-            var minX = w
-            var maxX = -1
-            var minY = h
-            var maxY = -1
             while (head < tail) {
                 val index = queue[head++]
                 val x = index % w
                 val y = index / w
                 if (x == 0 || x == w - 1 || y == 0 || y == h - 1) boundary = true
-                minX = minOf(minX, x); maxX = maxOf(maxX, x)
-                minY = minOf(minY, y); maxY = maxOf(maxY, y)
                 fun visit(next: Int) {
                     if (!visited[next] && mask[next] == opening) {
                         visited[next] = true
@@ -491,7 +544,7 @@ object StencilInspection {
                 if (y + 1 < h) visit(index + w)
             }
             val island = !opening && !boundary
-            val tiny = opening && minOf(maxX - minX + 1, maxY - minY + 1) * mmPerPixel < FINE_CUT_MM
+            val tiny = opening && narrowerThan(FINE_CUT_MM / mmPerPixel, queue, tail, mask, w, h)
             if (island) islands++
             if (tiny) fine++
             if (island || tiny) {

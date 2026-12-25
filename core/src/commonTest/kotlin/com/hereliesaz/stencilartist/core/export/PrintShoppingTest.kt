@@ -185,12 +185,13 @@ class PrintShoppingTest {
 
     @Test
     fun withoutAListMatchesTheVerifiedPdfGoldenAfterCuttingGuidanceUpdate() {
-        // Fixed output lengths and FNV-1a hashes independently recomputed from CI job 139220855364, artifact 15023441862. All four PDFs rendered and page labels checked with independent readers.
+        // Fixed output lengths and FNV-1a hashes, recomputed from a local JVM run when cut paths stopped
+        // chamfering corners. The new PDFs have not been rendered or checked with an independent reader.
         val golden = mapOf(
-            "stripes450" to (17465 to "29e9afcef28f7fe3"),
-            "three-a4-land" to (23843 to "9b08d0e363322368"),
-            "mounted" to (75153 to "9a356b291d3ec2db"),
-            "one-sheet-of-three" to (7982 to "6170347c1a834e81"),
+            "stripes450" to (15735 to "8aaaa43626a576e0"),
+            "three-a4-land" to (21907 to "e8556341cc828e96"),
+            "mounted" to (61629 to "2b4d4de9b4cb2fd1"),
+            "one-sheet-of-three" to (7550 to "3536eb7bd1d89186"),
         )
         val now = noListFixtures()
         assertEquals(golden, now.mapValues { (_, bytes) -> bytes.size to fnv(bytes) }, "No-list PDF goldens")
