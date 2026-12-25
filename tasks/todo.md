@@ -683,9 +683,18 @@ User: every finding gets fixed. Each fix carries a regression test where one can
 - `core` JVM tests and the 144 host tests passed in scratch copies (other agents' runs).
 
 ### Work split
-- [ ] A: core separation and geometry
-- [ ] B: core export, paint, catalogue, depth/relief maths
-- [ ] C: app common code (state, persistence, UI)
-- [ ] D: platform code (Android, desktop, web)
-- [ ] E: build, CI, docs, licences, tools
-- [ ] Integrate, full test run, draft PR, CI
+- [x] A: core separation and geometry
+- [x] B: core export, paint, catalogue, depth/relief maths
+- [x] C: app common code (state, persistence, UI)
+- [x] D: platform code (Android, desktop, web)
+- [x] E: build, CI, docs, licences, tools
+- [x] Integrate and run tests locally
+- [ ] CI green on the PR
+
+### Review (2026-12-25)
+- Outside this repository (central `HereLiesAz/workflows`): releases are not gated on CI; Play publishing fails on
+  `target_run_id: unbound variable`; the desktop tracker maps to the wrong source (PR 134).
+- Owner's call: the end-user grant in `LICENSE`.
+- Narrowed rather than changed: a locked sheet refuses repaint, move, removal and hand cuts, but global geometry
+  settings still reshape its openings.
+- Not verified: any device or emulator, a physical print or cut, a real UPC-E scan, a real depth download on web.

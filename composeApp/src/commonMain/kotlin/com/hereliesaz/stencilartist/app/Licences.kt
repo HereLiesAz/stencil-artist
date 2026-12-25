@@ -49,7 +49,9 @@ internal fun AboutScreen(onClose: () -> Unit) {
                 Text("Make spray-paint stencils from an image.", style = MaterialTheme.typography.bodyMedium)
                 Text("Licences", style = MaterialTheme.typography.titleMedium)
                 Text("Stencil Artist is source available, all rights reserved: the source may be read and " +
-                    "commented on, not used or redistributed. Third-party components keep their own licences:",
+                    "commented on. Official builds are free to use for personal and artistic work, and what you make " +
+                    "with them is yours; the app may not be modified or redistributed. Third-party components keep " +
+                    "their own licences:",
                     style = MaterialTheme.typography.bodyMedium)
                 for ((name, licence) in THIRD_PARTY) {
                     Column {
