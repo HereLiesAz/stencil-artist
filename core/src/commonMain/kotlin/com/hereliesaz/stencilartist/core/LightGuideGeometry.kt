@@ -29,38 +29,10 @@ object LightGuideGeometry {
         return GuidePoint(d.x * r, d.y * r)
     }
 
-    /** Half-angle of the illumination cone in degrees: the supplied spread, or a default wide wash. */
-    fun coneHalfAngleDeg(spreadDeg: Float?, intensity: Float): Float {
-        val base = spreadDeg ?: (28f + 14f * intensity.coerceIn(0f, 1f))
-        return (base / 2f).coerceIn(4f, 80f)
-    }
-
     /** Alpha (0..0.2) of the cone fill; never heavier than 20%. */
     fun coneFillAlpha(intensity: Float, elevationDeg: Float): Float {
         val e = 0.55f + 0.45f * sin(elevationDeg.coerceIn(0f, 90f) * DEG)
         return (0.2f * intensity.coerceIn(0f, 1f) * e).coerceIn(0f, 0.2f)
-    }
-
-    /**
-     * Polygon of the cone: apex at [apex], opening towards [target] with [halfAngleDeg] either side,
-     * closing along an arc at the apex-to-target distance. First point is the apex.
-     */
-    fun conePolygon(apex: GuidePoint, target: GuidePoint, halfAngleDeg: Float, arcSteps: Int = 8): List<GuidePoint> {
-        val dx = target.x - apex.x
-        val dy = target.y - apex.y
-        val len = kotlin.math.sqrt(dx * dx + dy * dy)
-        if (len < 1e-4f) return listOf(apex)
-        val base = kotlin.math.atan2(dy, dx)
-        val half = halfAngleDeg * DEG
-        val steps = arcSteps.coerceAtLeast(1)
-        // Far edge radius so the cone's centre line reaches the target.
-        val out = ArrayList<GuidePoint>(steps + 2)
-        out += apex
-        for (i in 0..steps) {
-            val a = base - half + (2f * half) * i / steps
-            out += GuidePoint(apex.x + cos(a) * len, apex.y + sin(a) * len)
-        }
-        return out
     }
 
     /** [count] parallel ray segments (start,end) travelling from the light direction across the subject. */

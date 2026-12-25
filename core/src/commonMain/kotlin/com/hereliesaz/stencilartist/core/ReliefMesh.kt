@@ -18,6 +18,9 @@ class ReliefMesh private constructor(
         /** Keep the first mesh implementation bounded independently of source/export resolution. */
         const val MAX_EDGE = LightingParams.MESH_MAX
 
+        /** The most relief: depth strength 10 at the widest depth range a setting can store. */
+        const val MAX_RELIEF = 1f / LightingParams.DEPTH_RANGE_UNIT
+
         /**
          * Extrude occupied mask cells backward to a flat cap at -[thickness]. Front heights are
          * averages of the incident foreground depth samples, multiplied by [relief]. The longer
@@ -42,7 +45,7 @@ class ReliefMesh private constructor(
             require(width in 1..MAX_EDGE && height in 1..MAX_EDGE) { "Invalid relief mesh dimensions" }
             require(foreground.size == width * height && depth.size == foreground.size) { "Mask/depth dimensions differ" }
             require(thickness.isFinite() && thickness in 0.0001f..1f) { "Invalid extrusion thickness" }
-            require(relief.isFinite() && relief in 0f..1f) { "Invalid relief strength" }
+            require(relief.isFinite() && relief in 0f..MAX_RELIEF) { "Invalid relief strength" }
             require(depth.all { it.isFinite() && it in 0f..1f }) { "Depth must be normalized and finite" }
             val vertices = ArrayList<ReliefVertex>()
             val triangles = ArrayList<ReliefTriangle>()

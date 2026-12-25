@@ -3,8 +3,10 @@ package com.hereliesaz.stencilartist.core
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.floor
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DepthSmoothingTest {
@@ -26,9 +28,24 @@ class DepthSmoothingTest {
     private fun smooth(d: FloatArray, strength: Float = 1f) =
         DepthSmoothing.smooth(d, weight, n, n, 4, DepthSmoothing.epsilon(strength))
 
+    /** Unit normals (xyz triples) of the whole grid as a height field, [zScale] pixels of rise per unit. */
+    private fun normals(height: FloatArray, zScale: Float): FloatArray {
+        val out = FloatArray(height.size * 3)
+        for (y in 0 until n) for (x in 0 until n) {
+            val dx = (height[y * n + minOf(x + 1, n - 1)] - height[y * n + maxOf(x - 1, 0)]) * zScale /
+                (minOf(x + 1, n - 1) - maxOf(x - 1, 0))
+            val dy = (height[minOf(y + 1, n - 1) * n + x] - height[maxOf(y - 1, 0) * n + x]) * zScale /
+                (minOf(y + 1, n - 1) - maxOf(y - 1, 0))
+            val len = sqrt(dx * dx + dy * dy + 1f)
+            val i = (y * n + x) * 3
+            out[i] = -dx / len; out[i + 1] = -dy / len; out[i + 2] = 1f / len
+        }
+        return out
+    }
+
     /** Mean angle (radians) between horizontally/vertically neighbouring unit normals. */
     private fun meanNormalStep(depth: FloatArray): Float {
-        val nm = DepthSmoothing.heightNormals(depth, mask, n, n, 20f)
+        val nm = normals(depth, 20f)
         var sum = 0f; var count = 0
         fun angle(a: Int, b: Int): Float {
             val dot = nm[a * 3] * nm[b * 3] + nm[a * 3 + 1] * nm[b * 3 + 1] + nm[a * 3 + 2] * nm[b * 3 + 2]
@@ -74,9 +91,11 @@ class DepthSmoothingTest {
         val raw = noisyRamp()
         assertContentEquals(smooth(raw), smooth(raw))
         val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })
-        val p = LightingParams(enabled = true, smoothing = 0f)
-        val a = DepthLighting.relight(image, raw, p).pixels
-        assertContentEquals(a, DepthLighting.relight(image, raw, p).pixels)
+        val off = DepthLighting.relight(image, raw, LightingParams(enabled = true, smoothing = 0f)).pixels
+        // Protecting every pixel hands the relight the raw depth, so strength 0 must match it, and strength 1 must not.
+        val on = LightingParams(enabled = true, smoothing = 1f)
+        assertContentEquals(DepthLighting.relight(image, raw, on, BooleanArray(n * n) { true }).pixels, off)
+        assertFalse(DepthLighting.relight(image, raw, on).pixels.contentEquals(off))
         assertContentEquals(DepthSmoothing.smooth(raw, weight, n, n, 0, 1f), raw)
     }
 

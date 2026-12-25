@@ -388,31 +388,15 @@ class PrintMountTest {
         assertTrue(crossings >= 10, "pages cross board edges: $crossings")
     }
 
+    /** A board edge is always uncut border, so a second white pass over "cut shapes" could never show: there is none. */
     @Test
-    fun dotsContrastWithWhatTheyCrossBlankPaperDarkAndLight() {
-        val clip = "0 0 100 100 re W n\n"
-        val dark = PrintPdf.cutLineOps(10.0, 10.0, 10.0, 90.0, 0xFF101820.toInt(), clip)
-        val light = PrintPdf.cutLineOps(10.0, 10.0, 10.0, 90.0, 0xFFF4F0E0.toInt(), clip)
-        val blank = PrintPdf.cutLineOps(10.0, 10.0, 10.0, 90.0, 0xFF101820.toInt(), null)
-        // Over blank paper: dark dots only, nothing else.
-        assertEquals(1, Regex("0\\.1 0\\.1 0\\.1 RG").findAll(blank).count())
-        assertFalse("1 1 1 RG" in blank)
-        // Over a light fill the dark dots already contrast: no second pass.
-        assertFalse("1 1 1 RG" in light)
-        assertTrue("0.1 0.1 0.1 RG" in light)
-        // Over a dark fill: dark dots, then the same dots in white, inside the clip to the cut shapes, so each dot suits what lies under it.
-        assertTrue("0.1 0.1 0.1 RG" in dark)
-        val white = dark.indexOf("1 1 1 RG")
-        assertTrue(white > dark.indexOf("0.1 0.1 0.1 RG"))
-        assertTrue(dark.indexOf("W n") in 0 until white, "the white pass is clipped to the cut shapes")
-        // Round dots (round caps and a zero-length dash), distinct from the thin solid guides and the outline.
-        assertTrue("[0.01 3.6] 0 d" in dark && "1 J" in dark && "1.7 w" in dark)
-        assertTrue(PrintPdf.luminance(0xFF000000.toInt()) < 0.01 && PrintPdf.luminance(0xFFFFFFFF.toInt()) > 0.99)
-        // The pivot is half luminance: mid grey 0x80 is just over.
-        val mid = PrintPdf.cutLineOps(0.0, 0.0, 1.0, 1.0, 0xFF808080.toInt(), clip)
-        assertFalse("1 1 1 RG" in mid)
-        val darkish = PrintPdf.cutLineOps(0.0, 0.0, 1.0, 1.0, 0xFF707070.toInt(), clip)
-        assertTrue("1 1 1 RG" in darkish)
+    fun cutLinesAreOnlyDarkDotsAndNothingPromisesWhiteOnes() {
+        val ops = PrintPdf.cutLineOps(10.0, 10.0, 10.0, 90.0)
+        assertTrue("[0.01 3.6] 0 d" in ops && "1 J" in ops && "1.7 w" in ops && "0.1 0.1 0.1 RG" in ops)
+        val pdf = pages(PrintPdf.make(allCut(), options(1000.0)))
+        for (page in pdf.filter { it.kind == "tile" }) assertFalse("1 1 1 RG" in page.content, "white dots on ${page.label}")
+        val words = interpret(pdf[0].content).words.joinToString(" ") { it.third }
+        assertFalse("turn white" in words, words)
     }
 
     /** The art blocks of a tile page: each clip rectangle in grid mm and the translation of its finished-piece art. */

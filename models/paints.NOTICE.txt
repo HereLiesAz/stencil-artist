@@ -12,7 +12,8 @@ About the values:
   source is 's' (sampled) carries a value WE sampled from the maker's swatch image; it is our
   own measurement, not a published figure.
 - A row with no colour value has none because the maker publishes none (effect finishes) or
-  its site could not be read. Such a can can still be listed, searched and scanned, but not
+  its site could not be read, or because the paint is transparent, clear or a glaze and has no
+  colour of its own. Such a can can still be listed, searched and scanned, but not
   matched to an image colour.
 - Barcodes (GTIN) are kept only when digits-only, 8/12/13/14 long, with a valid GS1 check digit,
   and not shared by several different products. Where a source disagreed it was dropped, not guessed.
@@ -43,4 +44,4 @@ Where each brand's data came from (hosts cited by its rows):
 - Rust-Oleum: www.rustoleum.com
     Maker catalogue pages (SKU as code, sheen as finish, hex, UPC where listed). Only aerosol sizes were kept, by a heuristic that may misclassify a few rows.
 
-Rows: 3479. With a colour value: 2057 (79 sampled). With a barcode: 1821.
+Rows: 3479. With a colour value: 2030 (79 sampled). With a barcode: 1821.

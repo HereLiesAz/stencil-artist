@@ -36,14 +36,14 @@ object ProtectedAreas {
     /**
      * Depth informs the stencil's edges: where depth jumps (the edge of a nose, a jaw against the neck, a hand over
      * a sleeve) the layer edge belongs to the picture, so smoothing and closing must not round it off. Marks every
-     * visible pixel within one step of a depth jump of at least [JUMP] of the subject's near-to-far spread. Null when
-     * there is no such jump, or no spread to measure against.
+     * visible pixel within one step of a depth jump of at least [JUMP] of the subject's near-to-far spread (2nd to 98th
+     * percentile, so one stray value cannot set the threshold). Null when there is no such jump, or no spread to
+     * measure against.
      */
     fun depthEdges(source: RgbaImage, depth: FloatArray, width: Int = source.width, jump: Float = JUMP): BooleanArray? {
         require(depth.size == source.pixels.size) { "Depth doesn't match the image" }
         val h = depth.size / width
-        var lo = 1f; var hi = 0f
-        for (i in depth.indices) if (source.pixels[i] ushr 24 != 0) { lo = minOf(lo, depth[i]); hi = maxOf(hi, depth[i]) }
+        val (lo, hi) = DepthLighting.robustRange(source, depth) ?: return null
         val spread = hi - lo
         if (spread < MIN_SPREAD) return null
         val step = jump * spread
