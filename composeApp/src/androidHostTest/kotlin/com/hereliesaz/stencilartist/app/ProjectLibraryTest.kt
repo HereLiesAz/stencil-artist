@@ -104,11 +104,30 @@ class ProjectLibraryTest {
         val kept = image(7)
         library.save(snapshot(kept), "Old", kept)
         store.entries[WorkspaceNames.LIBRARY] = "garbage"
-        assertTrue(library.entries().isEmpty())
+        assertFailsWith<CorruptWorkspace> { library.entries() }
+        assertFailsWith<CorruptWorkspace> { library.rename("v1", "New") }
+        assertFailsWith<CorruptWorkspace> { library.delete("v1") }
+        assertEquals("garbage", store.entries[WorkspaceNames.LIBRARY])
         val saver = WorkspaceSaver(store)
         saver.save(snapshot(image(8)))
         saver.save(snapshot(image(9)))
         assertNotNull(store.read(WorkspaceNames.source(WorkspaceCodec.sourceKey(kept))))
+    }
+
+    @Test fun savingOverAnUnreadableIndexKeepsItAndTheVersionsItListed() = runBlocking<Unit> {
+        val store = LibraryTestStore()
+        val library = ProjectLibrary(store)
+        val old = library.save(snapshot(image(7)), "Old", image(7))
+        val oldVersion = store.entries[WorkspaceNames.version(old.id)]
+        store.entries[WorkspaceNames.LIBRARY] = "garbage"
+        val new = library.save(snapshot(image(8)), "New", image(8))
+        assertEquals("garbage", store.entries[WorkspaceNames.LIBRARY_UNREADABLE])
+        assertEquals(oldVersion, store.entries[WorkspaceNames.version(old.id)], "the older version is not written over")
+        assertEquals(listOf(new.id), library.entries().map { it.id })
+        val saver = WorkspaceSaver(store)
+        saver.save(snapshot(image(9)))
+        saver.save(snapshot(image(10)))
+        assertNotNull(store.read(WorkspaceNames.source(WorkspaceCodec.sourceKey(image(7)))), "its image is not pruned")
     }
 
     @Test fun theIndexRoundTrips() {

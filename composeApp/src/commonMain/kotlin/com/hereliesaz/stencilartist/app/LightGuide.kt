@@ -17,12 +17,30 @@ import androidx.compose.ui.unit.dp
 import com.hereliesaz.stencilartist.core.GuidePoint
 import com.hereliesaz.stencilartist.core.LightGuideGeometry as G
 import com.hereliesaz.stencilartist.core.LightPointer
+import com.hereliesaz.stencilartist.core.LightingParams
 import com.hereliesaz.stencilartist.core.ViewTransform
 import kotlin.math.min
 
 /** True while the user is adjusting or the relit render lags behind, so the caller can fade the guide out. */
 internal fun lightGuideVisible(adjusting: Boolean, updating: Boolean): Boolean =
     G.visible(adjusting, updating)
+
+/** The light the guide draws. */
+internal data class GuidedLight(
+    val azimuth: Float, val elevation: Float, val intensity: Float, val beamWidth: Float, val beamHeight: Float,
+)
+
+/** The light whose direction the guide shows: the 3D scene's main light, the flat light, or none when neither is on. */
+internal fun guidedLight(flat: LightingParams, relief: LightingParams): GuidedLight? {
+    val on = when {
+        relief.enabled -> relief
+        flat.enabled -> flat
+        else -> return null
+    }
+    val main = if (on === relief) relief.lights?.firstOrNull() else null
+    return GuidedLight(main?.azimuth ?: on.azimuth, main?.elevation ?: on.elevation, main?.intensity ?: on.intensity,
+        on.beamWidth, on.beamHeight)
+}
 
 private val Ink = Color.White
 private val Halo = Color.Black.copy(alpha = 0.7f)

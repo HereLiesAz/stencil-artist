@@ -1,5 +1,6 @@
 package com.hereliesaz.stencilartist.app
 
+import com.hereliesaz.stencilartist.core.CropRect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -225,6 +226,19 @@ private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
         ToggleRow("Draw crop box", cropping) { cropping = it }
         Hint(if (cropping) "Drag on the picture to draw the box. Everything outside it is removed."
             else "Empty space is never printed: the stencil is trimmed to the subject, inside any box.")
+        // The box without a pointer: each edge as a number that can be typed or stepped.
+        if (cropping && source != null) {
+            val box = state.crop ?: CropRect(0, 0, source.width, source.height)
+            for ((edge, name, value) in listOf(
+                Triple(CropEdge.LEFT, "Left edge", box.x0), Triple(CropEdge.TOP, "Top edge", box.y0),
+                Triple(CropEdge.RIGHT, "Right edge", box.x1), Triple(CropEdge.BOTTOM, "Bottom edge", box.y1),
+            )) {
+                val limit = if (edge == CropEdge.LEFT || edge == CropEdge.RIGHT) source.width else source.height
+                ScrubField(name, "$value px", value.toFloat(), 0f..limit.toFloat()) {
+                    state.updateCrop(cropWithEdge(state.crop, source.width, source.height, edge, it.roundToInt()))
+                }
+            }
+        }
         SecondaryAction(onClick = { state.updateCrop(null) }, enabled = state.crop != null && !state.busy,
             modifier = Modifier.touchTarget()) { Text("Reset crop") }
     }
@@ -262,8 +276,11 @@ private fun ColourTray(state: StencilState, ui: StudioUi) = with(ui) {
                 for ((order, name) in listOf(
                     ColorOrder.AUTO to "Auto", ColorOrder.LIGHT_TO_DARK to "Light to dark",
                     ColorOrder.DARK_TO_LIGHT to "Dark to light", ColorOrder.LARGEST_FIRST to "Largest first",
-                )) Choice(name, colour.order == order) { state.update(colour.copy(order = order)) }
+                )) Choice(name, colour.order == order && !colour.keepColorOrder) {
+                    state.update(colour.copy(order = order, keepColorOrder = false))
+                }
             }
+            if (colour.keepColorOrder) Hint("Sprayed in your own order. Choose one above to sort again.")
         }
     }
 }
@@ -278,6 +295,7 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         for (option in LightMode.entries.filter { it != LightMode.SCENE_3D || StudioTool.LIGHT in advanced || mode == it }) Choice(option.label, mode == option) {
             when (option) {
                 LightMode.ORIGINAL -> {
+                    depthEditing = false // There is no depth to paint without a light to use it.
                     if (flat.enabled) state.updateFlatLighting(flat.copy(enabled = false))
                     if (light.enabled) state.updateLighting(light.copy(enabled = false))
                 }
@@ -313,6 +331,15 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
             BeamPad(flat.beamWidth, flat.beamHeight, { width, height ->
                 lightPoke++; state.updateFlatLighting(flat.copy(beamWidth = width, beamHeight = height))
             })
+            // The pad without a pointer.
+            ScrubField("Beam width", (flat.beamWidth * 100).roundToInt().toString() + "%", flat.beamWidth,
+                LightingParams.BEAM_MIN..LightingParams.BEAM_OPEN) {
+                lightPoke++; state.updateFlatLighting(flat.copy(beamWidth = it))
+            }
+            ScrubField("Beam height", (flat.beamHeight * 100).roundToInt().toString() + "%", flat.beamHeight,
+                LightingParams.BEAM_MIN..LightingParams.BEAM_OPEN) {
+                lightPoke++; state.updateFlatLighting(flat.copy(beamHeight = it))
+            }
             Hint(if (flat.beamed) "Drag the corner. Across and down are set apart." else "Drag inside the pad to narrow the beam. Across and down are set apart.")
         }
     }
@@ -497,7 +524,7 @@ private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
             Choice("Brush marks", state.strokeBased) { state.useStrokeBased(true) }
         }
         if (state.strokeBased && state.supportsNeuralStrokes) {
-            val importModel = rememberNeuralModelImporter({ state.selectStrokeEngine(state.strokeEngine) }, state::fail)
+            val importModel = rememberNeuralModelImporter({ state.reloadStrokeModel() }, state::fail)
             ChipRow { for (engine in StrokeEngine.entries) Choice(engine.label, state.strokeEngine == engine) { state.selectStrokeEngine(engine) } }
             val parts = when (state.strokeEngine) {
                 StrokeEngine.TRANSFORMER -> listOf(NeuralModelPart.PAINT_TRANSFORMER)
@@ -546,7 +573,7 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
     }
     if (stencil == null) {
         RegionInspectorSection(state, ui)
-        Hint(if (state.busy) "Making the stencil…" else "No completed stencil. Resolve the reported conflict.")
+        Hint(state.failure ?: if (state.busy) "Making the stencil…" else "No completed stencil yet.")
         return@with
     }
     stencil.provenance?.let { p ->
@@ -582,6 +609,8 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
         ToggleRow("Lock sheet ${sheet + 1}", sheet in state.lockedSheets) {
             state.toggleSheetLock(sheet)
         }
+        if (sheet in state.lockedSheets) Hint("A locked sheet can't be repainted, moved, removed or hand-cut. " +
+            "Settings that remake the stencil still reshape it.")
     }
     if (sheet != null && stencil.sheets.size <= 16) Section("Manual cuts") {
         Hint("Draw openings or retained stock on the selected sheet. Retained stock can form a bridge. Inspect the resulting cuts before fabrication.")
@@ -743,3 +772,17 @@ private fun CutLegend(inspection: CutInspection) {
 }
 
 internal val DEPTH_VIEWS = listOf(WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED)
+
+/** An edge of the crop box. */
+internal enum class CropEdge { LEFT, TOP, RIGHT, BOTTOM }
+
+/** [box] (the whole picture when null) with one edge at [value], kept on the picture and at least a pixel wide. */
+internal fun cropWithEdge(box: CropRect?, width: Int, height: Int, edge: CropEdge, value: Int): CropRect {
+    val from = box?.within(width, height) ?: CropRect(0, 0, width, height)
+    return when (edge) {
+        CropEdge.LEFT -> from.copy(x0 = value.coerceIn(0, from.x1 - 1))
+        CropEdge.TOP -> from.copy(y0 = value.coerceIn(0, from.y1 - 1))
+        CropEdge.RIGHT -> from.copy(x1 = value.coerceIn(from.x0 + 1, width))
+        CropEdge.BOTTOM -> from.copy(y1 = value.coerceIn(from.y0 + 1, height))
+    }
+}
