@@ -30,6 +30,16 @@ val macInstallerVersion: String = installerVersion.split('.').let { (major, mino
     "${maxOf(major.toInt(), 1)}.$minor.$patch"
 }
 
+// The Convey library is Java 21 bytecode and jpackage bundles the runtime of the JDK running this build, so an
+// older one would ship an app that throws UnsupportedClassVersionError at its first number field.
+tasks.matching { it.name.startsWith("package") || it.name == "run" || it.name == "createDistributable" }.configureEach {
+    doFirst {
+        check(JavaVersion.current() >= JavaVersion.VERSION_21) {
+            "The desktop app needs JDK 21 or newer; this build runs on ${JavaVersion.current()}."
+        }
+    }
+}
+
 kotlin {
     jvm("desktop")
 

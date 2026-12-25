@@ -40,7 +40,10 @@ object StrokeStyler {
         original: Separation,
         strokeWidthPixels: Int = DEFAULT_BRUSH_WIDTH_PIXELS,
         maximumRemovedFraction: Double = 0.20,
+        /** Detail the artist protects: no gap is opened in the paint over these pixels. */
+        protect: BooleanArray? = null,
     ): Separation {
+        require(protect == null || protect.size == original.width * original.height) { "the protected area is not the picture's size" }
         require(source.width == original.width && source.height == original.height)
         require(strokeWidthPixels in MIN_BRUSH_WIDTH_PIXELS..MAX_BRUSH_WIDTH_PIXELS)
         require(maximumRemovedFraction in 0.0..0.40)
@@ -171,6 +174,15 @@ object StrokeStyler {
                 val broadReach = max(5, (strokeWidthPixels + 1) / 2)
                 for (i in 0 until tail) rebuilt[queue[i]] = false
                 var painted = 0
+                // The artist's protected pixels stay painted, and the gap strokes below skip them.
+                if (protect != null) for (i in 0 until tail) {
+                    val p = queue[i]
+                    if (protect[p]) {
+                        protected[p] = true
+                        rebuilt[p] = true
+                        painted++
+                    }
+                }
                 // Component-wide thickness misses thin extensions attached to a wide
                 // blob. Preserve any locally narrow cross-section, regardless of
                 // whether it connects to a broad face, garment fold, or letter.
@@ -181,7 +193,7 @@ object StrokeStyler {
                     // Skip deep interior farther than the protected local stroke
                     // width from a retained-material boundary. Near-edge pixels
                     // still need full orientation-independent width checks.
-                    if (distance[p] > broadReach) continue
+                    if (distance[p] > broadReach || protected[p]) continue
                     val x = p % w
                     val y = p / w
                     // Check four axes, including both diagonals. A thin diagonal
@@ -363,7 +375,10 @@ object StrokeStyler {
 
                 // Insufficiently reconstructed regions retain their source geometry; the
                 // algorithm must not quietly discard distinctive large shapes.
-                if (painted < required) for (i in 0 until tail) rebuilt[queue[i]] = true
+                if (painted < required) {
+                    for (i in 0 until tail) rebuilt[queue[i]] = true
+                    continue // no gap strokes either: the region stays exactly as it was cut
+                }
 
                 // Finish the painting with narrow negative brushstrokes that START
                 // at the original opening boundary and remain connected to stock.

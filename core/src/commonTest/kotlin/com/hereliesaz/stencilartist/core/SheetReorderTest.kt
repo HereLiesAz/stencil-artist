@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class SheetReorderTest {
     private val w = 30
@@ -41,6 +42,18 @@ class SheetReorderTest {
 
     @Test fun disjointLayerReorderChangesNothingVisible() {
         assertEquals(0, SheetReorder.preview(stencil(), 2, 0).changedPixels)
+    }
+
+    @Test fun movingTheCoveringLayerFirstExposesEveryConcealedBridgePixel() {
+        val ring = BooleanArray(w * h) {
+            val x = it % w; val y = it / w
+            x in 8..21 && y in 8..21 && !(x in 9..20 && y in 9..20) && !(x in 14..15 && (y == 8 || y == 21))
+        }
+        val s = Separation.fromMasks(w, h, listOf(Sheet(dark), Sheet(red)), listOf(ring, square(0, 0, 29, 14)))
+        val concealed = DiagnosticOverlays.bridges(s, 0, 30.0).pixels.count { it == DiagnosticOverlays.BRIDGE_CONCEALED }
+        assertTrue(concealed > 0)
+        // The red sheet has no island of its own, so only the dark sheet's bridges change state.
+        assertEquals(concealed, SheetReorder.preview(s, 1, 0, physicalWidthMm = 30.0).bridgeVisibilityChanges)
     }
 
     @Test fun bridgeVisibilityIsReportedWhenAssessed() {

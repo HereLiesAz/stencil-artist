@@ -1,5 +1,6 @@
 package com.hereliesaz.stencilartist.core
 
+import kotlin.test.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -234,5 +235,17 @@ class ReliefSceneTest {
         val plain = ReliefScene.prepare(source, depth, raw.copy(detail = 0f)).renderSource(raw.copy(detail = 0f))
         val detailed = ReliefScene.prepare(source, depth, raw.copy(detail = 1f)).renderSource(raw.copy(detail = 1f))
         assertContentEquals(plain.pixels, detailed.pixels)
+    }
+
+    @Test
+    fun depthRangeKeepsWorkingAtStrongDepth() {
+        val n = 32
+        val image = RgbaImage(n, n, IntArray(n * n) { 0xFF8C8C8C.toInt() })
+        val dome = FloatArray(n * n) { val x = (it % n - 16) / 16f; val y = (it / n - 16) / 16f; maxOf(0f, 1f - x * x - y * y) }
+        fun render(range: Float): RgbaImage {
+            val light = LightingParams(enabled = true, depthStrength = 10f, elevation = 40f).withDepthRange(range)
+            return ReliefScene.prepare(image, dome, light).renderSource(light)
+        }
+        assertFalse(render(1f).pixels.contentEquals(render(3f).pixels), "range 3 is not the same solid as range 1")
     }
 }

@@ -21,7 +21,7 @@ import com.hereliesaz.stencilartist.core.RgbaImage
  * Brand and line names are written once, in the header, and a row names its line by number, which
  * keeps the file small and parsing cheap. An empty field is a missing value; `hex` is six hex digits
  * without `#`; `hex source` is `o` (official) or `s` (sampled). See `models/paints.NOTICE.txt` for
- * where the data came from and why it may not be shipped publicly yet.
+ * where the data came from and the terms it is distributed under.
  *
  * What a few terms in the API mean:
  *  - [allowed] (in [search], [bestCans], [pickFor]) restricts the cans to some brands or lines. An

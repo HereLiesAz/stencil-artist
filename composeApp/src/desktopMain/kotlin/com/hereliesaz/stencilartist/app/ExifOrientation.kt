@@ -30,13 +30,17 @@ internal object ExifOrientation {
             }
             val segment = ByteArray(length)
             input.readFully(segment)
-            return fromExifSegment(segment)
+            // APP1 also carries XMP, often ahead of the Exif block: keep looking past it.
+            if (isExif(segment)) return fromExifSegment(segment)
         }
     }
 
+    private fun isExif(segment: ByteArray): Boolean =
+        segment.size >= 6 && String(segment, 0, 6, Charsets.ISO_8859_1) == "Exif\u0000\u0000"
+
     /** [segment] is an APP1 payload: "Exif\0\0" and a TIFF structure. */
     internal fun fromExifSegment(segment: ByteArray): Int {
-        if (segment.size < 14 || String(segment, 0, 4, Charsets.ISO_8859_1) != "Exif") return 1
+        if (segment.size < 14 || !isExif(segment)) return 1
         val little = when (String(segment, 6, 2, Charsets.ISO_8859_1)) {
             "II" -> true
             "MM" -> false

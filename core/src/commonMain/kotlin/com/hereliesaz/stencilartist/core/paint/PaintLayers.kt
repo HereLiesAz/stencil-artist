@@ -75,6 +75,9 @@ data class PaintLayer(val color: Int, val cans: List<Can>, val target: Int = col
 
     /** How far [color] is from [target] in Oklab; 0 for a can the user picked. */
     val distance: Double get() = PaintColour.distance(target, color)
+
+    /** How near [color] looks to [target], as one word. */
+    val quality: MatchQuality get() = MatchQuality.of(target, color)
 }
 
 /**

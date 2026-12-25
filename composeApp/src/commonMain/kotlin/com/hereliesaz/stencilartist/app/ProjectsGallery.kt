@@ -45,6 +45,7 @@ import compose.conveyance.foundation.ConveyOutcome
 import compose.conveyance.foundation.ConveyReversal
 import compose.conveyance.foundation.ConveyReversalState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -62,6 +63,8 @@ internal fun ProjectsGallery(
     onBack: () -> Unit,
     onFailure: (String) -> Unit,
     onHelp: () -> Unit,
+    /** Outlives this screen. */
+    deletes: CoroutineScope,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -97,9 +100,17 @@ internal fun ProjectsGallery(
                     key(entry.id) {
                         VersionRow(library, entry,
                             onOpen = { onOpenVersion(entry) },
-                            onRename = { name -> scope.launch { library.rename(entry.id, name); changes++ } },
-                            onDelete = {
+                            onRename = { name ->
                                 scope.launch {
+                                    try { library.rename(entry.id, name) }
+                                    catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (error: Throwable) { onFailure("Couldn't rename ${entry.name}: ${describeFailure(error)}") }
+                                    changes++
+                                }
+                            },
+                            onDelete = {
+                                // On the app's scope: leaving the gallery must not cancel a delete already under way.
+                                deletes.launch {
                                     try { library.delete(entry.id) }
                                     catch (cancelled: CancellationException) { throw cancelled }
                                     catch (error: Throwable) { onFailure("Couldn't delete ${entry.name}: ${describeFailure(error)}") }

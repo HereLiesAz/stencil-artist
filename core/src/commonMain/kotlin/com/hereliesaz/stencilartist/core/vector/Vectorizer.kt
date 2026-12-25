@@ -6,12 +6,13 @@ import com.hereliesaz.stencilartist.core.Separation
 /**
  * How a mask becomes cut paths. [tolerance] is the Douglas-Peucker distance in pixels, [minArea]
  * removes specks and pinholes smaller than that many pixels, and [smoothing] is the number of Chaikin
- * passes (0 keeps hard corners). The defaults suit a working image of up to 1600 pixels.
+ * passes (0, the default, keeps hard corners, so the cut shape is the previewed shape). The defaults
+ * suit a working image of up to 1600 pixels.
  */
 data class VectorOptions(
     val tolerance: Double = 0.75,
     val minArea: Double = 4.0,
-    val smoothing: Int = 1,
+    val smoothing: Int = 0,
 ) {
     init {
         require(tolerance >= 0.0 && tolerance.isFinite()) { "tolerance must be >= 0, got $tolerance" }

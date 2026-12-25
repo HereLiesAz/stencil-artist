@@ -9,16 +9,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import com.hereliesaz.stencilartist.core.DepthLighting
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.FloatBuffer
 import java.security.MessageDigest
+import kotlin.concurrent.thread
 
 private fun neuralModelFolder(): File = DesktopPaths.folder(DesktopPaths.data, "neural-models")
 
@@ -67,7 +71,7 @@ private fun importModel(chosen: File, part: NeuralModelPart) {
                 }
             }
         }
-        require(hex(hash.digest()) == part.sha256) { "Select the validated ${part.fileName} from the conversion output." }
+        require(hex(hash.digest()) == part.sha256) { wrongModelMessage(part) }
         OrtEnvironment.getEnvironment().createSession(temporary.absolutePath).use { session ->
             val expectedInputs = when (part) {
                 NeuralModelPart.PAINT_TRANSFORMER -> setOf("image", "canvas")
@@ -80,7 +84,7 @@ private fun importModel(chosen: File, part: NeuralModelPart) {
                 NeuralModelPart.COMPOSITIONAL_PAINTER -> setOf("strokes")
             }
             require(session.inputNames == expectedInputs && session.outputNames == expectedOutputs) {
-                "This ONNX file does not match the ${part.name} port names. Follow the model conversion instructions."
+                wrongPortsMessage(part)
             }
         }
         moveAtomically(temporary, File(folder, part.fileName))
@@ -92,6 +96,9 @@ private fun importModel(chosen: File, part: NeuralModelPart) {
 @Composable
 actual fun rememberModelLoader(): ModelLoader = remember { DesktopModelLoader }
 
+/** Sessions whose users never close them; a load outlives the generation that asked for it. */
+private val sharedModels = SharedLoads<String, Inference>(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+
 /**
  * U²-Net is bundled in the app's resources. The 27.3 MB Depth Anything V2 Small quantised ONNX model is
  * downloaded only on first use, SHA-256 verified, and cached in the user's cache folder.
@@ -99,7 +106,12 @@ actual fun rememberModelLoader(): ModelLoader = remember { DesktopModelLoader }
 private object DesktopModelLoader : ModelLoader {
     override val supportsNeuralStrokes = true
 
-    override suspend fun load(fileName: String): Inference = withContext(Dispatchers.IO) {
+    override suspend fun load(fileName: String): Inference =
+        // Imported stroke graphs are closed by their caller after each use, so each call opens its own.
+        if (NeuralModelPart.entries.any { it.fileName == fileName }) open(fileName)
+        else sharedModels.get(fileName) { open(fileName) }
+
+    private suspend fun open(fileName: String): Inference = withContext(Dispatchers.IO) {
         val environment = OrtEnvironment.getEnvironment()
         val sourcePath = when {
             fileName == DepthLighting.MODEL_FILE -> depthModelFile().absolutePath
@@ -137,40 +149,8 @@ private object DesktopModelLoader : ModelLoader {
         if (target.isFile && sha256(target) == DEPTH_SHA256) return target
         target.delete()
 
-        val temp = File.createTempFile("depth-download-", ".tmp", folder)
-        var connection: HttpURLConnection? = null
-        try {
-            connection = (URL(DEPTH_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 30000
-                readTimeout = 120000
-                instanceFollowRedirects = true
-            }
-            require(connection.responseCode == HttpURLConnection.HTTP_OK) { "Depth model download returned HTTP " + connection.responseCode }
-            require(connection.contentLengthLong in -1L..MAX_MODEL_BYTES) { "Depth model exceeds the maximum supported download size" }
-            val digest = MessageDigest.getInstance("SHA-256")
-            var size = 0L
-            connection.inputStream.use { input ->
-                temp.outputStream().buffered().use { output ->
-                    val buffer = ByteArray(65536)
-                    while (true) {
-                        // An obsolete download stops at the next chunk instead of holding the estimator.
-                        currentCoroutineContext().ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        size += n
-                        require(size <= MAX_MODEL_BYTES) { "Depth model download is too large" }
-                        digest.update(buffer, 0, n)
-                        output.write(buffer, 0, n)
-                    }
-                }
-            }
-            require(hex(digest.digest()) == DEPTH_SHA256) { "Depth model failed its SHA-256 integrity check" }
-            moveAtomically(temp, target)
-            return target
-        } finally {
-            connection?.disconnect()
-            temp.delete()
-        }
+        downloadVerified(URL(DEPTH_URL), target, DEPTH_SHA256, MAX_MODEL_BYTES)
+        return target
     }
 
     private fun sha256(file: File): String {
@@ -190,6 +170,60 @@ private object DesktopModelLoader : ModelLoader {
         "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/f7421df0cc30f121782ab050d42f0a423291dcde/onnx/model_quantized.onnx"
     const val DEPTH_SHA256 = "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d"
     const val MAX_MODEL_BYTES = 40_000_000L
+}
+
+/**
+ * Downloads [url] to [target], which appears only once its size and SHA-256 [sha256] check out. Cancelling
+ * returns at once: the read runs on a thread of its own, because the JDK's `disconnect()` waits for the read
+ * it is meant to end. That thread drops the download at its next chunk, or at the read timeout.
+ */
+internal suspend fun downloadVerified(url: URL, target: File, sha256: String, maxBytes: Long): Unit =
+    suspendCancellableCoroutine { continuation ->
+        thread(isDaemon = true, name = "model-download") {
+            continuation.resumeWith(runCatching {
+                fetch(url, target, sha256, maxBytes) {
+                    if (!continuation.isActive) throw CancellationException("Model download cancelled")
+                }
+            })
+        }
+    }
+
+private fun fetch(url: URL, target: File, sha256: String, maxBytes: Long, checkWanted: () -> Unit) {
+    val temp = File.createTempFile("depth-download-", ".tmp", target.parentFile)
+    var connection: HttpURLConnection? = null
+    try {
+        val opened = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30000
+            readTimeout = 120000
+            instanceFollowRedirects = true
+        }
+        connection = opened
+        checkWanted()
+        require(opened.responseCode == HttpURLConnection.HTTP_OK) { "Depth model download returned HTTP " + opened.responseCode }
+        require(opened.contentLengthLong in -1L..maxBytes) { "Depth model exceeds the maximum supported download size" }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        opened.inputStream.use { input ->
+            temp.outputStream().buffered().use { output ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    checkWanted()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    size += n
+                    require(size <= maxBytes) { "Depth model download is too large" }
+                    digest.update(buffer, 0, n)
+                    output.write(buffer, 0, n)
+                }
+            }
+        }
+        checkWanted()
+        require(hex(digest.digest()) == sha256) { "Depth model failed its SHA-256 integrity check" }
+        moveAtomically(temp, target)
+    } finally {
+        connection?.disconnect()
+        temp.delete()
+    }
 }
 
 private fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {

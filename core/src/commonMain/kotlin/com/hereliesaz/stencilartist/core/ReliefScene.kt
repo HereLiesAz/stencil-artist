@@ -336,7 +336,7 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
                 for (i in samples.indices) if (guarded[i] && mask[i]) samples[i] = fine[i]
             }
             return ReliefScene(source, ReliefMesh.build(w, h, mask, samples,
-                thickness = LightingParams.SLAB, relief = (light.depthStrength / 10f * light.depthRange).coerceAtMost(1f), reverseDepth = light.reverseDepth),
+                thickness = LightingParams.SLAB, relief = light.depthStrength / 10f * light.depthRange, reverseDepth = light.reverseDepth),
                 smoothShading = light.smoothing > 0f)
         }
     }

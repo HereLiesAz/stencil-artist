@@ -31,9 +31,9 @@ object BarcodeScan {
      * unchanged; whether it is right is for [GtinCheck] to say about the result.
      *
      * The six middle digits are the manufacturer and product numbers with zeros squeezed out, and the
-     * last of the six says where the zeros go: 0, 1 or 2 put three zeros after the third digit
-     * (as the digit's own value stands in), 3 puts five zeros after the third, 4 five after the fourth,
-     * and 5 to 9 put four zeros before that last digit.
+     * last of the six says where they go. For 0, 1 or 2 that digit moves up to follow the first two,
+     * then come four zeros and the other three digits. For 3 the five zeros follow the first three
+     * digits, for 4 they follow the first four, and for 5 to 9 four zeros go just before that last digit.
      */
     fun expandUpcE(upcE: String): String? {
         if (upcE.length != 8 || upcE.any { it !in '0'..'9' }) return null

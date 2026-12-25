@@ -12,6 +12,8 @@ internal object WorkspaceNames {
     fun source(key: String) = SOURCE_PREFIX + key
     /** The projects gallery's index, and per saved version its checkpoint and thumbnail (see [ProjectLibrary]). */
     const val LIBRARY = "library-index"
+    /** Where an index that could not be read is kept before a new one is started over it. */
+    const val LIBRARY_UNREADABLE = "library-index-unreadable"
     fun version(id: String) = "version-$id"
     fun thumb(id: String) = "thumb-$id"
     /** A gallery version whose checkpoint could not be decoded, retained verbatim before the error is reported. */
@@ -26,6 +28,7 @@ internal interface WorkspaceStore {
     suspend fun read(name: String = WorkspaceNames.MAIN): String?
     suspend fun write(name: String, value: String)
     suspend fun delete(name: String)
+    /** The source-image entries only; every other entry has to be read by its name. */
     suspend fun names(): List<String>
 }
 
