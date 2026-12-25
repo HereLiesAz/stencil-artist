@@ -65,6 +65,31 @@ class DiagnosticOverlaysTest {
         assertTrue(DiagnosticOverlays.bridges(solid, 0, 3.0).pixels.all { it == 0 })
     }
 
+    /** A ring round a 12 mm island on a 30 mm sheet, open for two pixels on the given rows. */
+    private fun ringCut(vararg gapRows: Int) = BooleanArray(900) { i ->
+        val x = i % 30; val y = i / 30
+        val ring = x in 8..21 && y in 8..21 && !(x in 9..20 && y in 9..20)
+        ring && !(x in 14..15 && y in gapRows)
+    }
+
+    @Test
+    fun bridgeOverlayColoursTheHoldingStockByLaterCoverage() {
+        val cut = ringCut(8, 21)
+        val stencil = Separation.fromMasks(30, 30, listOf(Sheet(0xFF111111.toInt()), Sheet(0xFFEEEEEE.toInt())),
+            listOf(cut, BooleanArray(900) { it / 30 < 15 }))
+        val pixels = DiagnosticOverlays.bridges(stencil, 0, 30.0).pixels
+        assertEquals(DiagnosticOverlays.BRIDGE_CONCEALED, pixels[8 * 30 + 14])
+        assertEquals(DiagnosticOverlays.BRIDGE_EXPOSED, pixels[21 * 30 + 14])
+        for (i in pixels.indices) if (cut[i]) assertEquals(0, pixels[i], "openings are never coloured")
+    }
+
+    @Test
+    fun aLoneBridgeIsDrawnAsWeak() {
+        val stencil = Separation.fromMasks(30, 30, listOf(Sheet(0xFF111111.toInt())), listOf(ringCut(8)))
+        val pixels = DiagnosticOverlays.bridges(stencil, 0, 30.0).pixels
+        assertEquals(DiagnosticOverlays.BRIDGE_WEAK, pixels[8 * 30 + 14])
+    }
+
     @Test
     fun differenceIsTransparentOnEqualityAndTintsOnlyChangedPixels() {
         val reference = RgbaImage(2, 1, intArrayOf(0xFF000000.toInt(), 0xFF112233.toInt()))

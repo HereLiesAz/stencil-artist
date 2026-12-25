@@ -5,6 +5,9 @@ package com.hereliesaz.stencilartist.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.hereliesaz.stencilartist.core.DepthLighting
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.await
 import kotlin.js.ExperimentalWasmJsInterop
 import kotlin.js.JsAny
@@ -19,22 +22,28 @@ import kotlin.js.Promise
  */
 private fun openSession(url: String, expectedSha256: String): Promise<JsAny> = js(
     """(async () => {
-        if (!globalThis.ort) {
-            await new Promise((resolve, reject) => {
+        // One shared promise: two first loads must not inject the script twice and reset its settings.
+        if (!globalThis.stencilOrt) {
+            globalThis.stencilOrt = new Promise((resolve, reject) => {
                 const script = document.createElement('script');
                 script.src = 'ort/ort.wasm.min.js';
-                script.onload = resolve;
+                script.onload = () => {
+                    globalThis.ort.env.wasm.wasmPaths = new URL('ort/', document.baseURI).href;
+                    globalThis.ort.env.wasm.numThreads = 1;
+                    // Run sessions in a Web Worker: on the page's thread one inference freezes the UI for seconds.
+                    globalThis.ort.env.wasm.proxy = true;
+                    resolve();
+                };
                 script.onerror = () => reject(new Error('ONNX Runtime Web failed to load'));
                 document.head.appendChild(script);
-            });
-            globalThis.ort.env.wasm.wasmPaths = new URL('ort/', document.baseURI).href;
-            globalThis.ort.env.wasm.numThreads = 1;
+            }).catch((error) => { globalThis.stencilOrt = null; throw error; });
         }
+        await globalThis.stencilOrt;
         // A model from a remote host is fetched into memory and checked against its SHA-256 BEFORE
         // ONNX Runtime sees a byte (the Android build does the same, Inference.android.kt). A bundled
         // same-origin model (expectedSha256 empty) is part of the app and is passed by URL.
         if (!expectedSha256) {
-            return await globalThis.ort.InferenceSession.create(url, { executionProviders: ['wasm'] });
+            return await globalThis.ort.InferenceSession.create(new URL(url, document.baseURI).href, { executionProviders: ['wasm'] });
         }
         const maxBytes = 40000000;
         const response = await fetch(url);
@@ -83,7 +92,7 @@ actual fun rememberNeuralModelImporter(
     onError: (String) -> Unit,
 ): (NeuralModelPart) -> Unit {
     val error = androidx.compose.runtime.rememberUpdatedState(onError)
-    return remember { { _: NeuralModelPart -> error.value("Neural ONNX import currently requires Android.") } }
+    return remember { { _: NeuralModelPart -> error.value("Neural ONNX import isn't available on the web. Use the Android or desktop app.") } }
 }
 
 @Composable
@@ -97,7 +106,12 @@ private object WebModelLoader : ModelLoader {
     /** Same digest the Android build pins (Inference.android.kt DEPTH_SHA256): one revision, one file. */
     private const val DEPTH_SHA256 = "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d"
 
-    override suspend fun load(fileName: String): Inference {
+    /** A cancelled wait does not stop a fetch, so the load is shared and every later caller joins it. */
+    private val sessions = SharedLoads<String, Inference>(CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    override suspend fun load(fileName: String): Inference = sessions.get(fileName) { open(fileName) }
+
+    private suspend fun open(fileName: String): Inference {
         val depth = fileName == DepthLighting.MODEL_FILE
         val url = if (depth) DEPTH_URL else "models/$fileName"
         return WebInference(openSession(url, if (depth) DEPTH_SHA256 else "").await())

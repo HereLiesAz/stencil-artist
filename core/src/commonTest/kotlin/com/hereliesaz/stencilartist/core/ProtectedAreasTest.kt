@@ -79,6 +79,15 @@ class ProtectedAreasTest {
         assertTrue(spared.index[centre] != spared.index[0], "protected, the block keeps its own sheet")
     }
 
+    @Test fun oneStrayDepthValueDoesNotHideARealEdge() {
+        val n = 20
+        val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })
+        val depth = FloatArray(n * n) { if (it % n < 10) .3f else .44f }
+        depth[0] = 0f; depth[n * n - 1] = 1f
+        val edge = assertNotNull(ProtectedAreas.depthEdges(image, depth))
+        assertTrue(edge[5 * n + 9] && edge[5 * n + 10], "the step is measured against the subject's spread, not the outliers'")
+    }
+
     @Test fun aDepthJumpIsAnEdgeTheLayersKeep() {
         val n = 20
         val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })

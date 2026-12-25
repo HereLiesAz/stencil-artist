@@ -15,7 +15,7 @@ Use `--url https://hereliesaz.com/stencil-artist/` instead of `--distribution` t
 
 ## Photograph-to-stencil browser acceptance
 
-CI builds the actual Compose Wasm distribution in a separate job from core tests, then serves it on loopback. No deployed site is required. Run the same check locally:
+**CI does not run this check.** The browser artist-workflow job was removed on 2026-12-24. CI builds the Compose Wasm distribution, checks its files and loads it once to look for Content-Security-Policy violations (`tools/tests/csp-check.py`); it clicks nothing. To run the acceptance by hand (no deployed site is required):
 
 ```sh
 ./gradlew :composeApp:wasmJsBrowserDistribution
@@ -24,7 +24,7 @@ python3 -m playwright install --with-deps chromium
 python3 tools/tests/artist-workflow-diagnostic.py --distribution composeApp/build/dist --artifacts build/artist-workflow
 ```
 
-It runs at 1280 × 900 and 390 × 844. On each it draws an erase stroke on the canvas and undoes it, drags the light, applies a look, shows cut risks, then saves every format from the Export sheet. The opaque photograph must produce an isolated multicolour stencil, and the real Save controls must produce a PNG archive, StencilPack with independently recomposited sheets, PDF and whole-piece SVG/DXF/HPGL/G-code. Captures are digital evidence only, not proof of physical cutting or painting. The job uploads screenshots and exports on failure as well as success.
+It runs at 1280 × 900 and 390 × 844. On each it draws an erase stroke on the canvas and undoes it, drags the light, applies a look, shows cut risks, then saves every format from the Export sheet. The opaque photograph must produce an isolated multicolour stencil, and the real Save controls must produce a PNG archive, StencilPack with independently recomposited sheets, PDF and whole-piece SVG/DXF/HPGL/G-code. Captures are digital evidence only, not proof of physical cutting or painting.
 
 ## Native Android acceptance
 

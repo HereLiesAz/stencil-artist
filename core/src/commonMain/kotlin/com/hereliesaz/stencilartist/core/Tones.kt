@@ -14,7 +14,8 @@ object Tones {
      * The [count] - 1 thresholds splitting a 256-bin value histogram into [count] tones: 1-D K-means
      * started at the histogram's evenly spaced quantiles (for three tones: 1/6, 3/6, 5/6), so the
      * same image always gives the same split. A value belongs to tone `i` when it is above
-     * threshold `i - 1` and at or below threshold `i`. Thresholds are strictly increasing.
+     * threshold `i - 1` and at or below threshold `i`. Thresholds are strictly increasing and at most
+     * 254, so the last tone always has a level.
      *
      * Null when the histogram is empty. [count] is limited only by the 256 levels there are to
      * split; that is a property of 8-bit brightness, not of a stencil.
@@ -60,7 +61,7 @@ object Tones {
         val out = IntArray(count - 1)
         for (i in out.indices) {
             val floor = if (i == 0) 0 else out[i - 1] + 1
-            val ceiling = 255 - (out.size - 1 - i)
+            val ceiling = 254 - (out.size - 1 - i)
             out[i] = ((centres[i] + centres[i + 1]) / 2).toInt().coerceIn(floor, ceiling)
         }
         return out

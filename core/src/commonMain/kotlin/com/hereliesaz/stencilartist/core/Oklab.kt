@@ -42,11 +42,11 @@ object Oklab {
         return y * scale
     }
 
-    /** Oklab of the 8-bit sRGB colour [r], [g], [b] written to `out[0..2]` as l, a, b. */
-    internal fun fromRgb(r: Int, g: Int, b: Int, out: DoubleArray) {
-        val lr = linear[r]
-        val lg = linear[g]
-        val lb = linear[b]
+    /** Oklab of the 8-bit sRGB colour [r], [g], [b], with [flare] linear light added, written to `out[0..2]` as l, a, b. */
+    internal fun fromRgb(r: Int, g: Int, b: Int, out: DoubleArray, flare: Double = 0.0) {
+        val lr = linear[r] + flare
+        val lg = linear[g] + flare
+        val lb = linear[b] + flare
         val l = cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
         val m = cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
         val s = cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)

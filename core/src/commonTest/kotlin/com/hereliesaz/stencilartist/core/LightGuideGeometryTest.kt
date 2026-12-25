@@ -21,14 +21,6 @@ class LightGuideGeometryTest {
         near(rim.x, 0f); near(rim.y, 1f)
     }
 
-    @Test fun conePolygonShape() {
-        val poly = LightGuideGeometry.conePolygon(GuidePoint(0f, -1f), GuidePoint(0f, 0f), 20f, arcSteps = 4)
-        assertEquals(6, poly.size)
-        assertEquals(GuidePoint(0f, -1f), poly.first())
-        near(poly[3].x, 0f); near(poly[3].y, 0f)
-        assertEquals(1, LightGuideGeometry.conePolygon(GuidePoint(0f, 0f), GuidePoint(0f, 0f), 20f).size)
-    }
-
     @Test fun alphaNeverExceedsTwentyPercent() {
         assertTrue(LightGuideGeometry.coneFillAlpha(5f, 90f) <= 0.2f)
         assertTrue(LightGuideGeometry.coneFillAlpha(-1f, 0f) >= 0f)

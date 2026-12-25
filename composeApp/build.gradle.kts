@@ -184,12 +184,13 @@ tasks.named<ProcessResources>("desktopProcessResources") {
     from(rootProject.layout.buildDirectory.dir("staged-models")) { into("models") }
     from(rootProject.layout.projectDirectory.file("docs/OnnxRuntime-MIT.txt")) { into("licenses") }
     from(rootProject.layout.projectDirectory.file("docs/Azrienoch-OFL.txt")) { into("licenses") }
+    from(rootProject.layout.projectDirectory.file("docs/Skia-BSD-3.txt")) { into("licenses") }
     dependsOn(rootProject.tasks.named("stageModels"))
 }
 
 // Licences that travel with the web build: the Azrienoch font (SIL OFL 1.1, bundled as a Compose
-// resource) and ONNX Runtime Web (MIT; the npm package ships no licence file, so docs/OnnxRuntime-MIT.txt
-// carries the text) both ship in licenses/.
+// resource), ONNX Runtime Web (MIT; the npm package ships no licence file, so docs/OnnxRuntime-MIT.txt
+// carries the text) and Skia (BSD 3-Clause, inside Skiko) ship in licenses/.
 
 // The service worker's cache version is a hash of every heavy file the build ships, so replacing a
 // model, the ONNX runtime, the zxing reader or the paint catalogue under the same name can never be
@@ -228,6 +229,7 @@ tasks.named<ProcessResources>("wasmJsProcessResources") {
     from(copyOnnxRuntimeWeb) { into("ort") }
     from(rootProject.layout.projectDirectory.file("docs/OnnxRuntime-MIT.txt")) { into("licenses") }
     from(copyZxingWasm) { into("zxing") }
+    from(rootProject.layout.projectDirectory.file("docs/Skia-BSD-3.txt")) { into("licenses") }
     from(rootProject.layout.projectDirectory.file("docs/Azrienoch-OFL.txt")) { into("licenses") }
     // models/ comes from the shared staging task: paints.tsv unless -PpaintsLicenceCleared=false.
     from(rootProject.layout.buildDirectory.dir("staged-models")) { into("models") }

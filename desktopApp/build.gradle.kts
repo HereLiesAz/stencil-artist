@@ -1,4 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractRunDistributableTask
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -30,6 +33,22 @@ val macInstallerVersion: String = installerVersion.split('.').let { (major, mino
     "${maxOf(major.toInt(), 1)}.$minor.$patch"
 }
 
+// The Convey library is Java 21 bytecode and jpackage bundles the runtime of the JDK running this build, so an
+// older one would ship an app that throws UnsupportedClassVersionError at its first number field.
+// Every task that runs or packages the app: run, runRelease, runDistributable, package*, create*Distributable,
+// createRuntimeImage, the KMP and hot-reload run tasks. `verifyJdkGuard` checks this against the task types.
+fun needsJdk21(task: String): Boolean =
+    task.startsWith("run") || task.endsWith("Run") || task.startsWith("hot") || task.startsWith("package") ||
+        (task.startsWith("create") && (task.endsWith("Distributable") || task.endsWith("RuntimeImage")))
+
+tasks.matching { needsJdk21(it.name) }.configureEach {
+    doFirst {
+        check(JavaVersion.current() >= JavaVersion.VERSION_21) {
+            "The desktop app needs JDK 21 or newer; this build runs on ${JavaVersion.current()}."
+        }
+    }
+}
+
 kotlin {
     jvm("desktop")
 
@@ -37,6 +56,10 @@ kotlin {
         getByName("desktopMain").dependencies {
             implementation(project(":composeApp"))
             implementation(compose.desktop.currentOs)
+        }
+        getByName("desktopTest").dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.core)
         }
     }
 }
@@ -160,6 +183,24 @@ compose.desktop {
                 iconFile.set(generateIcons.map { iconDirectory.get().file("stencil-artist.icns") })
             }
         }
+    }
+}
+
+// Fails if a task that runs the app or builds its bundled runtime escapes the JDK 21 guard (CI runs this).
+val verifyJdkGuard by tasks.registering {
+    val appTasks = provider {
+        tasks.names.filter { name ->
+            val type = tasks.named(name).get()
+            type is JavaExec || type is AbstractJPackageTask || type is AbstractRunDistributableTask || type is AbstractJLinkTask
+        }
+    }
+    doLast {
+        val names = appTasks.get()
+        check(listOf("run", "runRelease", "runDistributable", "createReleaseDistributable").all { it in names }) {
+            "The desktop tasks this checks are not all here: $names"
+        }
+        val unguarded = names.filterNot(::needsJdk21)
+        check(unguarded.isEmpty()) { "Tasks without the JDK 21 guard: $unguarded" }
     }
 }
 

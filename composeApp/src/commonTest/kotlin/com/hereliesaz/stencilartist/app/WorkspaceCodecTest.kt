@@ -403,7 +403,7 @@ class WorkspaceCodecTest {
         assertEquals(value.stencil.sourceAdjustments.exposure, decoded.stencil.sourceAdjustments.exposure)
     }
 
-    @Test fun unusableStrokesAreDroppedNotFatal() {
+    @Test fun aStrokeWithAnUnreadableRadiusKeepsADefaultOne() {
         val value = populated()
         val withBadStroke = value.copy(stencil = value.stencil.copy(
             maskStrokes = listOf(MaskStroke(listOf(MaskPoint(1f, 1f)), 3.375f, false))))
@@ -411,7 +411,8 @@ class WorkspaceCodecTest {
         // Corrupt the only mask stroke's radius to NaN: it clamps to a default radius rather than dropping the file.
         tokens[tokens.only("3.375")] = "NaN"
         val decoded = WorkspaceCodec.decode(join(tokens), WorkspaceCodec.encodeSource(image))
-        assertNotNull(decoded.stencil.maskStrokes.firstOrNull())
+        val radius = assertNotNull(decoded.stencil.maskStrokes.singleOrNull()).radius
+        assertTrue(radius.isFinite() && radius > 0f)
     }
 
     @Test fun truncatedInputIsReportedAsCorruptNeverAsASilentPartialRead() {
@@ -474,7 +475,21 @@ class WorkspaceCodecTest {
 
     @Test fun noProtectedAreaWritesNothingExtra() {
         val plain = populated()
-        assertEquals(emptyList(), WorkspaceCodec.decode(WorkspaceCodec.encode(plain, "k"), WorkspaceCodec.encodeSource(image)).stencil.protectStrokes)
+        val encoded = WorkspaceCodec.encode(plain, "k")
+        assertEquals(emptyList(), WorkspaceCodec.decode(encoded, WorkspaceCodec.encodeSource(image)).stencil.protectStrokes)
+        // Protection is a tail: without it the checkpoint ends where one that has it carries on.
+        val stroke = MaskStroke(listOf(MaskPoint(1f, 1f)), 2f, restore = true)
+        val guarded = WorkspaceCodec.encode(plain.copy(stencil = plain.stencil.copy(protectStrokes = listOf(stroke))), "k")
+        assertTrue(guarded.startsWith(encoded) && guarded.length > encoded.length)
+    }
+
+    @Test fun aHandOrderedPaletteSurvivesAndAnAutomaticOrderWritesNothing() {
+        val plain = populated().let { it.copy(stencil = it.stencil.copy(colorParams = it.stencil.colorParams.copy(keepColorOrder = false))) }
+        val ordered = plain.copy(stencil = plain.stencil.copy(colorParams = plain.stencil.colorParams.copy(keepColorOrder = true)))
+        val blob = WorkspaceCodec.encodeSource(image)
+        assertTrue(WorkspaceCodec.decode(WorkspaceCodec.encode(ordered, "k"), blob).stencil.colorParams.keepColorOrder)
+        assertEquals(false, WorkspaceCodec.decode(WorkspaceCodec.encode(plain, "k"), blob).stencil.colorParams.keepColorOrder)
+        assertTrue(WorkspaceCodec.encode(ordered, "k").startsWith(WorkspaceCodec.encode(plain, "k")))
     }
 
     @Test fun aCropLargerThanThePictureIsHeldToIt() {

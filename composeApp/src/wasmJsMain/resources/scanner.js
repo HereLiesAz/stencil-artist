@@ -13,7 +13,7 @@
   'use strict';
 
   const RETAIL_BD = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
-  const RETAIL_ZX = ['EAN-13', 'EAN-8', 'UPC-A', 'UPC-E'];
+  const RETAIL_ZX = ['EAN13', 'EAN8', 'UPCA', 'UPCE'];
   /** Decode at most this often (about 8 frames a second): a barcode does not need more, a phone's battery does. */
   const FRAME_MS = 125;
   /** Frames are scaled down so their long edge is no more than this before decoding. */
@@ -71,7 +71,7 @@
       decode: async (canvas, context) => {
         const image = context.getImageData(0, 0, canvas.width, canvas.height);
         const found = await zxing.readBarcodes(image, { formats: RETAIL_ZX, tryHarder: true, maxNumberOfSymbols: 1 });
-        return found.filter((r) => r.isValid !== false && r.text).map((r) => ({ text: r.text, upcE: r.format === 'UPC-E' }));
+        return found.filter((r) => r.isValid !== false && r.text).map((r) => ({ text: r.text, upcE: r.format === 'UPCE' }));
       },
     };
   }

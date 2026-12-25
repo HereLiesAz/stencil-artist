@@ -45,6 +45,7 @@ import compose.conveyance.foundation.ConveyOutcome
 import compose.conveyance.foundation.ConveyReversal
 import compose.conveyance.foundation.ConveyReversalState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -62,13 +63,20 @@ internal fun ProjectsGallery(
     onBack: () -> Unit,
     onFailure: (String) -> Unit,
     onHelp: () -> Unit,
+    /** Outlives this screen. */
+    deletes: CoroutineScope,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var changes by remember { mutableIntStateOf(0) }
+    var unreadable by remember { mutableStateOf(false) }
     val entries by produceState<List<ProjectEntry>?>(null, library, revision, changes) {
-        value = try { library.entries() } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Throwable) { onFailure("Couldn't read saved versions: ${describeFailure(error)}"); emptyList() }
+        value = try { library.entries().also { unreadable = false } } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Throwable) {
+            unreadable = true
+            onFailure("Couldn't read saved versions: ${describeFailure(error)}")
+            emptyList()
+        }
     }
     Column(Modifier.fillMaxSize().background(scheme.background).padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
         // Three short rows rather than one long one: Back and Help on the first, the title, then the Hero and Save,
@@ -90,6 +98,8 @@ internal fun ProjectsGallery(
         val list = entries
         when {
             list == null -> Hint("Loading…")
+            // Not the same as having none: saying so would tell the person their work is gone.
+            unreadable -> Hint("The list of saved versions is unreadable. Nothing has been deleted.")
             list.isEmpty() -> Hint("No saved versions yet. Save one from the studio and it appears here.")
             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                 items(list.size, key = { list[it].id }) { i ->
@@ -97,9 +107,17 @@ internal fun ProjectsGallery(
                     key(entry.id) {
                         VersionRow(library, entry,
                             onOpen = { onOpenVersion(entry) },
-                            onRename = { name -> scope.launch { library.rename(entry.id, name); changes++ } },
-                            onDelete = {
+                            onRename = { name ->
                                 scope.launch {
+                                    try { library.rename(entry.id, name) }
+                                    catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (error: Throwable) { onFailure("Couldn't rename ${entry.name}: ${describeFailure(error)}") }
+                                    changes++
+                                }
+                            },
+                            onDelete = {
+                                // On the app's scope: leaving the gallery must not cancel a delete already under way.
+                                deletes.launch {
                                     try { library.delete(entry.id) }
                                     catch (cancelled: CancellationException) { throw cancelled }
                                     catch (error: Throwable) { onFailure("Couldn't delete ${entry.name}: ${describeFailure(error)}") }

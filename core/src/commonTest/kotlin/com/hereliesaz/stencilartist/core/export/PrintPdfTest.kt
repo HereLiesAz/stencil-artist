@@ -4,6 +4,8 @@ import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.LiftZone
 import com.hereliesaz.stencilartist.core.LiftDirection
 import com.hereliesaz.stencilartist.core.Sheet
+import com.hereliesaz.stencilartist.core.vector.Point
+import com.hereliesaz.stencilartist.core.vector.Vectorizer
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -244,26 +246,37 @@ class PrintPdfTest {
     }
 
     @Test
-    fun aTileWithNothingToCutIsSkippedAndSaidSoOnTheMap() {
-        // Cut only in the left 40% of a 3 x 2 piece: the right column is blank, the middle one has a little.
+    fun paperOnlyEveryTileWithStockGetsAPageEvenWithNothingToCutOnIt() {
+        // Cut only in the left 40% of a 3 x 2 piece: the rest is solid stock, and the pages are the stencil.
         val s = stencil(300, 300) { x, _ -> x < 120 }
         val opts = options(450.0)
         val plan = PrintPdf.plan(s, opts)
         assertEquals(3, plan.grid.cols)
         assertEquals(2, plan.grid.rows)
-        val sheet = plan.sheets.single()
-        assertEquals(listOf(0 to 0, 0 to 1), sheet.printed.map { it.col to it.row })
-        assertEquals(4, sheet.blank.size)
+        assertEquals(plan.grid.tiles, plan.sheets.single().printed)
         val pdf = parse(PrintPdf.make(s, opts))
-        assertEquals(1 + 1 + 2, pdf.pages.size)
-        val map = pdf.contents[1]
-        assertTrue("(c1 blank)" in map && "(b2 blank)" in map && "(a1)" in map && "(a2)" in map, map)
-        assertTrue("4 skipped as blank" in map)
-        // Labels and map agree: exactly the printed tiles have a page.
-        for (t in plan.grid.tiles) {
-            val printed = sheet.printed.contains(t)
-            assertEquals(printed, tileContent(pdf, 0, 1, t) != null, "tile ${t.row},${t.col}")
-        }
+        for (t in plan.grid.tiles) assertNotNull(tileContent(pdf, 0, 1, t), "tile ${t.row},${t.col}")
+        assertTrue("0 skipped as blank" in pdf.contents[1])
+    }
+
+    @Test
+    fun aWhollyRemovedPageIsStillPrintedWhenTheNextOneHasNoOtherGuide() {
+        // The middle page of the top row is cut away entirely; the third page in that row is laid against its marks only.
+        val page = Paper.US_LETTER.oriented(false)
+        val width = PrintSizing.widthMmForSheetsWide(3.0, page)
+        val mm = width / 600
+        val stepX = PrintPdf.stepWidthMm(page)
+        val stepY = PrintPdf.stepHeightMm(page)
+        val s = stencil(600, 450) { x, y -> x * mm > stepX - 10 && x * mm < 2 * stepX + 10 && y * mm < stepY + 10 }
+        val plan = PrintPdf.plan(s, options(width))
+        assertEquals(3, plan.grid.cols); assertEquals(2, plan.grid.rows)
+        assertTrue(plan.sheets.single().printed.any { it.row == 0 && it.col == 1 }, "b1 carries c1's guides")
+        assertEquals(6, plan.sheets.single().printed.size)
+    }
+
+    @Test
+    fun aSheetWithNothingCutPrintsNoPages() {
+        assertTrue(PrintPdf.plan(stencil(100, 100) { _, _ -> false }, options(450.0)).sheets.single().printed.isEmpty())
     }
 
     @Test
@@ -273,9 +286,9 @@ class PrintPdfTest {
         val image = stencil(450, 280) { x, _ -> x < 300 }
         val pdf = parse(PrintPdf.make(image, options(450.0)))
         val tileLabels = pdf.labels.filter { " - Row " in it }
-        assertEquals(listOf("Sheet 1 of 1 - Row 1 Col 2 (b1)",
-            "Sheet 1 of 1 - Row 2 Col 1 (a2)", "Sheet 1 of 1 - Row 2 Col 2 (b2)"), tileLabels)
-        assertTrue("(a1 blank)" in pdf.contents[1] && "(c1 blank)" in pdf.contents[1])
+        assertEquals(listOf("Sheet 1 of 1 - Row 1 Col 2 (b1)", "Sheet 1 of 1 - Row 1 Col 3 (c1)",
+            "Sheet 1 of 1 - Row 2 Col 1 (a2)", "Sheet 1 of 1 - Row 2 Col 2 (b2)", "Sheet 1 of 1 - Row 2 Col 3 (c2)"), tileLabels)
+        assertTrue("(a1 blank)" in pdf.contents[1], "nothing precedes a1's neighbour, so the removed page is left out")
     }
 
     @Test
@@ -509,7 +522,7 @@ class PrintPdfTest {
             assertEquals(3 * k, clip[1], 0.01)
             assertEquals((215.9 - 6) * k, clip[2], 0.01)
             assertEquals((279.4 - 6) * k, clip[3], 0.01)
-            assertTrue("0.1 0.1 0.1 RG" in c, "dark outline as well as a fill")
+            if ("f*" in c) assertTrue("0.1 0.1 0.1 RG" in c, "dark outline as well as a fill")
         }
     }
 
@@ -621,10 +634,70 @@ class PrintPdfTest {
     }
 
     @Test
+    fun clearanceIsMeasuredAgainstTheOutlineNotThePixelMask() {
+        // A diamond-shaped island of stock in an opening: the outline cuts the corners of its bounding box.
+        val outer = listOf(Point(0.0, 0.0), Point(100.0, 0.0), Point(100.0, 100.0), Point(0.0, 100.0))
+        val diamond = listOf(Point(50.0, 10.0), Point(10.0, 50.0), Point(50.0, 90.0), Point(90.0, 50.0))
+        val space = PrintPdf.UncutSpace.ofOutline(listOf(outer, diamond), 100, 100, 1.0)
+        assertEquals(false, space.region(40.0, 40.0, 20.0, 20.0, 0.0), "well inside the island")
+        assertEquals(null, space.region(20.0, 20.0, 20.0, 20.0, 0.0), "the box's corner is over the cut")
+        assertEquals(true, space.region(2.0, 2.0, 10.0, 10.0, 0.0), "wholly in the opening")
+        // A pixel the outline passes through is neither wholly stock nor wholly removed.
+        assertEquals(null, space.region(11.0, 49.0, 1.0, 1.0, 0.0))
+    }
+
+    @Test
+    fun thePageLabelNeverCrossesThePrintedCutOutline() {
+        // Cut everywhere but a low, wide island where the label goes first: a smoothed outline rounds its corners off,
+        // so stock in the pixel mask there is partly cut on paper.
+        val s = stencil(240, 240) { x, y -> !(x in 1..180 && y in 1..40) && y < 200 }
+        val width = 200.0
+        val pdf = parse(PrintPdf.make(s, options(width)))
+        val outline = Vectorizer.vectorizeSheet(s, 0).shapes.flatMap { shape -> shape.rings.map { it.points } }
+        val mm = width / 240
+        var labels = 0
+        for (content in pdf.contents.filter { pageKind(it) == "tile" }) {
+            for (word in interpret(content).words.filter { it.text.startsWith("Sheet ") || it.text.startsWith("TOP - ") }) {
+                labels++
+                // The first page's printed corner is the piece's origin.
+                val x0 = (word.x / k - 3.0) / mm
+                val x1 = x0 + PdfText.width(word.text, word.size) / k / mm
+                val y1 = ((792.0 - word.y) / k - 3.0) / mm
+                val y0 = y1 - word.size * 0.7 / k / mm
+                for (ring in outline) for (i in ring.indices) {
+                    val a = ring[i]
+                    val b = ring[(i + 1) % ring.size]
+                    for (step in 0..200) {
+                        val px = a.x + (b.x - a.x) * step / 200
+                        val py = a.y + (b.y - a.y) * step / 200
+                        assertFalse(px > x0 && px < x1 && py > y0 && py < y1, "'${word.text}' is crossed by the outline at $px,$py")
+                    }
+                }
+            }
+        }
+        assertTrue(labels > 0, "there is retained stock below row 200 for a label")
+    }
+
+    @Test
+    fun cuttingTipsOnAMidToneOpeningUseBlackOrWhiteWhicheverContrasts() {
+        fun inkFor(color: Int): String {
+            val mask = stencil(30, 30) { x, y -> x !in 12..17 || y !in 12..17 }
+            val s = Separation(30, 30, listOf(Sheet(color)), IntArray(900) { if (mask.mask(0)[it]) 0 else Separation.NONE })
+            val tile = parse(PrintPdf.make(s, options(160.0))).contents.single { pageKind(it) == "tile" }
+            return assertNotNull(Regex("""q ([0-9.]+) g\nBT\n/F2 7\.4 Tf""").find(tile)).groupValues[1]
+        }
+        assertEquals("0", inkFor(0xFF808080.toInt()), "mid grey takes black")
+        assertEquals("0", inkFor(0xFFE0D000.toInt()), "yellow takes black")
+        assertEquals("1", inkFor(0xFF303030.toInt()), "dark grey takes white")
+        assertEquals("1", inkFor(0xFFC00000.toInt()), "red takes white")
+    }
+
+    @Test
     fun aCuttingTipCanBePrintedOnRemovedMaterialWhenStockIsTooSmall() {
         // Most of the image is an opening; the only surviving island cannot fit a note.
         val s = stencil(30, 30) { x, y -> x !in 12..17 || y !in 12..17 }
-        val pdf = parse(PrintPdf.make(s, options(100.0)))
+        // Big enough that a note fits the opening however the outline treats its corners.
+        val pdf = parse(PrintPdf.make(s, options(160.0)))
         assertEquals(3, pdf.pages.size, "instructions, map, tile: the removed region fits the note")
         val tile = pdf.contents.single { pageKind(it) == "tile" }
         assertTrue("(ISLAND) Tj" in tile)

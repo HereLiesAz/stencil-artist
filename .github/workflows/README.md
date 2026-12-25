@@ -14,7 +14,6 @@ A grey unknown badge means no recorded outcome. No logs are stored in this READM
 | Android GitHub Release | Central | [![Latest outcome](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-github-release.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-github-release.yml&view=run) |
 | Android Play Release | Central | [![Latest outcome](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-play-release.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-play-release.yml&view=run) |
 | CI | Local | [![Latest outcome](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fci.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fci.yml&view=run) |
-| Depth model comparison | Local | [![Latest outcome](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fdepth-model-comparison.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fdepth-model-comparison.yml&view=run) |
 | GitHub Pages Deploy | Central | [![Latest outcome](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fgithub-pages-deploy.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fgithub-pages-deploy.yml&view=run) |
 
 <!-- central-workflow-outcomes:end -->

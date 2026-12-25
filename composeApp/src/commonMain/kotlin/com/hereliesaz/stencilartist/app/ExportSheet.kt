@@ -98,8 +98,9 @@ internal class ExportController(
             } catch (cancelled: CancellationException) {
                 exporting = null
                 throw cancelled
-            } catch (error: Exception) {
-                state.fail("$label export failed: " + (error.message ?: "unknown error"))
+            } catch (error: Throwable) {
+                // Throwable: running out of memory is an Error, and must not leave exports disabled.
+                state.fail("$label export failed: " + describeFailure(error))
                 exporting = null
             }
         }
@@ -119,8 +120,8 @@ internal class ExportController(
                 else sharer.share(file, current)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
-                state.fail("$label sharing failed: " + (error.message ?: "unknown error"))
+            } catch (error: Throwable) {
+                state.fail("$label sharing failed: " + describeFailure(error))
             } finally {
                 exporting = null
             }
@@ -271,7 +272,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     ExportFormat.PRINT -> {
                         SizeSection(state, ui)
                         PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) },
-                            onDraft = recordPrintDraft)
+                            onDraft = recordPrintDraft, only = only)
                     }
                     ExportFormat.CUTTER -> {
                         SizeSection(state, ui)

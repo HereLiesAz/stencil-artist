@@ -1,8 +1,9 @@
 # Privacy Policy for Stencil Artist
 
-Effective Date: December 2, 2026
+Effective Date: December 25, 2026
 
-Stencil Artist ("the App") turns images into stencil layers. It has an Android app and a web app. The
+Stencil Artist ("the App") turns images into stencil layers. It has an Android app, a desktop app
+(Windows, macOS, Linux) and a web app. The
 developer runs no server for the App and receives no data from it. The App does, however, contact a few
 third-party services, described below. This policy is written from the App's source code; where something
 could not be verified, it says so.
@@ -10,19 +11,24 @@ could not be verified, it says so.
 ## 1. Your images and stencils stay on your device
 - Background removal, colour separation, depth lighting, 3D preview and every export run on your device
   (on the web, in your browser). The App never uploads your photos or stencils.
-- Your current work is saved locally so it survives a restart: in app-private storage on Android, and in
-  your browser's IndexedDB on the web. Settings and the barcodes you teach the App are kept in Android
-  SharedPreferences or the browser's localStorage.
+- Your current work is saved locally so it survives a restart: in app-private storage on Android, in
+  your user data folder on desktop (`%LOCALAPPDATA%\StencilArtist`,
+  `~/Library/Application Support/StencilArtist` or `~/.local/share/stencil-artist`), and in your browser's
+  IndexedDB on the web. Settings and the barcodes you teach the App are kept in Android
+  SharedPreferences, in that desktop folder, or in the browser's localStorage.
 - There is no account, no analytics or advertising SDK, and no tracking in the App.
 
 ## 2. Network connections the App makes
-1. **Depth model download (Hugging Face).** The first time you use depth lighting, the App downloads a
-   depth model (about 27 MB, Depth Anything V2 Small, a pinned revision) from `huggingface.co`; the
-   download may be redirected to a Hugging Face content-delivery host. Hugging Face and its network
-   providers can see your IP address and that request, under their own privacy policy. The App checks the
-   file's SHA-256 before using it. No image data is sent. The model is then kept on the device (Android) or
-   in the browser cache (web).
-2. **Update check (Android builds installed outside Google Play).** On launch, the App uses the
+1. **Depth model download (Hugging Face).** With the default settings ("Remove background" and depth
+   assistance both on), **the first time you open a picture that has no transparency** the App downloads a
+   depth model (about 27 MB, Depth Anything V2 Small, a pinned revision) from `huggingface.co`; you do not
+   have to turn on any depth feature for this. It is also downloaded, if not already kept, the first time
+   you use depth lighting, 3D relief or depth painting. The download may be redirected to a Hugging Face
+   content-delivery host. Hugging Face and its network providers can see your IP address and that request,
+   under their own privacy policy. The App checks the file's SHA-256 before using it. No image data is
+   sent. The model is then kept on the device (Android), in your user cache folder (desktop) or in the
+   browser cache (web). If the download fails, the App carries on without depth.
+2. **Update check (Android builds installed outside Google Play; the desktop app has none).** On launch, the App uses the
    `aznavrail-updates` library, which, by inspection of the compiled library, requests GitHub's public
    release API (`api.github.com/repos/HereLiesAz/stencil-artist/releases/latest`) to see whether a newer
    version exists. GitHub can see your IP address and that request. We could not verify from its code
@@ -36,6 +42,7 @@ could not be verified, it says so.
    caches the app and models in your browser for offline use.
 
 ## 3. Camera (barcode scanning)
+- The desktop app does not use a camera: you type the barcode.
 - The camera is used only after you tap to scan a spray-can barcode, and only while scanning. The
   Android app asks for camera permission at that point; a browser asks the same way. Frames are decoded
   on your device and are not saved or sent by the App. You can type a barcode instead.
@@ -51,7 +58,10 @@ could not be verified, it says so.
 ## 4. Files and permissions
 - You choose photos with the system picker, and export through the system share or save dialogs. The App
   does not request broad storage access.
-- Android permissions: Internet (for the downloads above) and Camera (optional, for scanning).
+- Android permissions: Internet (for the downloads above), Camera (optional, for scanning) and Network
+  state (`ACCESS_NETWORK_STATE`). The App's own manifest does not ask for the last one; it is added by
+  bundled libraries (ONNX Runtime and Google ML Kit's data transport declare it). It lets a library see
+  whether and how the device is connected. The desktop app asks for no permissions.
 
 ## 5. Android backup
 Android may back up app data to your Google account or transfer it to a new device. The App excludes the

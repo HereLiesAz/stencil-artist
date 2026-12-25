@@ -52,11 +52,11 @@ interface ModelLoader {
     suspend fun load(fileName: String): Inference
 }
 
-/** This platform's [ModelLoader]: ONNX Runtime on Android, ONNX Runtime Web in the browser. */
+/** This platform's [ModelLoader]: ONNX Runtime on Android and desktop, ONNX Runtime Web in the browser. */
 @Composable
 expect fun rememberModelLoader(): ModelLoader
 
-/** Stroke geometry sources available in Android's construction panel. */
+/** Where brush geometry comes from. The neural ones are offered where [ModelLoader.supportsNeuralStrokes] (Android and desktop). */
 enum class StrokeEngine(val label: String) {
     PROCEDURAL("Procedural"), TRANSFORMER("Paint Transformer"), COMPOSITIONAL("Compositional painter")
 }

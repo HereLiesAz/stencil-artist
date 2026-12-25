@@ -76,7 +76,7 @@ class WorkspacePersistenceTest {
     @Test fun anUnreadableCheckpointIsKeptBeforeAnythingOverwritesIt() = runBlocking<Unit> {
         val store = MemoryWorkspaceStore()
         store.entries[WorkspaceNames.MAIN] = "garbage that is not a checkpoint"
-        assertFailsWith<CorruptWorkspace> { loadWorkspace(store) }
+        assertTrue(assertFailsWith<RestoreFailed> { loadWorkspace(store) }.overwritable)
         assertEquals("garbage that is not a checkpoint", store.entries[WorkspaceNames.UNREADABLE])
         // The next autosave replaces the main entry but not the kept copy.
         WorkspaceSaver(store).save(snapshot(image(4)))
@@ -88,8 +88,52 @@ class WorkspacePersistenceTest {
         val store = MemoryWorkspaceStore()
         WorkspaceSaver(store).save(snapshot(image(5)))
         store.entries.keys.filter { it.startsWith(WorkspaceNames.SOURCE_PREFIX) }.forEach { store.entries.remove(it) }
-        assertFailsWith<CorruptWorkspace> { loadWorkspace(store) }
+        assertTrue(assertFailsWith<RestoreFailed> { loadWorkspace(store) }.overwritable)
         assertNotNull(store.entries[WorkspaceNames.UNREADABLE])
+    }
+
+    @Test fun aKeptUnreadableCheckpointKeepsItsImage() = runBlocking<Unit> {
+        val store = MemoryWorkspaceStore()
+        WorkspaceSaver(store).save(snapshot(image(6)))
+        val kept = WorkspaceNames.source(WorkspaceCodec.sourceKey(image(6)))
+        store.entries[WorkspaceNames.UNREADABLE] = store.entries.getValue(WorkspaceNames.MAIN).dropLast(3)
+        WorkspaceSaver(store).save(snapshot(image(7)))
+        WorkspaceSaver(store).save(snapshot(image(8)))
+        assertNotNull(store.entries[kept], "the backup's picture survives pruning")
+    }
+
+    @Test fun aBackupFromAnUnknownVersionKeepsItsImage() = runBlocking<Unit> {
+        val store = MemoryWorkspaceStore()
+        val header = "stencil-workspace/99"
+        val key = "7x7-feed"
+        store.write(WorkspaceNames.source(key), "blob")
+        store.write(WorkspaceNames.MAIN, "${header.length}:$header${key.length}:$key")
+        assertFailsWith<RestoreFailed> { loadWorkspace(store) }
+        val saver = WorkspaceSaver(store)
+        saver.save(snapshot(image(1)))
+        saver.save(snapshot(image(2)))
+        assertNotNull(store.read(WorkspaceNames.source(key)))
+        assertNull(store.read(WorkspaceNames.source(WorkspaceCodec.sourceKey(image(1)))), "pruning still ran")
+    }
+
+    @Test fun aFailedReadDoesNotClaimACopyWasKept() = runBlocking<Unit> {
+        val failing = object : WorkspaceStore by MemoryWorkspaceStore() {
+            override suspend fun read(name: String): String? = error("disk")
+        }
+        val failure = assertFailsWith<RestoreFailed> { loadWorkspace(failing) }
+        assertEquals(false, failure.wasRead)
+        assertEquals(false, failure.overwritable, "autosave must not write over what could not be read")
+        assertTrue("copy" !in restoreMessage(failure))
+    }
+
+    @Test fun anImageIsNotOpenedWhenTheCurrentWorkCannotBeKept() = runBlocking<Unit> {
+        var replaced = false
+        var said: String? = null
+        replaceWork(keep = { error("full") }, onFailed = { said = it }) { replaced = true }
+        assertEquals(false, replaced)
+        assertNotNull(said)
+        replaceWork(keep = {}, onFailed = {}) { replaced = true }
+        assertTrue(replaced)
     }
 
     @Test fun nothingSavedIsNotAnError() = runBlocking<Unit> {

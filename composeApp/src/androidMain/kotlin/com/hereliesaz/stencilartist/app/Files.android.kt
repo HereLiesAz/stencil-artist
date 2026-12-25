@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -39,6 +41,29 @@ private fun deleteStale(directory: File, keep: Set<String> = emptySet()) {
     val cutoff = System.currentTimeMillis() - STALE_AFTER_MS
     directory.listFiles()?.forEach { if (it.name !in keep && it.lastModified() < cutoff) it.delete() }
 }
+
+/**
+ * Replaces the whole of a chosen document. "wt" truncates: the plain default may not, which leaves the end of
+ * a longer file that was there before after the new bytes.
+ */
+internal fun overwriteDocument(open: (mode: String) -> OutputStream?, source: InputStream) {
+    val out = open("wt") ?: error("Could not open the chosen document")
+    out.use { source.copyTo(it) }
+}
+
+/**
+ * Writes the stashed export [bytes] into the document the user chose; returns why it failed, or null. A failed write
+ * removes the document the system had already created ([deleteDocument]). The stash goes either way.
+ */
+internal fun writeExport(bytes: File, meta: File, open: (mode: String) -> OutputStream?, deleteDocument: () -> Unit): Throwable? =
+    runCatching {
+        check(bytes.isFile) { "The export was no longer available" }
+        bytes.inputStream().use { overwriteDocument(open, it) }
+    }.exceptionOrNull().also {
+        if (it != null) runCatching(deleteDocument)
+        bytes.delete()
+        meta.delete()
+    }
 
 @Composable
 actual fun rememberFileSaver(): FileSaver {
@@ -170,15 +195,11 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
                     return@launch
                 }
                 val failure = withContext(Dispatchers.IO) {
-                    runCatching {
-                        check(bytesFile.isFile) { "The export was no longer available" }
-                        val out = context.contentResolver.openOutputStream(uri) ?: error("Could not open the chosen document")
-                        out.use { stream -> bytesFile.inputStream().use { it.copyTo(stream) } }
-                    }.exceptionOrNull().also {
-                        // A failed write must not leave the empty document the system already created.
-                        if (it != null) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                        bytesFile.delete(); metaFile.delete()
-                    }
+                    writeExport(
+                        bytesFile, metaFile,
+                        open = { mode -> context.contentResolver.openOutputStream(uri, mode) },
+                        deleteDocument = { DocumentsContract.deleteDocument(context.contentResolver, uri) },
+                    )
                 }
                 if (failure is CancellationException) throw failure
                 if (live) waiting?.onResult?.invoke(failure == null)
@@ -224,10 +245,9 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
                     clipData = ClipData.newRawUri(file.name, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                // A stencil made from a picture GraffitiXR sent goes straight back to it, no chooser; if it cannot take
-                // it (not installed any more), or the picture came from somewhere else, the usual chooser opens, where
-                // GraffitiXR is one of the choices.
-                // GraffitiXR opens only a Graffux .fux, so only that goes straight back to it.
+                // A Graffux project made from a picture GraffitiXR sent goes straight back to it, no chooser. GraffitiXR
+                // opens only .fux, so a StencilPack never does. If it cannot take it (not installed any more), or the
+                // picture came from somewhere else, the usual chooser opens.
                 if (IncomingShare.fromGraffitiXr && file.name.endsWith(".fux")) {
                     val direct = Intent(send).setPackage(IncomingShare.GRAFFITIXR)
                     try {
