@@ -183,7 +183,13 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
         private val el = radians(light.elevation)
         private val direction = V(cos(az) * cos(el), -sin(az) * cos(el), sin(el)).unit()
         private val positional = light.kind != SceneLightKind.DIRECTIONAL
-        private val position = V(direction.x * light.distance, direction.y * light.distance, direction.z * light.distance)
+        /** [SceneLight.distance], or further when a tall relief would reach the lamp: it must stay in front of
+         * everything its shadow camera sees. */
+        private val distance = if (!positional) light.distance
+            else max(light.distance, (world.maxOfOrNull { it.dot(direction) } ?: 0f) + LAMP_CLEARANCE)
+        /** A lamp moved back is turned up to match, so it lights the scene origin as brightly as before. */
+        private val power = light.intensity * (distance / light.distance) * (distance / light.distance)
+        private val position = V(direction.x * distance, direction.y * distance, direction.z * distance)
         private val aim = (V(light.targetX, light.targetY, light.targetZ) - position).unit()
         private val coneOuter = cos(radians(light.cone))
         private val coneInner = cos(radians(light.cone * .8f))
@@ -216,7 +222,7 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
         private fun project(p: V): P {
             val z = p.dot(direction)
             if (!positional) return P(p.dot(right), -p.dot(up), z)
-            val d = light.distance - z
+            val d = distance - z
             check(d > 0f) { "Geometry must be in front of the positional shadow camera" }
             return P(p.dot(right) / d, -p.dot(up) / d, 1f / d)
         }
@@ -227,13 +233,13 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
         fun direct(p: V, normal: V): Float {
             if (!positional) return max(0f, normal.dot(direction)) * light.intensity
             val delta = position - p
-            val distance = delta.length()
-            if (distance < .0001f) return 0f
-            val toward = V(delta.x / distance, delta.y / distance, delta.z / distance)
+            val reach = delta.length()
+            if (reach < .0001f) return 0f
+            val toward = V(delta.x / reach, delta.y / reach, delta.z / reach)
             val coneGain = if (light.kind == SceneLightKind.SPOT) {
                 ((-toward.dot(aim) - coneOuter) / (coneInner - coneOuter)).coerceIn(0f, 1f)
             } else 1f
-            return max(0f, normal.dot(toward)) * light.intensity * coneGain / (distance * distance)
+            return max(0f, normal.dot(toward)) * power * coneGain / (reach * reach)
         }
 
         /** Percentage-closer filtering with receiver-plane depth correction at each texel centre.
@@ -243,7 +249,7 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
          * approximation, not area-light transport. Near-singular projections use the centre depth. */
         fun visibility(p: V, normal: V): Float {
             val depth = buffer ?: return 1f
-            if (positional && light.distance - p.dot(direction) <= 0f) return 1f
+            if (positional && distance - p.dot(direction) <= 0f) return 1f
             val q = fit(project(p))
             val denominator = if (positional) normal.dot(p - position) else -normal.dot(direction)
             val inverse = if (abs(denominator) > .0001f) 1f / (denominator * scale) else 0f
@@ -276,6 +282,8 @@ class ReliefScene private constructor(private val source: RgbaImage, private val
     companion object {
         private const val SHADOW_SIZE = 512
         private const val SHADOW_BIAS = .004f
+        /** Scene units kept between a positional lamp and the nearest geometry towards it. */
+        private const val LAMP_CLEARANCE = .25f
 
         /** Occupy every grid cell containing any visible source pixel, averaging only its visible
          * depth samples. This preserves the final pixel silhouette even at reduced mesh resolution;

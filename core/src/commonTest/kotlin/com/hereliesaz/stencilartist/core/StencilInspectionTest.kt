@@ -137,6 +137,32 @@ class StencilInspectionTest {
     }
 
     @Test
+    fun islandsHungOffAWeaklyHeldIslandDoNotCountAsItsSupport() {
+        // 1 mm per pixel. A firmly held ring; inside it block B, with C and D each hung off B by two 5 mm links,
+        // and B tied to the ring by one 1 mm thread. Everything B, C and D weigh goes through that thread.
+        val n = 200
+        val cut = BooleanArray(n * n) { i ->
+            val x = i % n; val y = i / n
+            var open = x in 6..193 && y in 6..193
+            if (x in 20..179 && y in 20..179 && !(x in 32..167 && y in 32..167)) open = false
+            val spots = (0 until 8).map { 24 + it * 18 }
+            if (spots.any { x in it until it + 5 } && (y in 6..19 || y in 180..193)) open = false
+            if (spots.any { y in it until it + 5 } && (x in 6..19 || x in 180..193)) open = false
+            if (x in 85..114 && y in 85..114) open = false
+            if ((x in 44..76 || x in 123..155) && y in 80..120) open = false
+            if ((x in 77..84 || x in 115..122) && (y in 87..91 || y in 108..112)) open = false
+            if (x == 99 && y in 32..84) open = false
+            open
+        }
+        val a = StencilInspection.assessIslands(cut, n, n, n.toDouble())
+        for ((x, y) in listOf(99 to 99, 60 to 100, 140 to 100)) {
+            val island = a.islands[a.body[y * n + x]]
+            assertTrue(!island.anchored && island.safety < StencilInspection.SAFETY_HOPELESS, "at $x,$y safety is ${island.safety}")
+        }
+        assertTrue(a.islands[a.body[25 * n + 99]].safety >= StencilInspection.SAFETY_OK, "the ring itself is firmly held")
+    }
+
+    @Test
     fun holdingForceFollowsPosterboardStatics() {
         val board = Posterboard()
         val up = BridgeSupport(1.0, 0.0, -5.0)

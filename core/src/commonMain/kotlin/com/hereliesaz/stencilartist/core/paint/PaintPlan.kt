@@ -82,7 +82,8 @@ object PaintPlan {
      */
     fun paramsFor(base: ColorParams, layers: List<PaintLayer>): ColorParams {
         require(layers.isNotEmpty()) { "a stencil needs at least one layer" }
-        return base.copy(sheets = layers.size, colors = layers.map { it.color })
+        // Cans are matched, not placed by hand, so the chosen paint order applies to them.
+        return base.copy(sheets = layers.size, colors = layers.map { it.color }, keepColorOrder = false)
     }
 
     /**

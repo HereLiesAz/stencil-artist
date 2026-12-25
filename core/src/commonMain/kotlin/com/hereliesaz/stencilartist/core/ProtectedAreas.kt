@@ -37,23 +37,32 @@ object ProtectedAreas {
      * Depth informs the stencil's edges: where depth jumps (the edge of a nose, a jaw against the neck, a hand over
      * a sleeve) the layer edge belongs to the picture, so smoothing and closing must not round it off. Marks every
      * visible pixel within one step of a depth jump of at least [JUMP] of the subject's near-to-far spread (2nd to 98th
-     * percentile, so one stray value cannot set the threshold). Null when there is no such jump, or no spread to
-     * measure against.
+     * percentile, so one stray value cannot set the threshold). A near object under 2% of the subject on a flat
+     * background falls outside that spread; then steps of at least [MIN_SPREAD] count, where two neighbouring pairs
+     * make the same step (a lone stray pixel has no such run). Null when there is no edge either way.
      */
     fun depthEdges(source: RgbaImage, depth: FloatArray, width: Int = source.width, jump: Float = JUMP): BooleanArray? {
         require(depth.size == source.pixels.size) { "Depth doesn't match the image" }
         val h = depth.size / width
         val (lo, hi) = DepthLighting.robustRange(source, depth) ?: return null
         val spread = hi - lo
-        if (spread < MIN_SPREAD) return null
-        val step = jump * spread
+        val flat = spread < MIN_SPREAD
+        val step = if (flat) MIN_SPREAD else jump * spread
         fun visible(i: Int) = source.pixels[i] ushr 24 != 0
+        // The step from i to j, and the same one beside it (offset by [along]) on either side.
+        fun jumps(i: Int, j: Int) = visible(i) && visible(j) && kotlin.math.abs(depth[j] - depth[i]) >= step
+        fun runs(i: Int, j: Int, along: Int, before: Boolean, after: Boolean): Boolean {
+            val rising = depth[j] > depth[i]
+            fun same(o: Int) = jumps(i + o, j + o) && (depth[j + o] > depth[i + o]) == rising
+            return (before && same(-along)) || (after && same(along))
+        }
         val onEdge = BooleanArray(depth.size)
         for (y in 0 until h) for (x in 0 until width) {
             val i = y * width + x
             if (!visible(i)) continue
-            fun differs(j: Int) = visible(j) && kotlin.math.abs(depth[j] - depth[i]) >= step
-            if ((x + 1 < width && differs(i + 1)) || (y + 1 < h && differs(i + width))) {
+            val right = x + 1 < width && jumps(i, i + 1) && (!flat || runs(i, i + 1, width, y > 0, y + 1 < h))
+            val down = y + 1 < h && jumps(i, i + width) && (!flat || runs(i, i + width, 1, x > 0, x + 1 < width))
+            if (right || down) {
                 onEdge[i] = true
                 if (x + 1 < width && visible(i + 1)) onEdge[i + 1] = true
                 if (y + 1 < h && visible(i + width)) onEdge[i + width] = true

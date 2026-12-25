@@ -21,7 +21,8 @@ there is no hex. Rows are sorted by brand, line, name, finish and code, so the o
 
 A transparent, translucent, clear or glaze paint gets no colour value, whatever its source says: what
 it looks like depends on what is under it, so it must never be matched as an opaque colour (sources
-give some of them #ffffff). The row stays, for search and barcodes.
+give some of them #ffffff). The row stays, for search and barcodes. Products whose own names do not say so, but
+whose maker data sheet does, are listed in SEE_THROUGH_CODES.
 
 The build fails on a malformed hex, a gtin whose GS1 check digit is wrong, a gtin on two rows (a UPC-A
 and its EAN-13 form are the same number), or two rows with the same catalogue key
@@ -42,6 +43,12 @@ HEX = re.compile(r"[0-9a-f]{6}")
 SOURCE_LETTER = {"official": "o", "sampled": "s"}
 #: Words in a line, finish or name that say the paint does not cover.
 SEE_THROUGH = re.compile(r"\b(transp(arent|\.)?|translucent|clear|glaze|varnish|frosted glass)(?!\w)", re.IGNORECASE)
+
+#: (brand, code) of paints that do not cover although no word of theirs says so.
+SEE_THROUGH_CODES = {
+    ("Rust-Oleum", "267028"),  # Specialty Matte Finish: "a clear protective coating" (technical data SPC-33)
+    ("Rust-Oleum", "214944"),  # Specialty Reflective Spray: "a semitransparent finish" (technical data SPC-20)
+}
 
 #: What each brand's data came from, beyond the hosts the rows cite. Written to the notice.
 BRAND_NOTES = {
@@ -95,7 +102,7 @@ def convert(row, where):
         sys.exit(f"{where}: hex and hex_source disagree in {brand} / {line} / {name}")
     source = SOURCE_LETTER[row["hex_source"]] if hex_value else ""
     finish = clean(row.get("finish"))
-    if SEE_THROUGH.search(" | ".join((line, finish, name))):
+    if SEE_THROUGH.search(" | ".join((line, finish, name))) or (brand, code) in SEE_THROUGH_CODES:
         hex_value = source = ""
     gtin = row.get("gtin") or ""
     if gtin and not gtin_ok(gtin):

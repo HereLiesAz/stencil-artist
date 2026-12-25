@@ -6,8 +6,8 @@ enum class SceneLightKind { DIRECTIONAL, POINT, SPOT }
 /**
  * Independent scene emitter. Azimuth is clockwise from image-right, elevation is measured toward
  * the source camera (negative is behind the solid). Positional emitters orbit the scene origin at
- * [distance] image-relative units; the minimum distance keeps the whole bounded relief in front of
- * their shadow camera. [targetX], [targetY], [targetZ] are scene-space spot aim coordinates.
+ * [distance] image-relative units, or further when a tall relief would otherwise reach them (their
+ * brightness at the origin unchanged). [targetX], [targetY], [targetZ] are scene-space spot aim coordinates.
  * [color] is opaque RGB; [softness] is a shadow-map filter radius in texels, not physical emitter size.
  */
 data class SceneLight(

@@ -23,7 +23,7 @@ class RealCatalogueTest {
         assertEquals(3479, catalogue.cans.size)
         assertEquals(12, catalogue.brands.size)
         assertEquals(text.lineSequence().count { it.isNotEmpty() && !it.startsWith("#") }, catalogue.cans.size)
-        assertEquals(2030, catalogue.cans.count { it.rgb != null })
+        assertEquals(2028, catalogue.cans.count { it.rgb != null })
         assertEquals(79, catalogue.cans.count { it.hexSource == HexSource.SAMPLED })
         assertEquals(1821, catalogue.cans.count { it.gtin != null })
         assertEquals(1670, catalogue.cans.mapNotNull { it.rgb }.toSet().size)
