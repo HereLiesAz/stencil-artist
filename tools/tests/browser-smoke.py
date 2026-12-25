@@ -19,25 +19,27 @@ from PIL import Image
 from playwright.sync_api import sync_playwright, expect
 
 
-def control(page, name):
+def control(page, name, last=False):
     """Resolve one visible real control, without relying on screen coordinates."""
     # Every control exercised here is a real Compose Button or OutlinedButton.
     # Do not choose a text fallback based on an instantaneous count: modal removal
     # and stage navigation rebuild the accessibility tree asynchronously.
+    # Some Compose trays expose both a wrapper and its nested button with the same
+    # accessible name. In those cases the first match is the hidden wrapper.
     # The five studio tools are tabs (Role.Tab), sheet swatches are radios, everything else a button.
-    return (
+    matches = (
         page.get_by_role("button", name=name, exact=True)
         .or_(page.get_by_role("tab", name=name, exact=True))
         .or_(page.get_by_role("radio", name=name, exact=True))
-        .first
     )
+    return matches.last if last else matches.first
 
 
-def click(page, name, timeout=30000):
+def click(page, name, timeout=30000, last=False):
     """Click a control that Compose may rebuild under the pointer: retry until the live node takes it."""
     from playwright.sync_api import Error as PlaywrightError
     for attempt in range(6):
-        node = control(page, name)
+        node = control(page, name, last=last)
         try:
             node.wait_for(state="visible", timeout=timeout)
             node.click(force=True, timeout=5000)
@@ -46,6 +48,16 @@ def click(page, name, timeout=30000):
             if attempt == 5:
                 raise
             page.wait_for_timeout(500)
+
+
+def scroll_view_choices(page):
+    """Scroll Compose's custom verticalScroll view menu with a real wheel gesture."""
+    # Compose Web's verticalScroll container is not reliably scrolled by DOM
+    # scroll_into_view_if_needed(). Hover a visible chip inside that container,
+    # then send the same wheel input a user would use to reveal lower choices.
+    control(page, "View orbit", last=True).hover()
+    page.mouse.wheel(0, 900)
+    control(page, "View paint progression", last=True).wait_for(state="visible", timeout=10000)
 
 
 def wait_ready(page, timeout=120000):
@@ -195,7 +207,8 @@ def smoke(browser, url, width, height, directory, profile=False):
         views = page.get_by_role("button", name="Views", exact=True)
         views.last.wait_for(state="visible")
         views.last.click(force=True)
-        click(page, "View paint progression")
+        scroll_view_choices(page)
+        click(page, "View paint progression", last=True)
         click(page, "Sheet 1 of 2")
         click(page, "Compare views")
         click(page, "Light tool")
