@@ -29,7 +29,7 @@ private val THIRD_PARTY = listOf(
     "zxing-wasm, web barcode fallback" to "MIT (zxing-cpp: Apache License 2.0)",
     "Google ML Kit barcode scanning (Android)" to "Google ML Kit terms (not open source)",
     "Kotlin, coroutines, Compose (incl. Desktop), Material 3, AndroidX, CameraX" to "Apache License 2.0",
-    "Skiko and Skia (desktop graphics)" to "Apache License 2.0 / BSD 3-Clause",
+    "Skiko and Skia (desktop and web graphics)" to "Apache License 2.0 / BSD 3-Clause",
     "Java runtime in the desktop installers (OpenJDK)" to "GPL v2 with the Classpath Exception",
     "Convey design system" to "Apache License 2.0",
     "AzNavRail updates" to "Apache License 2.0",
