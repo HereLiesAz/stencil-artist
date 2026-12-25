@@ -578,3 +578,114 @@ User: the light's cone can't be scaled as one; it must grow across and down sepa
 - [x] Codec: optional second tail (four floats), nothing before it changes.
 - [x] Light tray: Light (Intensity, Depth range, Detail), Beam; the rest behind Groups (Protect detail, Adjust image, Fine tuning, Depth editor) and Advanced (views, 3D scene, original light).
 - [ ] Verify in CI; on a device, the pad and the tray.
+
+## Glee audit fixes (2026-12-25)
+User: every finding gets fixed. Each fix carries a regression test where one can exist.
+
+### Fix first: wrong output or lost work
+
+| # | Finding | Where | Mark | Fix |
+|---|---|---|---|---|
+| 1 | Every vector export (PDF, SVG, DXF, HPGL, G-code) slices corners off the cut shape; a square becomes an octagon and islands near a frame fall outside it. Found twice, independently. | `CORE/vector/Vectorizer.kt:14`, `vector/Smooth.kt:21` | R ✓ | Default `smoothing = 0`, or cap the corner cut at ~0.5 px. Update the tests that assert the chamfer; regenerate goldens. |
+| 2 | Autosave deletes the source image behind the "unreadable" backup: `names()` returns only `source-*`, so the backup list is always empty. | `APP/WorkspacePersistence.kt:78` | R ✓ | Read the backup entry by name. |
+| 3 | An unreadable gallery index is treated as empty; the next save overwrites version 1 and prunes every older image. | `APP/ProjectLibrary.kt:55` | R | Refuse to save over an unreadable index, or back it up. |
+| 4 | "Couldn't keep the previous work" is erased at once and the work is replaced anyway. | `APP/App.kt:304` | R ✓ | Abort the open. |
+| 5 | A shared image on cold start can be overwritten by the workspace restore. | `APP/App.kt:224`, `:314` | T | Accept incoming images only once `ready`. |
+| 6 | Android: a recreated activity imports the shared picture again, replacing edits. | `androidApp/.../MainActivity.kt:17` | T | `accept(intent)` only when `savedInstanceState == null`. |
+| 7 | Two or more linked islands always score as failing (0.1 N), so the planner cuts needless bridges. | `CORE/StencilInspection.kt:343` | R | Credit support from anchored ends. |
+| 8 | The island planner can throw and lose the whole stencil (about 1 in 40–80k random inputs). | `CORE/IslandPlanner.kt:226`, `:665` | R | Compare against `renderedBefore` in `lossError`. |
+| 9 | Island correction and brush styling both ignore protected areas. | `CORE/IslandPlanner.kt:355`, `StrokeStyler.kt:38` | T | Pass `protect` through. |
+| 10 | Paper-only printing drops pages that are solid stock; a later page can lose its only alignment marks. | `CORE/export/PrintPdf.kt:571` | R | Print every tile that contains stock. |
+| 11 | The page label prints across a cut and disappears. | `CORE/export/PrintPdf.kt:982`, `:1177` | R | Test clearance against the exported outline. |
+| 12 | Transparent red, green and black paints are catalogued as `#ffffff`. | `models/paints.tsv:828`, `:1586` | R | Drop or exclude transparent, clear and glaze colours in `build.py`. |
+
+### Broken controls and feedback
+
+| Finding | Where | Mark |
+|---|---|---|
+| Drag-to-reorder layers does nothing in Colour mode (the default); the separator re-sorts. Swatch, sheet and lock indices then disagree. | `CORE/ColorSeparator.kt:217`, `APP/PaintPanel.kt:1018` | R |
+| In Check, long-press or drag on "Paint colours" remakes all cuts and drops late colours. | `APP/ToolTrays.kt:613` | T |
+| Top-bar layer swatches almost vanish on phones (32 dp at 360 dp wide). | `APP/App.kt:510` | T (computed) |
+| Spray-can mode: top bar shows the wrong layers; "Lock sheet 5" cannot switch on. | `APP/App.kt:487` | T |
+| Locks do not stop moves through, or count cuts past, a locked sheet. | `APP/StencilState.kt:1052` | R |
+| Tapping the already-selected engine chip discards late paint assignments. | `APP/StencilState.kt:126` | R |
+| Manual cut brush silently does nothing after a late recolour. | `APP/StencilState.kt:695` | T |
+| After a failed generation the canvas says "Making the stencil…" forever. | `APP/App.kt:1313` | T |
+| Errors and confirmations never show outside the studio. | `APP/App.kt:1319` | T |
+| Repeated messages are suppressed for 2 minutes. | `APP/App.kt:624` | T |
+| Depth painting stays active after lighting is switched off. | `APP/ToolTrays.kt:280` | T |
+| "Marked areas are washed on the picture" is false in the default view. | `APP/ToolTrays.kt:339` | T |
+| Protect brush is 1 px after a restart. | `APP/App.kt:1435` | T |
+| Print page count ignores "All sheets". | `APP/PrintAndSheets.kt:292` | T |
+| Android Back is unhandled; it leaves the app from any overlay. | app-wide | T |
+| Tapping a top-bar swatch does nothing visible in four tools. | `APP/App.kt:491` | T |
+| Cutting tips are about 1.3:1 contrast on mid-grey sheets. | `CORE/export/PrintPdf.kt:1021` | R |
+| Identical-looking near-blacks are labelled "approximate match". | `CORE/paint/ShoppingList.kt:9` | R |
+| Bridge diagnostic overlay is always blank (inverted condition). Ticked done in `docs/UNIFIED_STENCIL_STUDIO.md` P6.4, P7.5. | `CORE/DiagnosticOverlays.kt:78` | R ✓ |
+| Gallery rename: no error handling, no lock. | `APP/ProjectsGallery.kt:100`, `ProjectLibrary.kt:67` | T/P |
+| **Disputed:** deleting a version then leaving the gallery. One agent traced that it is not deleted; another ran a replica and saw it delete. Test on the app. | `APP/ProjectsGallery.kt:142` | P |
+
+### Platform
+
+| Finding | Where | Mark |
+|---|---|---|
+| Desktop "Share Graffux project" always fails (`.stencilpack` only). | `composeApp/src/desktopMain/.../Files.desktop.kt:44` | T ✓ |
+| The "came from GraffitiXR" flag outlives the picture; an unrelated project is sent there with no chooser. | `androidMain/.../IncomingShare.kt:25` | T |
+| Any edit during the first depth download discards it; web starts duplicate fetches and leaks sessions. | `APP/StencilState.kt:1246` | T |
+| "Depth range 0" still shades depth edges. | `CORE/DepthLighting.kt:128` | R (arithmetic) |
+| A failed export with an `Error` disables exports until restart. | `APP/ExportSheet.kt:101` | R |
+| A transient background-removal failure is never retried and its warning vanishes. | `APP/StencilState.kt:1346` | T |
+| A failed checkpoint read claims a backup that was not made. | `APP/WorkspacePersistence.kt:28` | T |
+| Neural model import demands exact hashes and cites conversion instructions that are not in the tree. | `androidMain/.../Inference.android.kt:77` | T |
+| PWA likely fails offline after one visit (no `.wasm` precached). | `wasmJsMain/resources/sw.js:22` | P |
+| Desktop exit gives the last save a fixed 400 ms. | `desktopApp/.../Main.kt:37` | P |
+| A PNG's own transparency is overwritten by the cut-out mask. | `CORE/Saliency.kt:84` | P |
+
+### Build, CI, claims, legal
+
+| Finding | Where | Mark |
+|---|---|---|
+| `main` failed its last 7 completed CI runs; releases still published. | GitHub Actions | R ✓ |
+| `README.md` says the latest `main` run passed on 2026-12-02. | `README.md:9` | ✓ |
+| No CI job compiles the web app or checks its artifacts. | `.github/workflows/ci.yml` | T |
+| CI reports "no paint catalogue" for an APK that ships it. | `ci.yml:100`, `tools/ci/assert-public-artifacts.sh:9` | R |
+| Promised desktop installers have never appeared in a release. | `README.md:355` | R |
+| Play publishing has failed 6 times running; latest cause is in the central workflow repo. | GitHub Actions | R |
+| Privacy policy: the 27 MB depth model downloads on any opaque photo, not only on using depth lighting. | `PRIVACY_POLICY.md:19` | T |
+| Missing notices: ONNX Runtime (APK), Skia (web). | `NOTICE` | R |
+| `LICENSE` grants end users no right to run released builds. | `LICENSE` | P (legal judgement) |
+| Emulator gate reads exports before they finish writing (flaky). | `tools/tests/android-artist-workflow.py:169` | P |
+| Unpinned pip in a job with `id-token: write`; second local workflow. | `.github/workflows/depth-model-comparison.yml:19` | T |
+| `environment.yml` publishes a local Windows user path in a public repo. | `environment.yml:7` | R |
+| Catalogue build does not enforce the promised barcode uniqueness. | `tools/catalogue/build.py:119` | T |
+
+### Tests that cannot catch what they claim
+
+- No test drives `StencilState.open`, restore, edit or autosave.
+- `PipelineOrderTest`, `ScrubRoomTest`: compare source text, not behaviour.
+- `VectorizerTest`, `SmoothTest`: assert the corner slicing (finding 1).
+- `DiagnosticOverlaysTest`, `SheetReorderTest`: pass with a blank overlay.
+- `PrintPdfTest` label test checks the mask, not the printed path; `PrintMountTest` dot test covers a branch production never takes (the white dots are never visible).
+- `DepthLightingTest` beam test passes with no beam.
+- `service-worker-cache.mjs`: still passes with offline fallbacks removed.
+
+### Rot
+
+- Stale comments: `PaintCatalogue.kt:24`, `BarcodeScan.kt:34`, `ProtectedAreas.kt:75`, `ProjectLibrary.kt:21`, `StencilState.kt:661` and `:1047`, `StencilInspection.kt:376`, `Tones.kt:59`, `Tutorial.kt:37`, `androidApp/build.gradle.kts:21` and `:69`, `README.md:157`.
+- `tasks/todo.md` disagrees with the tree at lines 59, 220, 413, 441, 449, 511.
+- `tasks/lessons.md` still demands a blocking loading modal; `todo.md` E7 records its removal as deliberate.
+- Unused: `state.preview`, `coneHalfAngleDeg`, `conePolygon`, `heightNormals`, 11 LFS pointers under `model-conversion-progress/`.
+
+### Not verified
+
+- No Compose UI, Android device, browser, or full Gradle build was run. Nothing was printed or loaded into cutter software.
+- Slice 5 ran no Kotlin: Gradle failed dependency verification offline, and auto mode blocked a retry with verification off.
+- `core` JVM tests and the 144 host tests passed in scratch copies (other agents' runs).
+
+### Work split
+- [ ] A: core separation and geometry
+- [ ] B: core export, paint, catalogue, depth/relief maths
+- [ ] C: app common code (state, persistence, UI)
+- [ ] D: platform code (Android, desktop, web)
+- [ ] E: build, CI, docs, licences, tools
+- [ ] Integrate, full test run, draft PR, CI
