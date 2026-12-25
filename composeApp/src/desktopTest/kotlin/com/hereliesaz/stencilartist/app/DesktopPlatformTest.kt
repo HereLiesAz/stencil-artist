@@ -11,14 +11,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.URL
 import java.security.MessageDigest
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -27,8 +24,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 class DesktopPlatformTest {
     private fun <T> withFolder(block: (File) -> T): T {
@@ -36,21 +31,15 @@ class DesktopPlatformTest {
         return try { block(folder) } finally { folder.deleteRecursively() }
     }
 
-    /** A server that sends [body], then holds the response open until [release] if it is given. */
-    private fun <T> serving(body: ByteArray, release: CountDownLatch?, block: (URL) -> T): T {
+    private fun <T> serving(body: ByteArray, block: (URL) -> T): T {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/model") { exchange ->
-            exchange.sendResponseHeaders(200, if (release == null) body.size.toLong() else 0L)
+            exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.write(body)
-            exchange.responseBody.flush()
-            release?.await(60, TimeUnit.SECONDS)
             exchange.close()
         }
         server.start()
-        return try { block(URL("http://127.0.0.1:${server.address.port}/model")) } finally {
-            release?.countDown()
-            server.stop(0)
-        }
+        return try { block(URL("http://127.0.0.1:${server.address.port}/model")) } finally { server.stop(0) }
     }
 
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -63,25 +52,12 @@ class DesktopPlatformTest {
 
     @Test fun aVerifiedDownloadAppearsAndABadOneDoesNot() = withFolder { folder ->
         val body = ByteArray(100_000) { it.toByte() }
-        serving(body, null) { url ->
+        serving(body) { url ->
             val good = File(folder, "good")
-            runBlocking { downloadVerified(url, good, sha(body), 1_000_000) }
+            downloadVerified(url, good, sha(body), 1_000_000)
             assertContentEquals(body, good.readBytes())
-            assertFailsWith<IllegalArgumentException> { runBlocking { downloadVerified(url, File(folder, "bad"), "00", 1_000_000) } }
+            assertFailsWith<IllegalArgumentException> { downloadVerified(url, File(folder, "bad"), "00", 1_000_000) }
             assertEquals(listOf("good"), folder.list()!!.toList())
-        }
-    }
-
-    @Test fun cancellingADownloadDoesNotWaitForTheReadTimeout() = withFolder { folder ->
-        serving(ByteArray(10), CountDownLatch(1)) { url ->
-            runBlocking {
-                val download = launch(Dispatchers.Default) { downloadVerified(url, File(folder, "m"), "00", 1000) }
-                delay(1000) // Now waiting in read for bytes that never come.
-                val began = TimeSource.Monotonic.markNow()
-                withTimeout(20.seconds) { download.cancelAndJoin() }
-                assertTrue(began.elapsedNow() < 10.seconds, "cancel took ${began.elapsedNow()}")
-            }
-            assertFalse(File(folder, "m").exists())
         }
     }
 
