@@ -8,7 +8,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Package visibility (Android 11+): GraffitiXR sends a picture here, and this app sends the finished
-         StencilPack straight back to it. -->
+         Graffux project (.fux) straight back to it. -->
     <queries>
         <package android:name="com.hereliesaz.graffitixr" />
     </queries>

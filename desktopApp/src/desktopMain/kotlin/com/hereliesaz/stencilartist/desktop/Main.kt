@@ -1,6 +1,8 @@
 package com.hereliesaz.stencilartist.desktop
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -11,13 +13,9 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.hereliesaz.stencilartist.app.App
 import com.hereliesaz.stencilartist.app.DesktopLifecycle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.awt.Dimension
 import javax.imageio.ImageIO
-
-/** How long the app is given to write pending work after the window's close button, before the process ends. */
-private const val SAVE_GRACE_MS = 400L
 
 /** The desktop entry point. Everything on screen is [App], shared with Android and the web. */
 fun main() = application {
@@ -29,13 +27,16 @@ fun main() = application {
             }
         }.getOrNull()
     }
+    var closing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Window(
         onCloseRequest = {
-            // Saving is debounced; ask for it now, give the write a moment, then leave.
-            DesktopLifecycle.notifyBackground()
-            scope.launch {
-                delay(SAVE_GRACE_MS)
-                exitApplication()
+            // Saving is debounced; ask for it now and leave once it is written.
+            if (!closing) {
+                closing = true
+                scope.launch {
+                    DesktopLifecycle.saveBeforeExit()
+                    exitApplication()
+                }
             }
         },
         title = "Stencil Artist",
