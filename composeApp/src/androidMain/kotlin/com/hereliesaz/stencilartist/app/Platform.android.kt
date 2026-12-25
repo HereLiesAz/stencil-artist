@@ -32,7 +32,10 @@ actual fun rememberImagePicker(onPicked: (RgbaImage) -> Unit, onError: (String) 
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val image = withContext(Dispatchers.IO) { runCatching { decode(context, uri) }.getOrNull() }
-            if (image != null) picked.value(image) else failed.value("Couldn't open that image.")
+            if (image != null) {
+                IncomingShare.forgetOrigin()
+                picked.value(image)
+            } else failed.value("Couldn't open that image.")
         }
     }
     return { launcher.launch("image/*") }
@@ -47,7 +50,7 @@ actual fun rememberIncomingImage(onPicked: (RgbaImage) -> Unit, onError: (String
     LaunchedEffect(shared) {
         if (shared == null) return@LaunchedEffect
         val image = withContext(Dispatchers.IO) { runCatching { decode(context, shared) }.getOrNull() }
-        IncomingShare.consume()
+        IncomingShare.consume(opened = image != null)
         if (image != null) picked.value(image) else failed.value("Couldn't open that image.")
     }
 }

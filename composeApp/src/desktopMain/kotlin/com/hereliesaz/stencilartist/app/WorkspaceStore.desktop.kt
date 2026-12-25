@@ -24,8 +24,10 @@ private class DesktopWorkspaceStore(private val directory: File) : WorkspaceStor
         workspaceFileLock.withLock { fileFor(name).takeIf { it.isFile }?.readBytes()?.decodeToString() }
     }
 
-    override suspend fun write(name: String, value: String) = withContext(Dispatchers.IO) {
-        workspaceFileLock.withLock { writeAtomically(fileFor(name), value.encodeToByteArray()) }
+    override suspend fun write(name: String, value: String) = DesktopLifecycle.writing {
+        withContext(Dispatchers.IO) {
+            workspaceFileLock.withLock { writeAtomically(fileFor(name), value.encodeToByteArray()) }
+        }
     }
 
     override suspend fun delete(name: String) = withContext(Dispatchers.IO) {
