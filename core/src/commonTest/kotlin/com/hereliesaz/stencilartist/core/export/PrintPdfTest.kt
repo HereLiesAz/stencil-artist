@@ -679,6 +679,39 @@ class PrintPdfTest {
     }
 
     @Test
+    fun thePageLabelKeepsClearOfAnOutlineThatLeavesThePixelMask() {
+        // The slanted sides of a diamond are pixel staircases; the printed outline runs straight along the outer
+        // corners of their steps, over pixels the mask keeps. The label must be measured from that line.
+        val s = stencil(240, 240) { x, y -> y < 200 && abs(x - 20) + abs(y - 60) <= 106 }
+        val width = 200.0
+        val pdf = parse(PrintPdf.make(s, options(width)))
+        val outline = Vectorizer.vectorizeSheet(s, 0).shapes.flatMap { shape -> shape.rings.map { it.points } }
+        val mm = width / 240
+        // In pixels: the label's 1 mm buffer, the text's 0.5 mm inset from its box, and one whole pixel.
+        val clear = 1.5 / mm + 1.0 - 1e-6
+        val words = pdf.contents.filter { pageKind(it) == "tile" }.take(1).flatMap { interpret(it).words }
+            .filter { it.text.startsWith("Sheet ") || it.text.startsWith("TOP - ") }
+        assertTrue(words.isNotEmpty())
+        for (word in words) {
+            // The first page's printed corner is the piece's origin.
+            val x0 = (word.x / k - 3.0) / mm
+            val x1 = x0 + PdfText.width(word.text, word.size) / k / mm
+            val y1 = ((792.0 - word.y) / k - 3.0) / mm
+            val y0 = y1 - word.size * 0.7 / k / mm
+            for (ring in outline) for (i in ring.indices) {
+                val a = ring[i]
+                val b = ring[(i + 1) % ring.size]
+                for (step in 0..2000) {
+                    val px = a.x + (b.x - a.x) * step / 2000
+                    val py = a.y + (b.y - a.y) * step / 2000
+                    assertFalse(px > x0 - clear && px < x1 + clear && py > y0 - clear && py < y1 + clear,
+                        "'${word.text}' is too near the outline at $px,$py")
+                }
+            }
+        }
+    }
+
+    @Test
     fun cuttingTipsOnAMidToneOpeningUseBlackOrWhiteWhicheverContrasts() {
         fun inkFor(color: Int): String {
             val mask = stencil(30, 30) { x, y -> x !in 12..17 || y !in 12..17 }

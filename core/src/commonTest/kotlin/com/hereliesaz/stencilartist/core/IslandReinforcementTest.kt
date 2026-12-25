@@ -160,3 +160,44 @@ class IslandLendingFitTest {
         assertEquals(0, plan.reinforcedBridges + plan.widenedBridges)
     }
 }
+
+/** One correction can build on another; the colour shift is measured from the finished picture, so shifts never add up. */
+class IslandAccumulatedShiftTest {
+    private fun grey(v: Int) = Sheet((0xFF shl 24) or (v shl 16) or (v shl 8) or v)
+
+    /** A 1 px square ring from [lo] to [hi] with a 2 px gap at [gap] on one side. */
+    private fun ring(lo: Int, hi: Int, side: Char, gap: Int) = BooleanArray(900) { i ->
+        val x = i % 30; val y = i / 30
+        val open = when (side) {
+            'T' -> y == lo && x in gap..gap + 1
+            'B' -> y == hi && x in gap..gap + 1
+            'L' -> x == lo && y in gap..gap + 1
+            else -> x == hi && y in gap..gap + 1
+        }
+        x in lo..hi && y in lo..hi && !(x in lo + 1 until hi && y in lo + 1 until hi) && !open
+    }
+
+    private fun assertWithinShift(separation: Separation) {
+        val before = separation.render()
+        // Repair itself refuses (throws) a change beyond the allowed shift.
+        val plan = IslandPlanner.repair(separation, minimumBridgePixels = 2, physicalWidthMm = 30.0)
+        assertTrue(plan.reinforcedBridges + plan.widenedBridges > 0)
+        val after = plan.separation.render()
+        for (i in before.indices) {
+            val d = (before[i] and 255) - (after[i] and 255)
+            assertTrue(3 * d * d <= IslandPlanner.ADAPT_SHIFT, "pixel $i moved by $d")
+        }
+    }
+
+    @Test
+    fun revealingTheSheetBelowIsJudgedAgainstWhatThePixelShowed() {
+        assertWithinShift(Separation.fromMasks(30, 30, listOf(grey(0x4E), grey(0x24), grey(0x32)),
+            listOf(BooleanArray(900) { true }, ring(9, 20, 'T', 17), ring(8, 21, 'R', 11))))
+    }
+
+    @Test
+    fun lendingOnIsJudgedAgainstWhatThePixelShowed() {
+        assertWithinShift(Separation.fromMasks(30, 30, listOf(grey(0x4E), grey(0x40), grey(0x24)),
+            listOf(ring(8, 21, 'R', 10), ring(9, 20, 'T', 11), ring(7, 22, 'R', 19))))
+    }
+}

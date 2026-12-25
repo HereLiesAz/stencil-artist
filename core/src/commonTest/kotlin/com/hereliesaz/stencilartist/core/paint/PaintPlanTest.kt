@@ -140,6 +140,13 @@ class PaintPlanTest {
     }
 
     @Test
+    fun aHandMadeSheetOrderDoesNotCarryOverToCans() {
+        val layers = Selection(listOf(pink, blue)).distinctColours()
+        val params = PaintPlan.paramsFor(ColorParams(sheets = 2, colors = listOf(BLUE, PINK), keepColorOrder = true), layers)
+        assertEquals(false, params.keepColorOrder)
+    }
+
+    @Test
     fun cansOfOneColourAreReportedAsOneLayer() {
         assertEquals(
             listOf("Montana Cans Shock Pink and Loop Colors Pink Fantasy are the same colour: one layer."),

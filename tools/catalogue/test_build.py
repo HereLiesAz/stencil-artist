@@ -18,6 +18,11 @@ class SeeThroughPaints(unittest.TestCase):
             out = build.convert(row(**change), "test")
             self.assertEqual(("", ""), (out["hex"], out["src"]), change)
 
+    def test_no_colour_for_products_their_data_sheet_calls_see_through(self):
+        for code in ("267028", "214944"):
+            out = build.convert(row(brand="Rust-Oleum", code=code, hex="#ffffff"), "test")
+            self.assertEqual(("", ""), (out["hex"], out["src"]), code)
+
     def test_opaque_paints_keep_their_colour(self):
         for name in ("Red", "Frostbite", "Transport Yellow", "Pure White"):
             self.assertEqual("ff0000", build.convert(row(name=name), "test")["hex"], name)

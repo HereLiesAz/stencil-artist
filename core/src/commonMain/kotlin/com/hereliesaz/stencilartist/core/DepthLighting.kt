@@ -283,7 +283,9 @@ object DepthLighting {
     fun relight(image: RgbaImage, depth: FloatArray, params: LightingParams, protect: BooleanArray? = null): RgbaImage {
         require(protect == null || protect.size == image.pixels.size) { "the protected area is not the picture's size" }
         require(depth.size == image.pixels.size) { "Depth doesn't match the image" }
-        if (!params.enabled || params.depthStrength == 0f || params.depthRange == 0f || depth.isEmpty()) return image
+        if (!params.enabled || depth.isEmpty()) return image
+        // With no depth there is no new shading, but a beam still lights its pool on the flat picture.
+        if (!params.beamed && (params.depthStrength == 0f || params.depthRange == 0f)) return image
         return relightPrepared(image, smoothedDepth(image, depth, params, protect), params)
     }
 

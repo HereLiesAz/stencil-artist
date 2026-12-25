@@ -44,4 +44,4 @@ Where each brand's data came from (hosts cited by its rows):
 - Rust-Oleum: www.rustoleum.com
     Maker catalogue pages (SKU as code, sheen as finish, hex, UPC where listed). Only aerosol sizes were kept, by a heuristic that may misclassify a few rows.
 
-Rows: 3479. With a colour value: 2030 (79 sampled). With a barcode: 1821.
+Rows: 3479. With a colour value: 2028 (79 sampled). With a barcode: 1821.

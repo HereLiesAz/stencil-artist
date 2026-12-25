@@ -76,6 +76,20 @@ class ReliefSceneTest {
     }
 
     @Test
+    fun aTallReliefNeverPassesAPointOrSpotLight() {
+        val source = RgbaImage(8, 8, IntArray(64) { 0xFFFFFFFF.toInt() })
+        val depth = FloatArray(64) { if (it % 8 in 3..4) 1f else 0f }
+        for (kind in listOf(SceneLightKind.POINT, SceneLightKind.SPOT)) for (elevation in listOf(-90f, 0f, 50f, 90f))
+            for (distance in listOf(1.5f, 4f)) for ((strength, range) in listOf(7f to 3f, 10f to 20f)) for (reverse in listOf(false, true)) {
+                val light = frontal.copy(depthStrength = strength, reverseDepth = reverse, smoothing = 0f,
+                    lights = listOf(SceneLight(kind = kind, elevation = elevation, distance = distance, intensity = 4f))).withDepthRange(range)
+                val scene = ReliefScene.prepare(source, depth, light)
+                scene.renderSource(light)
+                scene.renderOrbit(light, 40f, 30f)
+            }
+    }
+
+    @Test
     fun spotAimAndConeExcludeAnOffAxisReceiver() {
         val source = RgbaImage(1, 1, intArrayOf(0xFFFFFFFF.toInt()))
         val spot = SceneLight(kind = SceneLightKind.SPOT, elevation = 90f, distance = 2f, intensity = 4f, cone = 5f)

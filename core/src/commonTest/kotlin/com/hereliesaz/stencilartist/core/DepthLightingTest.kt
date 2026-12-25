@@ -254,4 +254,17 @@ class DepthServesTheImageTest {
         assertTrue(at(tall, 20, 20) > at(tall, 3, 20) && at(tall, 20, 3) > at(tall, 3, 20), "narrow beam: the side is out of the pool")
         assertContentEquals(src.pixels, DepthLighting.relight(src, flat, base).pixels)
     }
+
+    @Test
+    fun theBeamStillLightsItsPoolWithNoDepth() {
+        val n = 41
+        val depth = FloatArray(n * n) { (it % n) / n.toFloat() }
+        val src = RgbaImage(n, n, IntArray(n * n) { 0xFF8C8C8C.toInt() })
+        val beam = light.copy(beamWidth = .4f, beamHeight = .4f)
+        for (none in listOf(beam.withDepthRange(0f), beam.copy(depthStrength = 0f))) {
+            val out = DepthLighting.relight(src, depth, none)
+            assertTrue((out.pixels[20 * n + 20] and 255) > (out.pixels[0] and 255), "the pool is brighter than the corner")
+        }
+        assertContentEquals(src.pixels, DepthLighting.relight(src, depth, light.withDepthRange(0f)).pixels, "no beam, no depth: no change")
+    }
 }

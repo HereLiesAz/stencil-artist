@@ -200,8 +200,9 @@ object StencilInspection {
      * island's bridges feed [holdingForceN]; a bridge to another island only passes on what that
      * island can spare after holding itself, shared among the islands that lean on it, relaxed over a
      * few rounds so chains of islands are judged through every link. Linked islands also hold each
-     * other: each group is judged once as a whole on its bridges to anchored stock, and a member
-     * gets the group's safety, limited by what its own bridges could hold.
+     * other: the load of a linked group must flow through its links down to anchored stock, the
+     * islands behind each bottleneck are judged together on the links leaving it, and no member is
+     * ever rated above what that flow can carry ([LinkFlow]).
      */
     fun assessIslands(
         mask: BooleanArray,
@@ -357,8 +358,11 @@ object StencilInspection {
             next.copyInto(hold)
         }
         // Relaxation starts every linked island at zero spare, so two that are each anchored on one side
-        // would never credit each other. Judge each linked group on its bridges to anchored stock.
+        // would never credit each other. Judge each linked group by what can flow through its links down to
+        // anchored stock ([LinkFlow]): the members behind each bottleneck are judged together, as one rigid
+        // body on the links that leave that bottleneck towards the ground.
         val grouped = BooleanArray(bodies)
+        val local = IntArray(bodies) { -1 }
         for (start in 0 until bodies) {
             if (bodyAnchored[start] || grouped[start]) continue
             val group = arrayListOf(start)
@@ -373,16 +377,48 @@ object StencilInspection {
                 }
             }
             if (group.size < 2) continue
-            val area = group.sumOf { areaMm2[it] }
-            val gx = group.sumOf { centreX[it] * mmPerPixel * areaMm2[it] } / area
-            val gy = group.sumOf { centreY[it] * mmPerPixel * areaMm2[it] } / area
-            val outer = group.flatMap { k ->
-                support[k].filter { bodyAnchored[it.neighbour] }.map {
-                    BridgeSupport(it.widthMm, centreX[k] * mmPerPixel + it.offsetXMm - gx, centreY[k] * mmPerPixel + it.offsetYMm - gy)
+            for ((i, k) in group.withIndex()) local[k] = i
+            val flow = LinkFlow(DoubleArray(group.size) { load * areaMm2[group[it]] })
+            for ((i, k) in group.withIndex()) for (b in support[k]) {
+                val force = bridgeForceN(b.widthMm, board)
+                if (force <= 0.0) continue
+                if (bodyAnchored[b.neighbour]) flow.ground(i, force)
+                else if (local[b.neighbour] > i) flow.link(i, local[b.neighbour], force)
+            }
+            val levels = flow.levels()
+            val done = BooleanArray(group.size)
+            for (level in levels) {
+                for (i in level.members) done[i] = true
+                // Bottleneck sets that do not touch one another share no rigid body.
+                val member = level.members.map { group[it] }.toHashSet()
+                val placed = HashSet<Int>()
+                for (first in member) {
+                    if (!placed.add(first)) continue
+                    val cluster = arrayListOf(first)
+                    var at = 0
+                    while (at < cluster.size) {
+                        for (b in support[cluster[at++]]) {
+                            if (b.neighbour in member && bridgeForceN(b.widthMm, board) > 0.0 && placed.add(b.neighbour)) cluster += b.neighbour
+                        }
+                    }
+                    val area = cluster.sumOf { areaMm2[it] }
+                    val gx = cluster.sumOf { centreX[it] * mmPerPixel * areaMm2[it] } / area
+                    val gy = cluster.sumOf { centreY[it] * mmPerPixel * areaMm2[it] } / area
+                    // Towards the ground: anchored stock, and islands better held than this set. Links to
+                    // worse-held islands (already settled) are its dependants and hold nothing.
+                    val outer = cluster.flatMap { k ->
+                        support[k].filter { bodyAnchored[it.neighbour] || (local[it.neighbour] >= 0 && !done[local[it.neighbour]]) }.map {
+                            BridgeSupport(it.widthMm, centreX[k] * mmPerPixel + it.offsetXMm - gx, centreY[k] * mmPerPixel + it.offsetYMm - gy)
+                        }
+                    }
+                    val perArea = holdingForceN(outer, board) / area
+                    for (k in cluster) {
+                        if (cluster.size > 1) hold[k] = maxOf(hold[k], minOf(holdingForceN(support[k], board), perArea * areaMm2[k]))
+                        hold[k] = minOf(hold[k], level.safety * load * areaMm2[k])
+                    }
                 }
             }
-            val perArea = holdingForceN(outer, board) / area
-            for (k in group) hold[k] = maxOf(hold[k], minOf(holdingForceN(support[k], board), perArea * areaMm2[k]))
+            for (k in group) local[k] = -1
         }
         val islands = List(bodies) { k ->
             IslandInfo(
