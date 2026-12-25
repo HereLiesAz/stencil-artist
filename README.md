@@ -373,7 +373,7 @@ The same app, in a window: Compose Desktop on the JVM, with the platform code in
   `desktopApp/build/compose/binaries/main/`. `./gradlew :desktopApp:createDistributable` makes the app folder
   alone. The version is `version.properties` (or `-PversionName=`); installers take its first three numbers, and
   macOS shows 0.x.y as 1.x.y because `jpackage` refuses a version that starts with 0.
-- **Run from source.** `./gradlew :desktopApp:run`.
+- **Run from source.** `./gradlew :desktopApp:run`. Running and packaging need JDK 21 or newer.
 - **How it differs.** Images open and files save through the operating system's own dialogs (PNG, JPEG, GIF and
   BMP open; WebP and HEIC do not). Work, settings and imported models live in your data folder
   (`%LOCALAPPDATA%\StencilArtist`, `~/Library/Application Support/StencilArtist`, `~/.local/share/stencil-artist`);
