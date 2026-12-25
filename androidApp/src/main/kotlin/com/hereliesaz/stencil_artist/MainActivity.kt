@@ -14,7 +14,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        IncomingShare.accept(this, intent)
+        IncomingShare.acceptLaunch(savedInstanceState, intent?.flags ?: 0) { IncomingShare.accept(this, intent) }
         setContent { App() }
         // Play-installed releases receive updates through Google Play, not GitHub APKs.
         if (!BuildConfig.PLAY_RELEASE) AzUpdateChecker.check(this, "HereLiesAz/stencil-artist")

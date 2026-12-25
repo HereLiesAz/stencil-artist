@@ -6,13 +6,16 @@ import vm from "node:vm";
 
 const script = readFileSync("composeApp/src/wasmJsMain/resources/sw.js", "utf8");
 
-async function fetchThroughServiceWorker(url, { cached = null, networkStatus = 200, failPut = false } = {}) {
+// `cached` answers every lookup; `stored` answers only for the keys it holds (a URL, or "index.html").
+// `offline` makes fetch reject, as a browser does with no network.
+async function fetchThroughServiceWorker(url,
+  { cached = null, stored = {}, networkStatus = 200, failPut = false, offline = false, mode = "no-cors" } = {}) {
   const handlers = {};
   const successful = { status: networkStatus, clone() { return this; } };
   let networkCalls = 0;
   let cacheWrites = 0;
   const cache = {
-    match: async () => cached,
+    match: async (key) => stored[typeof key === "string" ? key : key.url] ?? cached ?? undefined,
     put: async () => {
       cacheWrites++;
       if (failPut) throw new Error("QuotaExceededError");
@@ -28,12 +31,13 @@ async function fetchThroughServiceWorker(url, { cached = null, networkStatus = 2
     caches: { open: async () => cache },
     fetch: async () => {
       networkCalls++;
+      if (offline) throw new TypeError("Failed to fetch");
       return successful;
     },
   });
   let result;
   handlers.fetch({
-    request: { method: "GET", url },
+    request: { method: "GET", url, mode },
     respondWith(promise) { result = promise; },
   });
   assert.ok(result, "This request must be intercepted by the service worker");
@@ -101,5 +105,32 @@ assert.equal(page.networkCalls, 1, "The app shell is network first");
 // A file that merely has tsv in its name is not the catalogue.
 const lookalike = await fetchThroughServiceWorker("https://stencil.example/stencil-artist/tsv.html", { cached: cacheHit });
 assert.equal(lookalike.networkCalls, 1);
+
+// A full cache must not break a page load either: the shell's own cache.put is rejected here.
+const base = "https://stencil.example/stencil-artist/";
+const fullCache = await fetchThroughServiceWorker(`${base}index.html`, { failPut: true });
+assert.strictEqual(fullCache.response, fullCache.successful, "A quota failure must not mask a fetched page");
+assert.equal(fullCache.cacheWrites, 1);
+
+// Offline: the shell falls back to what was cached.
+const saved = { status: 200, saved: true };
+const appScript = `${base}stencil-artist.js`;
+const offlineHit = await fetchThroughServiceWorker(appScript, { offline: true, stored: { [appScript]: saved } });
+assert.equal(offlineHit.networkCalls, 1, "The network is asked first");
+assert.strictEqual(offlineHit.response, saved, "Offline, the cached file is served");
+
+// Offline navigation to a path that was never cached falls back to the app itself.
+const app = { status: 200, app: true };
+const deepLink = await fetchThroughServiceWorker(`${base}somewhere`,
+  { offline: true, mode: "navigate", stored: { "index.html": app } });
+assert.strictEqual(deepLink.response, app, "Offline navigation serves the app shell");
+
+// Offline with nothing to offer: the failure reaches the page. A non-navigation never gets index.html.
+await assert.rejects(fetchThroughServiceWorker(`${base}absent.png`, { offline: true, stored: { "index.html": app } }),
+  /Failed to fetch/);
+await assert.rejects(fetchThroughServiceWorker(`${base}somewhere`, { offline: true, mode: "navigate" }),
+  /Failed to fetch/);
+// A heavy file that is not cached fails the same way, and nothing is written.
+await assert.rejects(fetchThroughServiceWorker(wasm, { offline: true }), /Failed to fetch/);
 
 console.log("Service worker cache tests passed");

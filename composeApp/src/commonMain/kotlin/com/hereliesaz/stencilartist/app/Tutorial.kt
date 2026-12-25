@@ -28,7 +28,7 @@ internal enum class TutorialScreen(val id: String, val title: String, val text: 
         "Aim light moves the light on any frontal view. Paint depth or protect detail with their own gestures. " +
             "Every change updates the combined stencil; compare it with a diagnostic through Views."),
     EDGES("edges", "Edges",
-        "Depth can sharpen where one shape ends and the next begins. Paint height on the depth map to correct what it got wrong."),
+        "Cut solid shapes or brush marks. Under Advanced, smoothing and gap closing tidy ragged edges."),
     CHECK("check", "Check",
         "Choose Sheets, Paint progression or Cut risks in Views, then pick a sheet. Progression shows the paint " +
             "through that sheet; red cut risks indicate islands that may need a bridge. Compare against the whole piece."),

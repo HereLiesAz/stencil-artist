@@ -23,10 +23,10 @@ class RealCatalogueTest {
         assertEquals(3479, catalogue.cans.size)
         assertEquals(12, catalogue.brands.size)
         assertEquals(text.lineSequence().count { it.isNotEmpty() && !it.startsWith("#") }, catalogue.cans.size)
-        assertEquals(2057, catalogue.cans.count { it.rgb != null })
+        assertEquals(2030, catalogue.cans.count { it.rgb != null })
         assertEquals(79, catalogue.cans.count { it.hexSource == HexSource.SAMPLED })
         assertEquals(1821, catalogue.cans.count { it.gtin != null })
-        assertEquals(1689, catalogue.cans.mapNotNull { it.rgb }.toSet().size)
+        assertEquals(1670, catalogue.cans.mapNotNull { it.rgb }.toSet().size)
         assertEquals(
             mapOf(
                 "Clash" to 263, "Dupli-Color" to 31, "Flame" to 273, "Ironlak" to 102, "Kobra" to 264, "Krylon" to 229,
@@ -36,6 +36,14 @@ class RealCatalogueTest {
             catalogue.cans.groupingBy { it.brand }.eachCount(),
         )
         assertTrue(catalogue.sources.values.all { it.isNotEmpty() })
+    }
+
+    @Test
+    fun noPaintThatDoesNotCoverHasAColour() {
+        val seeThrough = Regex("""\b(transp(arent|\.)?|translucent|clear|glaze|varnish|frosted glass)(?!\w)""", RegexOption.IGNORE_CASE)
+        val matchable = PaintCatalogue.parse(text).cans
+            .filter { it.rgb != null && seeThrough.containsMatchIn("${it.line} | ${it.finish.orEmpty()} | ${it.name}") }
+        assertEquals(emptyList<String>(), matchable.map { it.canKey })
     }
 
     @Test

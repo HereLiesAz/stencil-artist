@@ -11,6 +11,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -76,8 +77,9 @@ data class BoardPages(
 )
 
 /**
- * The pages of one sheet: [printed] tiles get a page, [blank] tiles have nothing to cut (no cut and no tab on any board they touch,
- * and not the top-left page when something is printed) and are skipped. When mounting there is ONE grid of pages over the sheet's
+ * The pages of one sheet: [printed] tiles get a page, [blank] tiles are skipped. Paper-only, a blank tile is one whose visible part is
+ * cut away entirely (or every tile, when nothing is cut). Mounted, it has nothing to cut (no cut and no tab on any board it touches,
+ * and is not the top-left page when something is printed). When mounting there is ONE grid of pages over the sheet's
  * boards laid edge to edge, and [boards] lists every board with the pages that touch it.
  */
 data class SheetPages(val sheet: Int, val printed: List<Tile>, val blank: List<Tile>, val boards: List<BoardPages> = emptyList())
@@ -145,8 +147,8 @@ class PrintPlan(
  * step, covers the rectangle from board 1's top-left corner, page a1's paper edges on the board's top and left edges. A page that crosses a
  * board's right or bottom edge carries, beyond that edge, the start of the neighbouring board's content, and a DOTTED cut line is
  * printed exactly on the edge across the page: the user glues the page down, cuts the paper along the line and uses the offcut to start
- * the next board. That is the only place paper is cut. The dots are dark, and white inside the sheet's cut shapes when the sheet colour
- * is dark, so every dot contrasts with what lies under it ([cutLineOps]). A line that falls in a 3 mm blank strip is printed on the visible
+ * the next board. That is the only place paper is cut. The dots are dark: a board edge is always in the uncut border, so no cut
+ * shape ever lies under them ([cutLineOps]). A line that falls in a 3 mm blank strip is printed on the visible
  * side of the strip with a note of how far past it to cut. At the outer right and bottom edges of the rectangle the offcut is waste. On the
  * wall the boards still overlap by their borders; nothing here changes cut areas, borders, tabs or the board count.
  *
@@ -157,13 +159,15 @@ class PrintPlan(
  * smaller than 7 pt (8 pt at the 0.9 floor; at least 8.8 pt on the extra pages). Without a list nothing here is drawn.
  *
  * Pages. One instructions page for the whole file (more when the paint list continues); then for each sheet an assembly map, the sheet's tile
- * pages (a tile whose net cell, the part of the piece it alone owns, has nothing to cut is skipped and
- * shown as blank on the map), and non-cutting reference pages for tips that cannot be placed. The cut
+ * pages, and non-cutting reference pages for tips that cannot be placed. Paper-only, the printed pages are the stencil itself, so every
+ * tile with any stock on it is printed, solid stock included; only a tile whose visible part is cut away entirely is left out (and
+ * shown as blank on the map), unless a later page needs its guide marks to be laid. Mounted, the board is the stock, and a tile with
+ * nothing to cut and no tab is skipped. The cut
  * shapes are vectors clipped to the printable area, filled in the sheet's colour and outlined in dark
  * ink so a pale sheet stays visible.
  *
  * Cutting tips ([StencilPrintTips]) may be printed entirely inside removed openings or surviving
- * stock, with a clear buffer from every cut edge; soft-gradient painting tips stay on surviving
+ * stock, with a clear buffer from every cut edge of the outline as exported (not merely the pixel mask); soft-gradient painting tips stay on surviving
  * stock. A tip that cannot be placed on its page, including one whose page is
  * blank, goes to a reference page beside a copy of its cut detail; nothing is dropped. Islands are
  * diagnosed once on the full sheet, not per tile. One sheet's masks and clearance tables are alive at
@@ -484,9 +488,7 @@ object PrintPdf {
             // A wholly removed visible page contains no stencil stock. Partial edge
             // pages and board borders still contain stock and must be retained.
             for ((i, tile) in grid.tiles.withIndex()) if (used[i]) {
-                val x1 = if (tile.col + 1 < grid.cols) grid.tile(tile.row, tile.col + 1).clip.x0 - MARGIN_MM else tile.clip.x1
-                val y1 = if (tile.row + 1 < grid.rows) grid.tile(tile.row + 1, tile.col).clip.y0 - MARGIN_MM else tile.clip.y1
-                val visible = RectMm(tile.clip.x0, tile.clip.y0, x1, y1)
+                val visible = visible(tile)
                 if (boards.isEmpty()) {
                     if (uncut.fullyCut(visible)) used[i] = false
                 } else {
@@ -497,6 +499,50 @@ object PrintPdf {
                 }
             }
             return used to boardUsed
+        }
+
+        /** The part of [tile]'s window that no later page covers. */
+        private fun visible(tile: Tile): RectMm {
+            val x1 = if (tile.col + 1 < grid.cols) grid.tile(tile.row, tile.col + 1).clip.x0 - MARGIN_MM else tile.clip.x1
+            val y1 = if (tile.row + 1 < grid.rows) grid.tile(tile.row + 1, tile.col).clip.y0 - MARGIN_MM else tile.clip.y1
+            return RectMm(tile.clip.x0, tile.clip.y0, x1, y1)
+        }
+
+        /**
+         * Paper-only pages to print: every tile with [stock], plus the wholly removed tiles without which a later page would
+         * have no earlier neighbour (left, above or either diagonal above) printing the guide it is laid against. The first
+         * printed page needs none.
+         */
+        private fun guideChain(stock: BooleanArray): BooleanArray {
+            val printed = stock.copyOf()
+            val cols = grid.cols
+            val first = stock.indexOf(true)
+            if (first < 0) return printed
+            val rootRow = first / cols
+            var rootCol = first % cols
+            fun at(r: Int, c: Int) = r >= 0 && c >= 0 && c < cols && printed[r * cols + c]
+            fun anchored(r: Int, c: Int) = at(r, c - 1) || at(r - 1, c - 1) || at(r - 1, c) || at(r - 1, c + 1)
+            for (t in first + 1 until stock.size) {
+                if (!stock[t]) continue
+                var r = t / cols
+                var c = t % cols
+                // Walk back towards the first page, printing the way, until a printed neighbour is reached.
+                while (!anchored(r, c)) {
+                    if (r > rootRow) {
+                        r--
+                        c += (rootCol - c).coerceIn(-1, 1)
+                    } else if (c > rootCol) {
+                        c--
+                    } else {
+                        // Left of the first page on its own row: the chain now starts here instead.
+                        for (k in c + 1 until rootCol) printed[r * cols + k] = true
+                        rootCol = c
+                        break
+                    }
+                    printed[r * cols + c] = true
+                }
+            }
+            return printed
         }
 
         /**
@@ -558,19 +604,25 @@ object PrintPdf {
         }
 
         /** What a sheet needs: its cut tiles, each board's tabs and which tiles get a page. */
-        inner class Analysis(val used: BooleanArray, val boardUsed: BooleanArray, val tabs: List<List<TabCut>>, val missing: List<List<TabSide>>) {
+        inner class Analysis(
+            val used: BooleanArray, val boardUsed: BooleanArray, val tabs: List<List<TabCut>>, val missing: List<List<TabSide>>,
+            /** Paper-only, the pages [guideChain] says to print; null when mounted. */
+            private val stockPages: BooleanArray? = null,
+        ) {
             private val anyUsed = boardUsed.any { it }
 
             /** Whether board [b] is skipped: nothing is cut on it. Paper-only there is one "board", the piece. */
             fun blank(b: Int) = !boardUsed[b]
 
             /**
-             * Whether tile [t] gets a page: it has cut in it, a tab is cut on it or, mounted, it is the corner page a1 (tile 0), which
-             * is the reference the pages are laid from. Nothing is printed if nothing is cut at all.
+             * Whether tile [t] gets a page. Paper-only: it has stock on it, or a later page is laid against it. Mounted: it has
+             * cut in it, a tab is cut on it or it is the corner page a1 (tile 0), which is the reference the pages are laid from.
+             * Nothing is printed if nothing is cut at all.
              */
             fun needed(t: Int): Boolean {
                 if (!anyUsed) return false
-                if (used[t] || (boardGrid != null && t == 0)) return true
+                if (stockPages != null) return stockPages[t]
+                if (used[t] || t == 0) return true
                 val tile = grid.tiles[t]
                 val x0 = tile.clip.x0
                 val y0 = tile.clip.y0
@@ -593,7 +645,10 @@ object PrintPdf {
                 val (t, m) = tabsFor(r, uncut)
                 tabs += t; missing += m
             }
-            return Analysis(used, boardUsed, tabs, missing)
+            val stockPages = if (boards.isEmpty()) {
+                guideChain(BooleanArray(grid.tiles.size) { !uncut.fullyCut(visible(grid.tiles[it])) })
+            } else null
+            return Analysis(used, boardUsed, tabs, missing, stockPages)
         }
     }
 
@@ -676,9 +731,13 @@ object PrintPdf {
             val outline = Vectorizer.vectorizeSheet(separation, sheet)
             val shapes = outline.shapes.map { Placed(it.rings.map { r -> r.points }, mmPerPx, layout.heightMm) }
             val color = outline.color
+            // Words are kept clear of the outline as exported, which need not follow the pixel mask, and of the mask too.
+            val placement = UncutSpace.ofOutline(
+                outline.shapes.flatMap { s -> s.rings.map { it.points } }, separation.width, separation.height, mmPerPx, mask,
+            )
             val lay = layout.lay(separation.sheets.size, analysis.tabs)
 
-            doc.addPage(first.pageW, first.pageH, if (layout.boardGrid == null) lay.mapPage(sheet, analysis.used, shapes, color, doc)
+            doc.addPage(first.pageW, first.pageH, if (layout.boardGrid == null) lay.mapPage(sheet, BooleanArray(layout.grid.tiles.size) { analysis.needed(it) }, shapes, color, doc)
             else lay.boardMapPage(sheet, layout, analysis, shapes, color, doc), "Sheet ${sheet + 1} - assembly map")
 
             val required = LinkedHashMap<String, Note>()
@@ -691,7 +750,7 @@ object PrintPdf {
             val placed = HashSet<String>()
             for ((index, tile) in layout.grid.tiles.withIndex()) {
                 if (!analysis.needed(index)) continue
-                doc.addPage(first.pageW, first.pageH, lay.tilePage(sheet, tile, shapes, color, doc, uncut, homes[index].orEmpty(), placed, options.shopping.firstOrNull { it.layerNumber == sheet + 1 }?.name), lay.label(sheet, tile))
+                doc.addPage(first.pageW, first.pageH, lay.tilePage(sheet, tile, shapes, color, doc, placement, homes[index].orEmpty(), placed, options.shopping.firstOrNull { it.layerNumber == sheet + 1 }?.name), lay.label(sheet, tile))
                 require(doc.pageCount <= MAX_PAGES) { "Printout needs too many pages" }
             }
             for ((index, notes) in required.values.filter { it.key !in placed }.chunked(first.referenceRows).withIndex()) {
@@ -747,17 +806,85 @@ object PrintPdf {
     }
 
     /** Summed-area table of cut openings: a rectangle is clear only if it and a buffer around it hold no cut pixel. */
-    internal class UncutSpace(mask: BooleanArray, val width: Int, val height: Int, private val mmPerPx: Double) {
+    internal class UncutSpace(
+        mask: BooleanArray, val width: Int, val height: Int, private val mmPerPx: Double,
+        /** The pixels cut through and through; [mask] itself unless a pixel can be partly cut. */
+        whole: BooleanArray = mask,
+    ) {
         private val stride = width + 1
-        private val sums = IntArray((width + 1) * (height + 1))
+        private val sums = table(mask)
+        private val wholeSums = if (whole === mask) sums else table(whole)
 
-        init {
+        private fun table(mask: BooleanArray): IntArray {
+            val sums = IntArray((width + 1) * (height + 1))
             for (y in 0 until height) {
                 var row = 0
                 for (x in 0 until width) {
                     if (mask[y * width + x]) row++
                     sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row
                 }
+            }
+            return sums
+        }
+
+        private fun sum(t: IntArray, x0: Int, y0: Int, x1: Int, y1: Int) =
+            t[y1 * stride + x1] - t[y0 * stride + x1] - t[y1 * stride + x0] + t[y0 * stride + x0]
+
+        companion object {
+            /**
+             * The clearance table of the outline [rings] (pixel coordinates, even-odd fill), as it is printed and cut: a pixel
+             * is cut if its centre is inside or any edge passes through its interior, and wholly cut only if inside with no
+             * edge through it. With a [mask] the two must agree: a pixel either calls cut is not clear stock, and only one
+             * both call cut is wholly removed (so a speck the outline drops still keeps words off it).
+             */
+            fun ofOutline(rings: List<List<Point>>, width: Int, height: Int, mmPerPx: Double, mask: BooleanArray? = null): UncutSpace {
+                val inside = BooleanArray(width * height)
+                val edge = BooleanArray(width * height)
+                val crossings = Array(height) { ArrayList<Double>() }
+                val eps = 1e-9
+                for (ring in rings) {
+                    var a = ring.lastOrNull() ?: continue
+                    for (b in ring) {
+                        val lo = min(a.y, b.y)
+                        val hi = max(a.y, b.y)
+                        // Where the scanline through each row's pixel centres crosses this edge.
+                        for (y in max(0, ceil(lo - 0.5).toInt()) until height) {
+                            val c = y + 0.5
+                            if (c >= hi) break
+                            crossings[y].add(a.x + (c - a.y) * (b.x - a.x) / (b.y - a.y))
+                        }
+                        // The pixels whose interior the edge passes through, row by row.
+                        for (y in max(0, floor(lo).toInt()) until min(height, ceil(hi).toInt())) {
+                            val ya = max(lo, y.toDouble())
+                            val yb = min(hi, y + 1.0)
+                            val flat = hi - lo <= eps
+                            if (flat) {
+                                if (lo <= y + eps || lo >= y + 1 - eps) continue
+                            } else if (yb - ya <= eps) continue
+                            val xa = if (flat) a.x else a.x + (ya - a.y) * (b.x - a.x) / (b.y - a.y)
+                            val xb = if (flat) b.x else a.x + (yb - a.y) * (b.x - a.x) / (b.y - a.y)
+                            val from = max(0, floor(min(xa, xb) + eps).toInt())
+                            val to = min(width, ceil(max(xa, xb) - eps).toInt())
+                            for (x in from until to) edge[y * width + x] = true
+                        }
+                        a = b
+                    }
+                }
+                for (y in 0 until height) {
+                    val xs = crossings[y]
+                    xs.sort()
+                    var i = 0
+                    while (i + 1 < xs.size) {
+                        val from = max(0, ceil(xs[i] - 0.5).toInt())
+                        val to = min(width, ceil(xs[i + 1] - 0.5).toInt())
+                        for (x in from until to) inside[y * width + x] = true
+                        i += 2
+                    }
+                }
+                return UncutSpace(
+                    BooleanArray(width * height) { inside[it] || edge[it] || mask?.get(it) == true }, width, height, mmPerPx,
+                    whole = BooleanArray(width * height) { inside[it] && !edge[it] && mask?.get(it) != false },
+                )
             }
         }
 
@@ -775,7 +902,7 @@ object PrintPdf {
             val cx1 = x1.coerceIn(0, width)
             val cy0 = y0.coerceIn(0, height)
             val cy1 = y1.coerceIn(0, height)
-            val cut = sums[cy1 * stride + cx1] - sums[cy0 * stride + cx1] - sums[cy1 * stride + cx0] + sums[cy0 * stride + cx0]
+            val cut = sum(sums, cx0, cy0, cx1, cy1)
             return cut to maxOf(1, (x1 - x0) * (y1 - y0))
         }
 
@@ -790,10 +917,9 @@ object PrintPdf {
             val y0 = floor((y - buffer) / mmPerPx).toInt() - 1
             val y1 = ceil((y + h + buffer) / mmPerPx).toInt() + 1
             if (x0 < 0 || y0 < 0 || x1 > width || y1 > height) return null
-            val cut = sums[y1 * stride + x1] - sums[y0 * stride + x1] - sums[y1 * stride + x0] + sums[y0 * stride + x0]
-            return when (cut) {
-                0 -> false
-                (x1 - x0) * (y1 - y0) -> true
+            return when {
+                sum(sums, x0, y0, x1, y1) == 0 -> false
+                sum(wholeSums, x0, y0, x1, y1) == (x1 - x0) * (y1 - y0) -> true
                 else -> null
             }
         }
@@ -806,7 +932,7 @@ object PrintPdf {
             val x1 = ceil(rect.x1 / mmPerPx).toInt().coerceIn(0, width)
             val y0 = floor(rect.y0 / mmPerPx).toInt().coerceIn(0, height)
             val y1 = ceil(rect.y1 / mmPerPx).toInt().coerceIn(0, height)
-            val cut = sums[y1 * stride + x1] - sums[y0 * stride + x1] - sums[y1 * stride + x0] + sums[y0 * stride + x0]
+            val cut = sum(wholeSums, x0, y0, x1, y1)
             return cut > 0 && cut == (x1 - x0) * (y1 - y0)
         }
 
@@ -833,21 +959,22 @@ object PrintPdf {
     }
 
     /**
-     * The operators that draw one dotted cut line from ([x1], [y1]) to ([x2], [y2]) (page points) over a cut filled in [fill]: round
-     * dots, dark; and, over a dark fill, the same dots in white drawn again inside the clip [shapeClip] (operators that leave a clip
-     * to the sheet's cut shapes in force, in page coordinates), so that each dot contrasts with what lies under it. [shapeClip] null
-     * means nothing is filled there. Over a light fill the dark dots already contrast.
+     * The operators that draw one dotted cut line from ([x1], [y1]) to ([x2], [y2]) (page points): round dark dots. A cut line runs
+     * along a board edge, inside the uncut border, so it only ever crosses blank paper.
      */
-    internal fun cutLineOps(x1: Double, y1: Double, x2: Double, y2: Double, fill: Int, shapeClip: String?): String {
-        fun dots(color: String) = "[0.01 3.6] 0 d\n1 J\n1.7 w\n$color RG\n${num(x1)} ${num(y1)} m ${num(x2)} ${num(y2)} l S\n"
-        val sb = StringBuilder("q\n").append(dots("0.1 0.1 0.1")).append("Q\n")
-        if (shapeClip != null && luminance(fill) < 0.5) sb.append("q\n").append(shapeClip).append(dots("1 1 1")).append("Q\n")
-        return sb.toString()
-    }
+    internal fun cutLineOps(x1: Double, y1: Double, x2: Double, y2: Double): String =
+        "q\n[0.01 3.6] 0 d\n1 J\n1.7 w\n0.1 0.1 0.1 RG\n${num(x1)} ${num(y1)} m ${num(x2)} ${num(y2)} l S\nQ\n"
 
-    /** The luminance of [argb]'s colour, 0 (black) to 1 (white), ignoring alpha. */
-    internal fun luminance(argb: Int): Double =
-        (0.299 * (argb shr 16 and 255) + 0.587 * (argb shr 8 and 255) + 0.114 * (argb and 255)) / 255.0
+    /** Whether white words read better than black ones on [argb] painted over white paper (WCAG contrast ratio). */
+    private fun whiteReadsBetter(argb: Int): Boolean {
+        val alpha = (argb ushr 24) / 255.0
+        fun linear(shift: Int): Double {
+            val c = ((argb shr shift and 255) * alpha + 255 * (1 - alpha)) / 255.0
+            return if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+        }
+        val y = 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+        return 1.05 / (y + 0.05) > (y + 0.05) / 0.05
+    }
 
     /**
      * Everything about the page and the piece that the page builders share. Tiles of [grid] are in grid mm: the piece's own
@@ -967,7 +1094,7 @@ object PrintPdf {
             }
 
             val used = ArrayList<Rect>()
-            used += cutLines(sb, tile, shapes, color, uncut)
+            used += cutLines(sb, tile, uncut)
 
             // The guides for the pages that will be laid on top (see [guides]).
             sb.append("q\n0 G\n").append(num(MARK_WIDTH_MM * K)).append(" w\n0 J\n0 j\n")
@@ -1016,10 +1143,9 @@ object PrintPdf {
                     used += r
                     placed += note.key
                     // Muted words and nothing else: no boxes, leaders or arrows, so nothing can cross a cut.
-                    // Removed openings are printed in the sheet's colour. Dark paint needs light
-                    // lettering there; on bare stock, the subdued dark ink remains legible.
-                    val darkOpening = r.removed && (color ushr 24) >= 192 && luminance(color) < 0.45
-                    sb.append(if (darkOpening) "q 1 g\n" else "q 0.42 g\n")
+                    // Removed openings are printed in the sheet's colour, so there the lettering is whichever of
+                    // black or white contrasts more with it; on bare stock the subdued dark ink stays legible.
+                    sb.append(if (!r.removed) "q 0.42 g\n" else if (whiteReadsBetter(color)) "q 1 g\n" else "q 0 g\n")
                     for ((i, line) in note.lines.withIndex()) {
                         text(sb, if (i == 0) 7.4 else 7.0, px(tile, r.x) + 2.0, py(tile, r.y) - 11.0 - i * 11.0, line, bold = i == 0)
                     }
@@ -1034,7 +1160,7 @@ object PrintPdf {
          * board rectangle), each labelled once. Where an edge falls in the 3 mm blank strip under the next page the line is printed on
          * the visible side of the strip instead, with a note of how far past it the edge lies. Returns the label boxes it used.
          */
-        private fun cutLines(sb: StringBuilder, tile: Tile, shapes: List<Placed>, color: Int, uncut: UncutSpace): List<Rect> {
+        private fun cutLines(sb: StringBuilder, tile: Tile, uncut: UncutSpace): List<Rect> {
             val reserved = ArrayList<Rect>()
             if (boards.isEmpty()) return reserved
             val bw = boards[0].rect.width
@@ -1043,34 +1169,11 @@ object PrintPdf {
             val ph = spec.printableHeightMm
             val wl = tile.clip.x0
             val wt = tile.clip.y0
-            val here = touching(tile)
             val rw = grid.widthMm
             val rh = grid.heightMm
             val size = 5.5
-            // The clip of one board's cut shapes on this page, in page coordinates, or null if none lie under the line.
-            fun shapeClip(b: MBoard): String? {
-                val clip = intersect(RectMm(wl, wt, wl + p, wt + ph), b.artRect) ?: return null
-                val relevant = shapes.filter { !(it.maxX < clip.x0 - b.shiftX || it.minX > clip.x1 - b.shiftX || it.maxY < clip.y0 - b.shiftY || it.minY > clip.y1 - b.shiftY) }
-                if (relevant.isEmpty()) return null
-                val tx = translateX(tile, b.shiftX)
-                val ty = translateY(tile, b.shiftY)
-                val c = StringBuilder()
-                c.append(num(px(tile, clip.x0))).append(' ').append(num(py(tile, clip.y1))).append(' ').append(num(clip.width * K)).append(' ')
-                    .append(num(clip.height * K)).append(" re W n\n")
-                c.append("1 0 0 1 ").append(num(tx)).append(' ').append(num(ty)).append(" cm\n")
-                for (s in relevant) c.append(s.data)
-                c.append("W* n\n1 0 0 1 ").append(num(-tx)).append(' ').append(num(-ty)).append(" cm\n")
-                return c.toString()
-            }
             fun emit(x1: Double, y1: Double, x2: Double, y2: Double) {
-                // Dark dots first; over each board's dark cut region, white dots again inside the cut shapes.
-                sb.append(cutLineOps(px(tile, x1), py(tile, y1), px(tile, x2), py(tile, y2), color, null))
-                if (luminance(color) < 0.5) for (b in here) {
-                    val clip = shapeClip(b) ?: continue
-                    sb.append("q\n").append(clip)
-                    sb.append("[0.01 3.6] 0 d\n1 J\n1.7 w\n1 1 1 RG\n").append(num(px(tile, x1))).append(' ').append(num(py(tile, y1))).append(" m ")
-                        .append(num(px(tile, x2))).append(' ').append(num(py(tile, y2))).append(" l S\nQ\n")
-                }
+                sb.append(cutLineOps(px(tile, x1), py(tile, y1), px(tile, x2), py(tile, y2)))
             }
             fun caption(text: String, candidates: List<Pair<Double, Double>>) {
                 val w = PdfText.width(text, size) / K
@@ -1232,7 +1335,7 @@ object PrintPdf {
             val page = spec
             val lines = listOf(
                 "Finished size: ${Decimal.format(widthMm, 1)} x ${Decimal.format(heightMm, 1)} mm (${Decimal.format(widthMm / 25.4, 2)} x ${Decimal.format(heightMm / 25.4, 2)} in)",
-                "Pages: ${grid.cols} across x ${grid.rows} down = ${used.size}; $printed printed, $blank skipped as blank (empty or fully removed)",
+                "Pages: ${grid.cols} across x ${grid.rows} down = ${used.size}; $printed printed, $blank skipped as blank (fully removed, or nothing to cut on this sheet)",
                 "Paper: ${page.name} ${Decimal.format(page.pageWidthMm, 1)} x ${Decimal.format(page.pageHeightMm, 1)} mm, ${Decimal.format(MARGIN_MM, 0)} mm unprintable border; sheets overlap ${Decimal.format(PAPER_OVERLAP_MM, 0)} mm, leaving a ${Decimal.format(MARGIN_MM, 0)} mm blank strip at every join",
                 "Print at 100%. Work left to right, top to bottom; lay each later page on top and put its paper edge on the guide marks.",
             )
@@ -1265,7 +1368,7 @@ object PrintPdf {
                 val cw = r.width * k
                 val ch = r.height * k
                 if (!used[i]) {
-                    // Hatched: skipped, nothing to cut on this page.
+                    // Hatched: skipped, no page for this tile.
                     sb.append("q\n").append(num(left + r.x0 * k)).append(' ').append(num(boxTop - r.y1 * k)).append(' ')
                         .append(num(cw)).append(' ').append(num(ch)).append(" re W n\n0.6 G\n0.3 w\n")
                     val gap = max(4.0, (cw + ch) / 60)
@@ -1657,7 +1760,8 @@ object PrintPdf {
             if (mount == null) return listOf(
                 print,
                 "FIND YOUR PAGES" to "Each sheet starts with an assembly map: the grid of pages, each with a short code (column letter, " +
-                    "row number: a1, b1, a2 ...). Empty and wholly removed pages are left out and marked blank. Pages are ordered as on the map. " +
+                    "row number: a1, b1, a2 ...). Wholly removed pages not needed for guides are left out and marked blank. " +
+                    "Pages are ordered as on the map. " +
                     "If a code cannot safely fit retained stock, use the PDF page label and map to identify that page before cutting.",
                 lay, tape, strip, repeat,
                 "CUT" to "Dark outlines mark cuts. Cutting notes may sit in openings or retained stock, clear of cut edges. " +
@@ -1686,7 +1790,7 @@ object PrintPdf {
                 "CUT AT THE DOTTED LINE" to "Where a page runs past the board's right or bottom edge, a dotted line marks that edge. Glue the page down " +
                     "on this board, cut the paper along the dotted line, and keep the offcut: it is the first piece of the next board (to the right, or below), " +
                     "butted against that board's left or top edge. A page at a corner is cut along both lines and gives pieces for up to three other boards. " +
-                    "The dotted line is the only place paper is cut; over a dark cut region its dots turn white. At the far right and bottom of the last boards " +
+                    "The dotted line is the only place paper is cut. At the far right and bottom of the last boards " +
                     "the offcut is waste. If a line would fall inside a 3 mm strip, it is printed beside the strip with a note of how far past it to cut.",
                 "GLUE" to "Glue each board's pages down. The stencil starts ${inches(border)} in (${Decimal.format(border, 1)} mm) in from the board's edges; " +
                     "the rest of each page is blank paper over the border. Where a board's first piece is an offcut, butt it square against the board's " +

@@ -162,18 +162,44 @@ class Device:
             self.tap("Downloads", "Download")
         self.tap("Save", "SAVE", seconds=90)
         remote = "/sdcard/Download/" + filename
-        deadline = time.monotonic() + 60
+        path = self.evidence / filename
+        deadline = time.monotonic() + 120
+        previous = None
+        stable = 0
         while time.monotonic() < deadline:
+            # The document exists as soon as the picker creates it, while the app is still writing
+            # into it. Accept it only once its size stops changing and the content is complete.
             if adb("shell", "ls", remote, check=False).strip() == remote.encode():
-                path = self.evidence / filename
-                adb("pull", remote, str(path))
-                if path.stat().st_size:
-                    print("EXPORTED", filename, path.stat().st_size, flush=True)
-                    return path
+                size = adb("shell", "stat", "-c", "%s", remote, check=False).strip()
+                stable = stable + 1 if size == previous else 0
+                previous = size
+                if stable >= 2 and size.isdigit() and int(size) > 0:
+                    adb("pull", remote, str(path))
+                    if path.stat().st_size == int(size) and complete(path):
+                        print("EXPORTED", filename, path.stat().st_size, flush=True)
+                        return path
             time.sleep(1)
         actual = adb("shell", "ls", "-la", "/sdcard/Download", check=False).decode(errors="replace")
         (self.evidence / "downloads-on-failure.txt").write_text(actual)
-        raise AssertionError(f"Document picker did not save exact filename {filename} in Downloads:\n{actual}")
+        raise AssertionError(f"Document picker did not save a complete {filename} in Downloads:\n{actual}")
+
+
+# How each exporter ends its file: a file without its ending is still being written.
+ENDINGS = {
+    ".png": b"IEND\xaeB`\x82",
+    ".pdf": b"%%EOF",
+    ".svg": b"</svg>",
+    ".dxf": b"EOF",
+    ".plt": b"SP0;",
+    ".gcode": b"M2",
+}
+
+
+def complete(path):
+    """Whether a pulled export is whole: its terminator, or a readable ZIP directory."""
+    if path.suffix in (".zip", ".stencilpack"):
+        return zipfile.is_zipfile(path)
+    return path.read_bytes().rstrip().endswith(ENDINGS[path.suffix])
 
 
 def main():

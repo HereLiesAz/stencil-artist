@@ -89,7 +89,12 @@ class StencilState(
     var progressive: Boolean by mutableStateOf(false)
         private set
 
-    /** Authored sheet locks: distinct from view-only hiding and from the palette editor's selection. */
+    /**
+     * Authored sheet locks: distinct from view-only hiding and from the palette editor's selection. A lock stops
+     * that sheet being repainted, moved, removed (also by asking for fewer layers) or hand-cut; what would re-match or
+     * re-order every paint (the separator, the paint order, the cans) is refused while any sheet is locked. It does not freeze
+     * its openings: settings that make the stencil again still reshape every sheet.
+     */
     var lockedSheets: Set<Int> by mutableStateOf(emptySet())
         private set
 
@@ -124,8 +129,15 @@ class StencilState(
         private set
 
     fun selectStrokeEngine(engine: StrokeEngine) {
+        // Choosing the engine already chosen changes nothing, so it must not discard a late repaint.
+        if (engine == strokeEngine) return
         strokeEngine = engine
         if (strokeBased) remake(settle = false)
+    }
+
+    /** A new model file was imported for the engine in use: make the marks again, keeping repaints that still fit. */
+    fun reloadStrokeModel() {
+        if (strokeBased) remake(settle = false, restoring = true)
     }
 
     /**
@@ -285,6 +297,7 @@ class StencilState(
     /** Chooses where the colour sheets' colours come from and makes the stencil again. */
     fun selectPaintMode(next: PaintMode) {
         if (next == paintMode) return
+        if (mode == SeparationMode.COLOUR && refuseRepaint()) return
         paintMode = next
         store.put(KEY_MODE, next.name)
         if (next.snapped) ensureCatalogue()
@@ -295,6 +308,7 @@ class StencilState(
     fun choosePickCount(count: Int) {
         val next = count.coerceIn(1, pickMax)
         if (next == pickCount) return
+        if (snapped && paintMode == PaintMode.PICK_FOR_ME && refuseRepaint()) return
         pickCount = next
         store.put(KEY_PICK, next.toString())
         if (snapped && paintMode == PaintMode.PICK_FOR_ME) changedParams(sheetCount)
@@ -302,6 +316,7 @@ class StencilState(
 
     private fun changeAllowed(next: Set<String>) {
         val cat = catalogue ?: return
+        if (snapped && paintMode == PaintMode.PICK_FOR_ME && refuseRepaint()) return
         allowed = next
         savedAllowed = PaintPersistence.encodeAllowed(next)
         store.put(KEY_ALLOWED, savedAllowed)
@@ -322,11 +337,14 @@ class StencilState(
     /** "All": every brand and line is allowed again. */
     fun allowAll() = changeAllowed(emptySet())
 
-    private fun changeSelected(next: List<Can>) {
+    /** False when a lock refuses the change. */
+    private fun changeSelected(next: List<Can>): Boolean {
+        if (snapped && paintMode == PaintMode.MY_CANS && refuseRepaint()) return false
         selected = next
         savedCans = PaintPersistence.encodeCans(next)
         store.put(KEY_CANS, savedCans)
         if (snapped && paintMode == PaintMode.MY_CANS) changedParams(sheetCount)
+        return true
     }
 
     /**
@@ -334,7 +352,7 @@ class StencilState(
      * cannot be a layer and is refused with a message.
      */
     fun toggleCan(can: Can) {
-        if (can in selected) changeSelected(selected - can)
+        if (can in selected) removeCan(can)
         else if (can.rgb == null) message = "${can.name} has no colour value, so it can't be a layer."
         else changeSelected(selected + can)
     }
@@ -357,6 +375,7 @@ class StencilState(
     fun saveCanColour(can: Can, argb: Int) {
         val bundled = bundledCatalogue ?: return
         if (bundled.byKey(can.canKey) == null) return
+        if (snapped && refuseRepaint()) return
         try {
             applyCanColours(userCanColours.withColour(can.canKey, argb), bundled)
             message = "Saved your colour for ${can.displayName}."
@@ -369,6 +388,7 @@ class StencilState(
     fun clearCanColour(can: Can) {
         val bundled = bundledCatalogue ?: return
         if (userCanColours.colourFor(can.canKey) == null) return
+        if (snapped && refuseRepaint()) return
         applyCanColours(userCanColours.withoutColour(can.canKey), bundled)
         message = "Cleared your colour for ${can.displayName}."
     }
@@ -428,10 +448,7 @@ class StencilState(
                 }
                 can in selected -> barcodeNote = "${can.displayName} is already chosen."
                 can.rgb == null -> barcodeNote = "${can.displayName} has no colour value, so it can't be a layer."
-                else -> {
-                    changeSelected(selected + can)
-                    barcodeNote = "Added ${can.displayName}."
-                }
+                else -> barcodeNote = if (changeSelected(selected + can)) "Added ${can.displayName}." else message
             }
             message = barcodeNote
         }
@@ -606,8 +623,10 @@ class StencilState(
         remake(settle = true)
     }
 
-    /** Whether isolation has been tried for [source], whatever came of it: it is tried once. */
+    /** Whether the model has been asked about [source]; it is not asked again until the person asks for another try. */
     private var isolationTried = false
+    /** Why that try gave no answer (a failed download, say); null when it answered. */
+    private var isolationFailure: String? = null
 
     /** The stencil made from the masked, optionally relit source with the active mode's settings, or null while pending. */
     var separation: Separation? by mutableStateOf(null)
@@ -619,10 +638,6 @@ class StencilState(
 
     /** The sheet on show, as an index into the separation's sheets; null shows the finished piece. */
     var shownSheet: Int? by mutableStateOf(null)
-        private set
-
-    /** What is drawn: processed base image, selected stencil view, or original source while loading. */
-    var preview: ImageBitmap? by mutableStateOf(null)
         private set
 
     /** Processing state. Every generation runs without a modal: progress is shown in place, over the picture. */
@@ -646,8 +661,19 @@ class StencilState(
     var processingProgress: Float by mutableFloatStateOf(0f)
         private set
 
+    /**
+     * Why the last generation made no stencil; null while one is running or after one succeeded. Unlike
+     * [message] it stays until the stencil is made again.
+     */
+    var failure: String? by mutableStateOf(null)
+        private set
+
     /** Something that went wrong, worded for the user; null when nothing has. */
     var message: String? by mutableStateOf(null)
+        private set
+
+    /** The message the last generation's notes made, which may recur on every run; other messages are answers. */
+    internal var repeatableNote: String? = null
         private set
 
     /** Persist whether depth was explicitly requested even without enabled lighting. */
@@ -658,7 +684,6 @@ class StencilState(
     var workspaceSaved: Boolean by mutableStateOf(false)
         internal set
 
-    /** Capture authored state, never a pending generation or stale export. */
     /** Explicit local paint assignments are replayed from source, independent of sheet order. */
     var regionPaintConstraints: List<RegionPaintConstraint> by mutableStateOf(emptyList())
         private set
@@ -691,9 +716,16 @@ class StencilState(
         private set
 
     fun editCut(expected: Separation, sheet: Int, stroke: MaskStroke) {
-        if (busy || separation !== expected || sheet !in expected.sheets.indices ||
-            expected.sheets.size > 16 || lateColours.isNotEmpty() || stroke.region) return
+        if (busy || separation !== expected || sheet !in expected.sheets.indices || stroke.region) return
         if (refuseLocked(sheet)) return
+        if (expected.sheets.size > 16) {
+            fail("Manual cuts work up to 16 layers.")
+            return
+        }
+        if (lateColours.isNotEmpty()) {
+            fail("This stencil was repainted after it was made. Undo the repaint before drawing cuts.")
+            return
+        }
         val color = expected.sheets[sheet].color
         if (expected.sheets.count { it.color == color } != 1) {
             fail("Choose a uniquely coloured sheet before editing its cuts.")
@@ -719,6 +751,7 @@ class StencilState(
         remake(settle = true)
     }
 
+    /** Capture authored state, never a pending generation or stale export. */
     internal fun checkpoint(): StencilSnapshot? {
         val image = source ?: return null
         return StencilSnapshot(
@@ -764,8 +797,7 @@ class StencilState(
             depthMap = null
             depthAttempted = false
             depthError = null
-            cutOut = null
-            isolationTried = false
+            forgetIsolation()
         }
         preparedCache = null
         separationCache = null
@@ -806,7 +838,6 @@ class StencilState(
         depthRequested = saved.depthRequested
         lateColours = saved.lateColours
         keptUnused = saved.keptUnused.toSet()
-        preview = argbToImageBitmap(saved.source.pixels, saved.source.width, saved.source.height)
         remake(settle = false, requestDepth = depthRequested, restoring = true, blocking = true)
     }
 
@@ -821,8 +852,7 @@ class StencilState(
             return
         }
         if (saved.depthAssistedBackground != depthAssistedBackground) {
-            cutOut = null
-            isolationTried = false
+            forgetIsolation()
         }
         mode = saved.mode
         progressive = saved.progressive
@@ -874,6 +904,8 @@ class StencilState(
     /** Applies [look] in one step: one new stencil, not one per setting it changes. */
     internal fun applyLook(look: Look) {
         val next = look.applyTo(lookSettings)
+        if (next.sheets < sheetCount && dropsLocked(next.sheets)) return
+        if (next.mode != mode && refuseRepaint()) return
         mode = next.mode
         val colors = customPalette?.let { PaletteColor.resize(it, next.sheets) }
         when (next.mode) {
@@ -928,8 +960,7 @@ class StencilState(
         frame = null
         protectStrokes = emptyList()
         automaticMask = null
-        cutOut = null
-        isolationTried = false
+        forgetIsolation()
         depthMap = null
         depthSubject = null
         depthEdits = DepthEdits()
@@ -952,11 +983,11 @@ class StencilState(
         }
         sourceAdjustments = ImageAdjustments(autoLevels = plan.autoLevels)
         preparedAdjustments = ImageAdjustments()
-        preview = argbToImageBitmap(image.pixels, image.width, image.height)
         remake(settle = false, blocking = true)
     }
 
     fun fail(text: String) {
+        if (text == repeatableNote) repeatableNote = null
         message = text
     }
 
@@ -972,19 +1003,26 @@ class StencilState(
 
     fun update(next: TonalParams) {
         if (next == toneParams) return
+        if (next.sheets < toneParams.sheets && dropsLocked(next.sheets)) return
+        val repaints = next.base != toneParams.base || (toneParams.colors != null && next.colors == null)
+        if (repaints && refuseRepaint()) return
         toneParams = next
         changedParams(next.sheets)
     }
 
     fun update(next: ColorParams) {
         if (next == colorParams) return
+        if (next.sheets < colorParams.sheets && !snapped && dropsLocked(next.sheets)) return
+        val repaints = next.order != colorParams.order || (colorParams.keepColorOrder && !next.keepColorOrder) ||
+            (colorParams.colors != null && next.colors == null)
+        if (repaints && refuseRepaint()) return
         colorParams = next
         changedParams(next.sheets)
     }
 
     /** Switches the separator. The pipeline is the same up to it; only the separation is made again. */
     fun selectMode(next: SeparationMode) {
-        if (next == mode) return
+        if (next == mode || refuseRepaint()) return
         mode = next
         if (snapped) ensureCatalogue()
         changedParams(sheetCount)
@@ -998,11 +1036,18 @@ class StencilState(
      * An automatic palette is a suggestion until the artist explicitly locks or edits it. */
     val editablePalette: List<Int>
         get() {
-            val suggested = customPalette ?: separation?.sheets?.map { it.color }
+            val made = separation?.sheets?.map { it.color }
+            // While the separator still orders the chosen colours itself, the slots are shown (and so edited)
+            // in the order they are actually sprayed.
+            val asSprayed = made?.takeIf { mode == SeparationMode.COLOUR && !colorParams.keepColorOrder &&
+                customPalette?.let { custom -> custom.size == it.size && custom.map(::rgb).toSet() == it.map(::rgb).toSet() } == true }
+            val suggested = asSprayed ?: customPalette ?: made
                 ?: if (mode == SeparationMode.TONE) Tones.ramp(sheetCount, toneParams.base != Base.LIGHT).map { it.color }
                 else emptyList()
             return PaletteColor.resize(suggested, sheetCount)
         }
+
+    private fun rgb(argb: Int): Int = argb and 0xFFFFFF
 
     /** The base coat: the first sheet in paint order, as opaque RGB. The solid relief starts as this colour. */
     val baseColour: Int
@@ -1014,7 +1059,7 @@ class StencilState(
         val colors = if (on) editablePalette else null
         when (mode) {
             SeparationMode.TONE -> update(toneParams.copy(colors = colors))
-            SeparationMode.COLOUR -> update(colorParams.copy(colors = colors))
+            SeparationMode.COLOUR -> update(colorParams.copy(colors = colors, keepColorOrder = on && colorParams.keepColorOrder))
         }
     }
 
@@ -1044,23 +1089,32 @@ class StencilState(
         }
     }
 
-    /**
-     * Edit a requested palette slot [sheet] before or after rendering. Keep the requested count
-     * and every other slot; lock the palette on the first edit. Tonal slots are in paint order;
-     * colour matching may independently reorder the rendered sheets. Refuse duplicate RGB.
-     */
-    /** Locks are authored state, not view-only hiding; a locked sheet refuses every structural edit. */
+    /** Locks or unlocks [sheet]; see [lockedSheets] for what a lock holds. */
     fun toggleSheetLock(sheet: Int) {
-        if (sheet !in editablePalette.indices) return
+        if (sheet !in lockedSheets && sheet !in 0 until (separation?.sheets?.size ?: editablePalette.size)) return
         lockedSheets = if (sheet in lockedSheets) lockedSheets - sheet else lockedSheets + sheet
     }
 
+    /** True, with the reason said, when asking for [count] layers would drop a locked one. */
+    private fun dropsLocked(count: Int): Boolean =
+        refuseLocked(*lockedSheets.filter { it >= count }.sorted().toIntArray())
+
+    /** For a change that would re-match or re-order every paint: true, with the reason said, while any sheet is locked. */
+    private fun refuseRepaint(): Boolean = refuseLocked(*lockedSheets.sorted().toIntArray())
+
+    /** The one lock check. A lock left over from a sheet the stencil no longer has holds nothing. */
     private fun refuseLocked(vararg sheets: Int): Boolean {
-        val hit = sheets.firstOrNull { it in lockedSheets } ?: return false
+        val made = separation?.sheets?.size ?: Int.MAX_VALUE
+        val hit = sheets.firstOrNull { it in lockedSheets && it < made } ?: return false
         message = "Sheet ${hit + 1} is locked. Unlock it first."
         return true
     }
 
+    /**
+     * Edit a requested palette slot [sheet] before or after rendering. Keep the requested count
+     * and every other slot; lock the palette on the first edit. Slots are in paint order, and an
+     * edited colour palette is sprayed in that order. Refuse duplicate RGB.
+     */
     fun setSheetColor(sheet: Int, argb: Int) {
         if (snapped) {
             message = "The colours come from the cans. Change the cans instead."
@@ -1076,7 +1130,7 @@ class StencilState(
         }
         when (mode) {
             SeparationMode.TONE -> update(toneParams.copy(sheets = colors.size, colors = colors))
-            SeparationMode.COLOUR -> update(colorParams.copy(sheets = colors.size, colors = colors))
+            SeparationMode.COLOUR -> update(colorParams.copy(sheets = colors.size, colors = colors, keepColorOrder = true))
         }
     }
 
@@ -1087,8 +1141,10 @@ class StencilState(
         if (sheet !in current.indices) return
         if (refuseLocked(sheet)) return
         if (current.size <= 1) { message = "A stencil needs at least one layer."; return }
-        setPalette(current.filterIndexed { i, _ -> i != sheet })
-        lockedSheets = lockedSheets.filter { it != sheet }.map { if (it > sheet) it - 1 else it }.toSet()
+        val locks = lockedSheets
+        // The locks move with their sheets before the palette is applied, so the count check sees where they end up.
+        lockedSheets = locks.map { if (it > sheet) it - 1 else it }.toSet()
+        if (!setPalette(current.filterIndexed { i, _ -> i != sheet })) lockedSheets = locks
     }
 
     /** Moves layer [from] to position [to] in paint order; the colours keep their layers' colours. */
@@ -1096,7 +1152,8 @@ class StencilState(
         if (snapped) { message = "The colours come from the cans. Change the cans instead."; return }
         val current = editablePalette
         if (from !in current.indices || to !in current.indices || from == to) return
-        if (refuseLocked(from, to)) return
+        // Every sheet between the two changes place, so a locked one anywhere in that stretch refuses the move.
+        if (refuseLocked(*(minOf(from, to)..maxOf(from, to)).toList().toIntArray())) return
         // Fixed-mask preview: what the existing openings would show sprayed in the new order, before the
         // replan regenerates them. Only meaningful when the palette maps one-to-one onto the made sheets.
         separation?.takeIf { it.sheets.size == current.size }?.let { made ->
@@ -1105,20 +1162,14 @@ class StencilState(
                 else "With the current cuts, $changed pixels would change colour. Re-planning for the new order."
         }
         setPalette(current.toMutableList().also { it.add(to, it.removeAt(from)) })
-        lockedSheets = lockedSheets.map { locked ->
-            when (locked) {
-                from -> to
-                in minOf(from, to)..maxOf(from, to) -> if (from < to) locked - 1 else locked + 1
-                else -> locked
-            }
-        }.toSet()
     }
 
-    private fun setPalette(colors: List<Int>) {
+    private fun setPalette(colors: List<Int>): Boolean {
         when (mode) {
             SeparationMode.TONE -> update(toneParams.copy(sheets = colors.size, colors = colors))
-            SeparationMode.COLOUR -> update(colorParams.copy(sheets = colors.size, colors = colors))
+            SeparationMode.COLOUR -> update(colorParams.copy(sheets = colors.size, colors = colors, keepColorOrder = true))
         }
+        return customPalette == colors
     }
 
     /** Assign paint to an already-made sheet, never to the separator's input palette.
@@ -1140,6 +1191,13 @@ class StencilState(
         return true
     }
 
+    /** The next generation asks the model about the picture afresh. */
+    private fun forgetIsolation() {
+        cutOut = null
+        isolationTried = false
+        isolationFailure = null
+    }
+
     /** Settings changed: a sheet that no longer exists cannot stay selected, and the stencil is made again. */
     private fun changedParams(sheets: Int) {
         shownSheet = shownSheet?.takeIf { it < sheets }
@@ -1149,14 +1207,15 @@ class StencilState(
     fun removeBackground(on: Boolean) {
         if (on == removeBackground) return
         removeBackground = on
+        // Turning it on again is how a failed removal is retried.
+        if (on && isolationFailure != null) forgetIsolation()
         remake(settle = false)
     }
 
     fun depthAssistedBackground(on: Boolean) {
         if (on == depthAssistedBackground) return
         depthAssistedBackground = on
-        cutOut = null
-        isolationTried = false
+        forgetIsolation()
         if (on && depthMap == null) {
             depthAttempted = false // An explicit toggle retries a failed depth download.
             depthError = null
@@ -1196,14 +1255,11 @@ class StencilState(
 
     fun showProcessed(on: Boolean) {
         viewProcessedImage = on
-        if (on) processed?.let { preview = argbToImageBitmap(it.pixels, it.width, it.height) }
-        else separation?.let { preview = it.toImageBitmap(shownSheet) }
     }
 
     fun show(sheet: Int?) {
         shownSheet = sheet
         viewProcessedImage = false
-        separation?.let { preview = it.toImageBitmap(sheet) }
     }
 
     /**
@@ -1217,7 +1273,12 @@ class StencilState(
         blocking: Boolean = false,
     ) {
         val image = source ?: return
-        if (!restoring) lateColours = emptyList()
+        if (!restoring) {
+            lateColours = emptyList()
+            // An authored change drops the locks of sheets the settled stencil turned out not to have. It happens
+            // here, as part of that edit, so undo does not meet a state that changes itself as soon as it is restored.
+            separation?.takeIf { !busy }?.let { made -> lockedSheets = lockedSheets.filter { it < made.sheets.size }.toSet() }
+        }
         val restoredColours = lateColours
         val wantedDepthRequest = depthRequested
         val wantedMode = mode
@@ -1244,6 +1305,7 @@ class StencilState(
         val assist = depthAssistedBackground
         val request = ++generation
         run?.cancel()
+        failure = null
         val rawKey = image to wantedMode
         if (sourceFineKey != rawKey || !wantedProgressive) {
             sourceFineKey = null
@@ -1268,7 +1330,8 @@ class StencilState(
         processingProgress = 0f
         run = scope.launch {
             // Diagnostics are local and opt-in. No image content, paths or network telemetry.
-            val timings = if (stencilPerformanceEnabled()) ArrayList<String>() else null
+            // Never worth failing a generation over (a JVM test has no platform log at all).
+            val timings = if (runCatching { stencilPerformanceEnabled() }.getOrDefault(false)) ArrayList<String>() else null
             val started = if (timings != null) TimeSource.Monotonic.markNow() else null
             var previousMs = 0L
             val depthCached = depthMap != null
@@ -1309,12 +1372,12 @@ class StencilState(
                         withContext(Dispatchers.Default) {
                             initialComposite(image, wantedMode, wantedTone, wantedColor, wantedCrop,
                                 wantedPaint, catalogue, pickCount, allowed, selected, rawEvidence)
-                        }
+                        }?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) { null }
                     if (generation != request) return@launch
-                    if (candidate != null) provisionalComposite = argbToImageBitmap(candidate.pixels, candidate.width, candidate.height)
+                    if (candidate != null) provisionalComposite = candidate
                 }
                 val needsDepth = requestDepth || wantedDepthRequest || wantedLighting.enabled || wantedFlatLighting.enabled ||
                     (remove && assist && !image.hasTransparency())
@@ -1345,11 +1408,13 @@ class StencilState(
                     when (isolation) {
                         is Isolation.Cut -> cutOut = isolation.image
                         Isolation.NoSubject -> notes += "No subject found. Using the whole image."
-                        is Isolation.Unavailable ->
-                            notes += "Background removal unavailable. Using the whole image."
+                        is Isolation.Unavailable -> isolationFailure =
+                            "Background removal unavailable. Using the whole image. Turn Cut out subject off and on to try again."
                     }
+                    // Tried once, whatever came of it: an edit must not fetch the model again.
                     isolationTried = true
                 }
+                if (remove) isolationFailure?.let { notes += it }
                 profileStage("isolation_ms")
                 markStage(0.40f)
                 val automatic = cutOut?.takeIf { remove } ?: image
@@ -1517,7 +1582,7 @@ class StencilState(
                 }
                 var asked = if (wantedMode == SeparationMode.TONE) wantedTone.sheets else wantedColor.sheets
                 var layers: List<SnappedLayer> = emptyList()
-                var failure = "Couldn't make a stencil from this image."
+                var why = "Couldn't make a stencil from this image."
                 var result: Separation? = null
                 if (separationHit == null) {
                     var free = !wantedPaint.snapped
@@ -1536,7 +1601,7 @@ class StencilState(
                                 PaintPlan.layersFor(wantedPaint, cat, lit, wantedPick, wantedAllowed, chosen)
                             }
                             if (picked.isEmpty()) {
-                                failure = if (wantedPaint == PaintMode.MY_CANS) "Choose the cans to use under Paint."
+                                why = if (wantedPaint == PaintMode.MY_CANS) "Choose the cans to use under Paint."
                                 else "None of the allowed cans has a colour value to match."
                             } else {
                                 asked = picked.size
@@ -1558,14 +1623,14 @@ class StencilState(
                     if (!wantedPaint.snapped || cat != null) {
                         separationCache = CachedStage(
                             separationKey,
-                            SeparationStageValue(result, layers, asked, failure, sepNotes),
+                            SeparationStageValue(result, layers, asked, why, sepNotes),
                         )
                     }
                 } else {
                     result = separationHit.result
                     layers = separationHit.layers
                     asked = separationHit.asked
-                    failure = separationHit.failure
+                    why = separationHit.failure
                     notes.addAll(separationHit.notes)
                 }
                 if (generation != request) return@launch
@@ -1577,9 +1642,8 @@ class StencilState(
                     preparedVirtualEvidence = fine.takeIf { wantedProgressive }
                     separation = null
                     paintLayers = emptyList()
-                    message = failure
-                    // Show the base image, not the previous stencil, which no longer matches the settings.
-                    preview = argbToImageBitmap(lit.pixels, lit.width, lit.height)
+                    failure = why
+                    message = why
                 } else {
                     // Plan islands across paint order: remove earlier stock only when later cuts
                     // reproduce it exactly, else use fully concealed negative-stroke bridges.
@@ -1594,15 +1658,15 @@ class StencilState(
                         val composed = if (wantedStrokes && finished.sheets.size <= 16 && wantedEngine != StrokeEngine.PROCEDURAL) {
                             try {
                                 val marks = requireNotNull(strokeModels).predictMarks(lit, wantedEngine)
-                                com.hereliesaz.stencilartist.core.NeuralStrokeMask.apply(constrained, List(constrained.sheets.size) { marks })
+                                com.hereliesaz.stencilartist.core.NeuralStrokeMask.apply(constrained, List(constrained.sheets.size) { marks }, protect = protect)
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Throwable) {
                                 notes += "${wantedEngine.label} unavailable: ${error.message}. Used procedural brush marks."
-                                StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth)
+                                StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth, protect = protect)
                             }
                         } else if (wantedStrokes) {
-                            StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth)
+                            StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth, protect = protect)
                         } else constrained
                         val correctedCuts = if (excluded == null) composed else composed.excluding(excluded)
                         val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth, protect = protect)
@@ -1663,9 +1727,8 @@ class StencilState(
                     provisionalComposite = null
                     // A colour image can make fewer sheets than asked: keep the shown one in range.
                     shownSheet = shownSheet?.takeIf { it < output.sheets.size }
-                    message = notes.joinToString(" ").ifEmpty { null }
-                    preview = if (viewProcessedImage) argbToImageBitmap(lit.pixels, lit.width, lit.height)
-                        else output.toImageBitmap(shownSheet)
+                    repeatableNote = notes.joinToString(" ").ifEmpty { null }
+                    message = repeatableNote
                 }
                 profileStage("finish_ms")
                 markStage(1f)
@@ -1678,8 +1741,9 @@ class StencilState(
                     preparedVirtualEvidence = null
                     paintLayers = emptyList()
                     reliefScene = null
-                    preview = null
-                    message = "Couldn't make a stencil: " + describeFailure(error)
+                    val why = "Couldn't make a stencil: " + describeFailure(error)
+                    failure = why
+                    message = why
                 }
             } finally {
                 // Both success and failure end the work; an obsolete job cannot.
@@ -1830,8 +1894,6 @@ class StencilState(
     )
 
     private fun RgbaImage.hasTransparency(): Boolean = pixels.any { it ushr 24 != 0xFF }
-
-    private fun Separation.toImageBitmap(sheet: Int?): ImageBitmap = argbToImageBitmap(render(sheet), width, height)
 
     private companion object {
         const val SETTLE_MILLIS = 120L

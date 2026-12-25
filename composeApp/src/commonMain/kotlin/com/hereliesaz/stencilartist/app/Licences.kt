@@ -29,7 +29,7 @@ private val THIRD_PARTY = listOf(
     "zxing-wasm, web barcode fallback" to "MIT (zxing-cpp: Apache License 2.0)",
     "Google ML Kit barcode scanning (Android)" to "Google ML Kit terms (not open source)",
     "Kotlin, coroutines, Compose (incl. Desktop), Material 3, AndroidX, CameraX" to "Apache License 2.0",
-    "Skiko and Skia (desktop graphics)" to "Apache License 2.0 / BSD 3-Clause",
+    "Skiko and Skia (desktop and web graphics)" to "Apache License 2.0 / BSD 3-Clause",
     "Java runtime in the desktop installers (OpenJDK)" to "GPL v2 with the Classpath Exception",
     "Convey design system" to "Apache License 2.0",
     "AzNavRail updates" to "Apache License 2.0",
@@ -49,7 +49,9 @@ internal fun AboutScreen(onClose: () -> Unit) {
                 Text("Make spray-paint stencils from an image.", style = MaterialTheme.typography.bodyMedium)
                 Text("Licences", style = MaterialTheme.typography.titleMedium)
                 Text("Stencil Artist is source available, all rights reserved: the source may be read and " +
-                    "commented on, not used or redistributed. Third-party components keep their own licences:",
+                    "commented on. Official builds are free to use for personal and artistic work, and what you make " +
+                    "with them is yours; the app may not be modified or redistributed. Third-party components keep " +
+                    "their own licences:",
                     style = MaterialTheme.typography.bodyMedium)
                 for ((name, licence) in THIRD_PARTY) {
                     Column {

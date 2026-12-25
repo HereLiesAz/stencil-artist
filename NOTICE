@@ -2,7 +2,8 @@ Stencil Artist - third-party notices
 
 Stencil Artist itself is source available, all rights reserved (see LICENSE). The components below are
 not covered by that licence; each remains under its own. Full licence texts: models/u2netp.LICENSE.txt,
-docs/Azrienoch-OFL.txt, and, in the web build, licenses/ and zxing/LICENSE.
+docs/Azrienoch-OFL.txt, docs/OnnxRuntime-MIT.txt, docs/Skia-BSD-3.txt; in the Android APK, assets/licenses/;
+in the web build, licenses/ and zxing/LICENSE.
 Versions are those pinned in gradle/libs.versions.toml and kotlin-js-store/wasm/yarn.lock.
 
 Bundled in the app
@@ -10,13 +11,15 @@ Bundled in the app
   (SIL OFL 1.1). docs/Azrienoch-OFL.txt.
 - U2-Net "u2netp" model (models/u2netp.onnx): Apache License 2.0 (xuebinqin/U-2-Net); ONNX export from
   danielgatis/rembg, MIT. models/u2netp.LICENSE.txt.
-- ONNX Runtime (Android AAR, JVM jar for the desktop app) and ONNX Runtime Web: MIT (Microsoft). Web build: licenses/OnnxRuntime-MIT.txt (docs/OnnxRuntime-MIT.txt).
+- ONNX Runtime (Android AAR, JVM jar for the desktop app) and ONNX Runtime Web: MIT (Microsoft).
+  docs/OnnxRuntime-MIT.txt (APK: assets/licenses/; web and desktop builds: licenses/).
 - zxing-wasm (web barcode fallback): MIT; built from zxing-cpp (Apache 2.0). Web build: zxing/LICENSE.
 - Google ML Kit barcode scanning (bundled model, Android): provided under Google's ML Kit terms,
   not an open-source licence. Verify current terms at https://developers.google.com/ml-kit/terms.
 - Kotlin, kotlinx.coroutines, Compose Multiplatform (including Compose Desktop), Compose Material 3, AndroidX Activity, CameraX:
   Apache License 2.0.
-- Skiko (JetBrains, Skia bindings used by Compose Desktop) and Skia (Google): Apache License 2.0 and BSD 3-Clause.
+- Skiko (JetBrains, the Skia bindings Compose draws with in the desktop and web builds): Apache License 2.0.
+- Skia (Google), inside Skiko: BSD 3-Clause. docs/Skia-BSD-3.txt (web and desktop builds: licenses/).
 - Java runtime in the desktop installers (OpenJDK, built with jlink by jpackage): GNU General Public License v2
   with the Classpath Exception.
 - Convey design system (HereLiesAz/convey, JitPack): Apache License 2.0 (its LICENSE file).

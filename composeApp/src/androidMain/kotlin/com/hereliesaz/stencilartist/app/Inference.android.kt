@@ -16,6 +16,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import com.hereliesaz.stencilartist.core.DepthLighting
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -74,7 +76,7 @@ actual fun rememberNeuralModelImporter(
                             }
                         }
                         require(hash.digest().joinToString("") { "%02x".format(it) } == part.sha256) {
-                            "Select the validated ${part.fileName} from the conversion output."
+                            wrongModelMessage(part)
                         }
                         OrtEnvironment.getEnvironment().createSession(temporary.absolutePath).use { session ->
                             val expectedInputs = when (part) {
@@ -89,8 +91,7 @@ actual fun rememberNeuralModelImporter(
                             }
                             require(session.inputNames == expectedInputs &&
                                 session.outputNames == expectedOutputs) {
-                                "This ONNX file does not match the ${part.name} port names. " +
-                                    "Follow the model conversion instructions."
+                                wrongPortsMessage(part)
                             }
                         }
                         val target = File(folder, part.fileName)
@@ -108,6 +109,12 @@ actual fun rememberNeuralModelImporter(
     return { part -> pending = part; launcher.launch("*/*") }
 }
 
+/**
+ * The bundled and downloaded models' sessions, shared by the whole process: a download or a session being
+ * built outlives the generation (or activity) that asked for it. Their users never close them.
+ */
+private val sharedModels = SharedLoads<String, Inference>(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+
 @Composable
 actual fun rememberModelLoader(): ModelLoader {
     val context = LocalContext.current.applicationContext
@@ -120,7 +127,12 @@ actual fun rememberModelLoader(): ModelLoader {
  */
 private class AssetModelLoader(private val context: Context) : ModelLoader {
     override val supportsNeuralStrokes = true
-    override suspend fun load(fileName: String): Inference = withContext(Dispatchers.IO) {
+    override suspend fun load(fileName: String): Inference =
+        // Imported stroke graphs are closed by their caller after each use, so each call opens its own.
+        if (NeuralModelPart.entries.any { it.fileName == fileName }) open(fileName)
+        else sharedModels.get(fileName) { open(fileName) }
+
+    private suspend fun open(fileName: String): Inference = withContext(Dispatchers.IO) {
         val environment = OrtEnvironment.getEnvironment()
         val sourcePath = when {
             fileName == DepthLighting.MODEL_FILE -> depthModelFile().absolutePath

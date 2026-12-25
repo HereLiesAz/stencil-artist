@@ -68,7 +68,8 @@ object Saliency {
     /**
      * [image] with everything that is not subject made transparent, or null when [confidence] finds
      * no subject worth the name: cutting then would erase the whole image, which is never what was
-     * asked for. The colour of every pixel is kept; only its alpha is rewritten.
+     * asked for. The colour of every pixel is kept, and so is its own
+     * transparency: the cut-out's alpha is multiplied into the source's, never put in its place.
      */
     fun cutOut(image: RgbaImage, confidence: FloatArray): RgbaImage? {
         require(confidence.size == image.pixels.size) { "confidence does not match the image" }
@@ -81,7 +82,7 @@ object Saliency {
                 c <= floor -> 0
                 else -> ((c - floor) / FEATHER * 255f).toInt().coerceIn(0, 255)
             }
-            (image.pixels[i] and 0x00FFFFFF) or (alpha shl 24)
+            (image.pixels[i] and 0x00FFFFFF) or ((((image.pixels[i] ushr 24) * alpha + 127) / 255) shl 24)
         })
     }
 }

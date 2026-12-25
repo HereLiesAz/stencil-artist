@@ -52,7 +52,7 @@ actual fun rememberStencilPackSharer(): StencilPackSharer = remember {
     object : StencilPackSharer {
         override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) {
             DownloadSaver.save(file, isCurrent) { saved ->
-                check(saved) { "Browser blocked StencilPack download" }
+                check(saved) { "Browser blocked the download" }
             }
         }
     }

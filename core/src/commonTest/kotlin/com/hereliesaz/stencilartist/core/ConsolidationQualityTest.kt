@@ -43,15 +43,28 @@ class ConsolidationQualityTest {
     }
 
     @Test
+    fun aWorseProgressiveResultIsReportedAsWorse() {
+        val source = RgbaImage(1, 1, intArrayOf(0xFFFF0000.toInt()))
+        fun painted(color: Int) = Separation.fromMasks(1, 1, listOf(Sheet(color)), listOf(booleanArrayOf(true)))
+        val exact = painted(0xFFFF0000.toInt())
+        val wrong = painted(0xFF0000FF.toInt())
+        assertTrue(ConsolidationQuality.compare(source, exact, wrong).progressiveIsNoWorse)
+        assertTrue(!ConsolidationQuality.compare(source, wrong, exact).progressiveIsNoWorse)
+    }
+
+    @Test
     fun progressiveAndLegacyAreMeasuredAgainstTheSameSource() {
         val source = flatRegions(distinctColors(5), columns = 2, cell = 10)
         fun separate(progressive: Boolean) = assertNotNull(
             ColorSeparator.separate(source, ColorParams(sheets = 3), progressive = progressive),
         ).separation
-        val first = ConsolidationQuality.compare(source, separate(true), separate(false))
-        val second = ConsolidationQuality.compare(source, separate(true), separate(false))
-        assertEquals(first.progressive.meanDeltaE, second.progressive.meanDeltaE)
-        assertEquals(first.legacy.meanDeltaE, second.legacy.meanDeltaE)
-        assertEquals(first.progressiveIsNoWorse, second.progressiveIsNoWorse)
+        val result = ConsolidationQuality.compare(source, separate(true), separate(false))
+        // Each side must be the measurement of its own separation against the source, not of the other.
+        assertEquals(ConsolidationQuality.reconstructionError(source, separate(true)).meanDeltaE, result.progressive.meanDeltaE)
+        assertEquals(ConsolidationQuality.reconstructionError(source, separate(false)).meanDeltaE, result.legacy.meanDeltaE)
+        // Three paints cannot show five colours.
+        assertTrue(result.progressive.meanDeltaE > 0.0)
+        assertTrue(result.legacy.meanDeltaE > 0.0)
+        assertEquals(result.progressive.meanDeltaE <= result.legacy.meanDeltaE, result.progressiveIsNoWorse)
     }
 }

@@ -26,12 +26,37 @@ const SHELL_FILES = ['./', 'index.html', 'stencil-artist.js', 'manifest.webmanif
 const isHeavy = (url) => /\.(wasm|onnx|tsv)$/.test(url.pathname) || url.pathname.includes('/ort/') ||
   url.pathname.includes('/zxing/');
 
+// The app's own WebAssembly has content-hashed names that only the built script knows. It is requested before
+// this worker controls the first visit, so without fetching it here the app cannot start offline.
+async function precacheAppWasm() {
+  const script = await (await caches.open(SHELL)).match('stencil-artist.js');
+  if (!script) return;
+  const names = new Set((await script.text()).match(/[0-9a-f]{16,}\.wasm/g) || []);
+  const heavy = await caches.open(HEAVY);
+  await Promise.all([...names].map((name) => heavy.add(name).catch(() => undefined)));
+}
+
+// The page says what it loaded before this worker took control (fonts, pictures); keep those too.
+async function keep(urls) {
+  for (const href of urls) {
+    const url = new URL(href, self.location.href);
+    if (url.origin !== self.location.origin) continue;
+    const cache = await caches.open(isHeavy(url) ? HEAVY : SHELL);
+    if (!(await cache.match(url.href))) await cache.add(url.href).catch(() => undefined);
+  }
+}
+
+self.addEventListener('message', (event) => {
+  if (event.data && Array.isArray(event.data.keep)) event.waitUntil(keep(event.data.keep));
+});
+
 self.addEventListener('install', (event) => {
   // The shell is fetched up front so the very first offline visit has something to show. A file
   // that fails to fetch does not fail the install: the app still works online.
   event.waitUntil(
     caches.open(SHELL)
       .then((cache) => Promise.all(SHELL_FILES.map((file) => cache.add(file).catch(() => undefined))))
+      .then(() => precacheAppWasm().catch(() => undefined))
       .then(() => self.skipWaiting())
   );
 });

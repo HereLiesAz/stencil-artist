@@ -43,7 +43,7 @@ internal data class StencilSnapshot(
     /** Explicit source anchors with exact paint identities; absent in older checkpoints. */
     val regionPaintConstraints: List<RegionPaintConstraint> = emptyList(),
     val manualCuts: List<ManualCutStroke> = emptyList(),
-    /** Authored sheet locks: a locked sheet refuses recolour, reorder, removal and cut edits. */
+    /** Authored sheet locks: a locked sheet refuses recolour, reorder, removal and hand cuts. */
     val lockedSheets: Set<Int> = emptySet(),
 )
 
@@ -193,9 +193,12 @@ internal object WorkspaceCodec {
             int(edit.color); writeMaskStroke(edit.stroke)
             list(edit.expected) { int(it) }
         }
-        writeOptionalTail(value.stencil, mandatory = value.stencil.lockedSheets.isNotEmpty())
+        val ordered = value.stencil.colorParams.keepColorOrder
+        writeOptionalTail(value.stencil, mandatory = value.stencil.lockedSheets.isNotEmpty() || ordered)
         // v9 tail: authored locks only. View-only hidden sheets are deliberately not artwork state.
         if (value.stencil.lockedSheets.isNotEmpty()) list(value.stencil.lockedSheets.sorted()) { int(it) }
+        // Last, and only when set, so every checkpoint without it reads and writes as before.
+        if (ordered) bool(true)
     }.finish()
 
     /** The optional crop/protect/beam tail, shared so every version writes the identical structure. */
@@ -295,10 +298,12 @@ internal object WorkspaceCodec {
         }
         val lockedSheets = if (version == VERSION_9) list { int() }
             .filter { it >= 0 && it < ColorParams.MAX_SHEETS }.toSet() else emptySet()
+        val keepColorOrder = !done() && bool()
         if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
         WorkspaceSnapshot(
             stencil.copy(
                 lockedSheets = lockedSheets,
+                colorParams = stencil.colorParams.copy(keepColorOrder = keepColorOrder),
                 crop = crop,
                 protectStrokes = protect,
                 progressive = progressive,

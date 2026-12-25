@@ -9,7 +9,7 @@ Status: **full depth/extrusion, lighting, material and stencil-preparation plan 
 
 **Current design direction:** [Unified stencil studio: progressive consolidation](../docs/UNIFIED_STENCIL_STUDIO.md). The artist requires the full combined stencil composition to remain available for every editable option, and an initially excessive virtual separation progressively consolidated into the desired physical sheet count. The linked document owns the granular implementation backlog and release-blocking invariants. No implementation checkpoint is complete merely because the plan exists.
 
-**Implementation status (2026-12-16):** global views (inline selector) and actual cumulative paint, progressive fine-colour/value grouping with 4-connected spatial/protected evidence and `ConsolidationProvenance`, dependency-keyed stage caches (`preparedCache`, `separationCache`), provisional composition (including snapped catalogue modes), live uncommitted palette/can-carousel draft preview, view-only sheet visibility (`renderVisible`), source-space `RegionInspectorSection`, scale invalidation, revision-keyed cut diagnostics, and live save/layout guards are implemented in production. Active invalid print/cutter drafts block saves. The linked plan records local source-anchor paint assignment and v6 checkpoint support, with general region graph constraints, full overlays, direct-cut lineage/alternatives and physical-validation work still open. Manual opening/stock brushes, v7 persistence, and removed-subject overlay are implemented; integrated verification remains pending. Previous CI run 49781766976 passed core JVM/Wasm, desktop, Android build/lint and Android emulator jobs, while `artist-workflow` failed on `Views` unforced click in `browser-smoke.py` and `Erase` scrolling below the narrow `390x844` `Subject` tray fold; both are fixed here and await centralized CI verification. A 2026-12-16 code-closable slice added stage-cache hit/miss instrumentation (P3.3), crop/depth-contour/light overlays (P6.3), bridge/gradient/difference overlays (P6.4), lazy bounded all-sheet risk summaries (P6.5), region-inspector provenance and exact assignment (P7.3), keyboard undo/redo (P7.7), a v7 checkpoint writer and full v7/v8 tail matrix (P8.2), and count-roundtrip property evidence (P5.7). `:core:jvmTest` and `:composeApp:desktopTest` are green locally; no Android/Wasm CI, device screenshots, artist review, physical trial or cold GLEE was run, so no release gate is closed by this slice.
+**Implementation status (2026-12-16):** global views (inline selector) and actual cumulative paint, progressive fine-colour/value grouping with 4-connected spatial/protected evidence and `ConsolidationProvenance`, dependency-keyed stage caches (`preparedCache`, `separationCache`), provisional composition (including snapped catalogue modes), live uncommitted palette/can-carousel draft preview, view-only sheet visibility (`renderVisible`), source-space `RegionInspectorSection`, scale invalidation, revision-keyed cut diagnostics, and live save/layout guards are implemented in production. Active invalid print/cutter drafts block saves. The linked plan records local source-anchor paint assignment and v6 checkpoint support, with general region graph constraints, full overlays, direct-cut lineage/alternatives and physical-validation work still open. Manual opening/stock brushes, v7 persistence, and removed-subject overlay are implemented; integrated verification remains pending. Previous CI run 49781766976 passed core JVM/Wasm, desktop, Android build/lint and Android emulator jobs. The separate browser-only `artist-workflow` CI job was subsequently removed by explicit decision on 2026-12-24; it is not a release or verification gate. A 2026-12-16 code-closable slice added stage-cache hit/miss instrumentation (P3.3), crop/depth-contour/light overlays (P6.3), bridge/gradient/difference overlays (P6.4), lazy bounded all-sheet risk summaries (P6.5), region-inspector provenance and exact assignment (P7.3), keyboard undo/redo (P7.7), a v7 checkpoint writer and full v7/v8 tail matrix (P8.2), and count-roundtrip property evidence (P5.7). `:core:jvmTest` and `:composeApp:desktopTest` are green locally; no Android/Wasm CI, device screenshots, artist review, physical trial or cold GLEE was run, so no release gate is closed by this slice.
 
 The historical sequential UI requirements below are superseded where they force isolated editing or previews, including the fixed Image → Subject → Palette → Light → Adjust → Edges → Inspect order and blocking processing modal. Their original purposes (lighting-before-separation, constrained paints, coherent generation/export and cutting guidance) remain binding. Existing feature and verification checkpoints remain open or complete as recorded; do not discard prior work.
 
@@ -56,9 +56,8 @@ The historical sequential UI requirements below are superseded where they force 
 
 The artist has approved the entire depth/stencil plan and instructed continuous implementation, not a fresh approval at each phase. Preserve Image → Subject → Palette → Light → Adjust → Edges → Inspect → export. Depth remains optional inside Light; the original-image workflow must not require inference. See [approved architecture and material plan](../docs/DEPTH_RELIGHT_DISCUSSION.md). The original plan's implementation checkpoints remain above.
 
-- [x] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions. Checked 2026-12-02: the latest `CI` run on `main` (run 46870894952, commit d0727d8) passed all four jobs (Core tests JVM and Wasm, Android build and lint, artist-workflow, Android artist workflow emulator); an earlier run that day (af8e00b) had failed and was followed by passing runs. Re-check before relying on this.
-- [ ] Run automated no-depth browser import, acknowledgement, stage navigation and PNG download at wide and narrow viewports (`tools/tests/browser-smoke.py`, called by repository CI); inspect screenshots and record the passing run before closing this checkpoint.
-- [ ] Run a browser smoke test on the actual current app: image, mask correction, early/deferred arbitrary palettes, flat relight, depth draft/apply, textured and solid relief, placed lights, backdrop, cut inspection and exports. Check narrow/wide layouts and loading acknowledgement on success/failure.
+- [ ] Restore green JVM/Wasm regression and Android build/lint CI; verify each failure rather than weakening assertions. It passed on 2026-12-02 (run 46870894952, commit d0727d8) and regressed afterwards. On 2026-12-25 the last completed `main` run (51604613142, commit 479eb26) failed only in the Android emulator job, on an export read before it was fully written; the gate now waits for a complete file, not yet proven by a CI run. See the workflow badge for the current outcome.
+- [x] Remove the browser-only `artist-workflow` CI job on 2026-12-24 as explicitly directed. Do not restore it. The independent Android emulator workflow remains.
 - [ ] Improve shadow quality where controlled fixtures expose acne, striping or bias; test finite and directional lights, opacity, self/cast visibility and source framing. Keep coarse mesh limits explicit.
 - [ ] Collect opt-in pipeline timing records and real device memory observations using [the performance protocol](../docs/PERFORMANCE.md); CI's small synthetic browser fixture is a telemetry smoke test, not a performance baseline.
 - [ ] Benchmark real photographs on representative Android and browser devices, then improve preview responsiveness and working-image/full-resolution processing as evidence warrants. Report actual latency and memory separately from build status.
@@ -218,7 +217,7 @@ Each phase is a commit series on `ccr-14f6f879-ovc7dn`, one draft PR, verified b
       Krylon 229, Molotow 204, Ironlak 102, Liquitex 50, Dupli-Color 31. **1,422 cans have no colour value** (all of MTN,
       Flame, Molotow and Clash; 16 Montana; 87 Rust-Oleum; 34 Krylon; 2 Liquitex): they can be listed, searched and
       scanned but not matched to an image colour. 79 values (Liquitex, Dupli-Color) are our own sampling, flagged.
-      **Do not ship this data publicly yet:** no licence to redistribute was found (see `models/paints.NOTICE.txt`).
+      Superseded: the owner has since cleared the licence to distribute it, and every build ships it unless built with `-PpaintsLicenceCleared=false` (see `models/paints.NOTICE.txt`).
       **Next: the picker UI (brands, search, selection, "pick for my image"), the PDF shopping list, the barcode scanner.**
       Verified: 35 new tests on JVM and Wasm, including every row of the real file on both.
 
@@ -274,7 +273,7 @@ Each phase is a commit series on `ccr-14f6f879-ovc7dn`, one draft PR, verified b
 ## Verification
 
 - Phase 5: model CPU inference comparison is reproducible in
-  `tools/depth/benchmark.py` and `.github/workflows/depth-model-comparison.yml`. On-device
+  `tools/depth/benchmark.py` and the `depth-comparison` job in `.github/workflows/ci.yml` (its own workflow until 2026-12-25). On-device
   model loading and visual quality still require hands-on Android and PWA checks.
 - `commonTest` on JVM and Wasm for everything in `core`.
 - Exporters: parse-back tests (SVG/DXF/HPGL/G-code round-trip to the same polylines; print PDF page
@@ -411,7 +410,7 @@ Decisions (user): keep 3D scene but smooth the extrusion; depth relight is the d
 
 ## Convey adoption (whole UI)
 
-Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`, pinned to commit `c91ef3e` in `composeApp/build.gradle.kts`, not a release tag) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
+Decisions: use HereLiesAz/convey (JitPack `com.github.HereLiesAz.convey:convey`, version `0.6.0` in `composeApp/build.gradle.kts` (first adopted at commit `c91ef3e`)) for the Compose UI, following the Conveyance Manifesto. The library's wasmJs Compose resources (Azrienoch font) do not reach our web dist (JitPack limitation), so the font is bundled in our own composeResources.
 
 - [x] Spike: dependency resolves; wasm compile + dist and Android assemble pass
 - [x] Root: `ConveySystem` with logging `onViolation` (never throw on web), grammar of <=8 meanings (`StencilConveySystem` in `ConveyBindings.kt`: seven meanings, `maxPrimaryWeight = 2`; `App.kt` wraps the whole UI in it)
@@ -439,7 +438,7 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] B1 Paint catalogue: gated, then the owner cleared the licence — ships by default; `-PpaintsLicenceCleared=false` leaves it out
 - [x] B2 Rewrite PRIVACY_POLICY (camera, model download, update check, backup, ML Kit)
 - [x] B3 Backup rules; `allowBackup` data-extraction exclusions
-- [x] B4 Pin convey by full SHA; dependency verification metadata
+- [x] B4 Pin convey (then by full SHA, now release `0.6.0`); dependency verification metadata
 - [x] B5 Gradle wrapper `distributionSha256Sum`; wrapper validation in every job
 - [x] B6 Pin `ci-report` to SHA; drop unneeded `id-token: write`; version comments
 - [x] B7 Web depth model SHA-256 check
@@ -447,7 +446,7 @@ Source: core, Android/app, security/CI, claims/docs, UI slop, design audits. Tic
 - [x] B9 Service worker: automated versioning, awaited/caught cache.put
 - [x] B10 Drop source map from public dist; SRI/lock for ort/zxing
 - [x] B11 NOTICE/LICENSE, bundle OFL + ORT licences, OSS licence screen
-- [x] B12 CI assertion: no private fonts / paints in public artifacts
+- [x] B12 CI assertion: no private fonts or source maps in public artifacts (the paint catalogue ships, by the owner's clearance, and is not asserted absent)
 - [x] B13 `if-no-files-found: error` on gate artifact uploads; ci-report summaries carry real result
 - [x] B14 versionCode comment/maths
 
@@ -509,7 +508,7 @@ Notes on F (2026-12-02):
 
 ## Convey 0.6.0 and review follow-up (#105, #107, #108)
 
-- [x] Convey 0.5.2 -> 0.6.0 in `composeApp/build.gradle.kts`. UNBUILT: JitPack is unreachable from the authoring sandbox, so `gradle/verification-metadata.xml` still lists 0.5.2 only. CI must regenerate the 0.6.0 entries (`convey`, `convey-android`, `convey-desktop`, `convey-wasm-js`: `.jar`/`.aar`/`.klib` and `.module`) with `./gradlew --write-verification-metadata sha256 ...`, then drop the 0.5.2 ones.
+- [x] Convey 0.5.2 -> 0.6.0 in `composeApp/build.gradle.kts`. The 0.6.0 entries (`convey`, `convey-android`, `convey-desktop`, `convey-wasm-js`) are now in `gradle/verification-metadata.xml`; the unused 0.5.2 entries are still listed there.
 - [x] #105: smoothing shows and takes the real kernel size (odd, step 2); extrusion thickness in hundredths; backdrop gap keeps "% of image edge"; `ScrubField` takes explicit `step` and `decimals`. Integer-readout controls (degrees, mm, px) still snap to whole units by design.
 - [x] #105: 1/2 preview selects the stencil view.
 - [x] #107: workspace format v4 stores relief detail and smoothing (v3 reads with defaults); zero smoothing skips the detail filter; DetailTest checks the whole broad profile.
@@ -525,7 +524,7 @@ Findings (read-only investigation first):
 - "1/2" was a clipped reveal of one picture; before `daffc93` the studio drew two labelled whole panes under one zoom and pan.
 
 Done (UNBUILT and UNRUN: Gradle cannot resolve plugins in the authoring sandbox; CI is the first compile and the first test run):
-- [x] 1. Lighting before layers: no code change needed; `PipelineOrderTest` guards stage order, that the separators and paint plan read the lit picture, and that crop and frame come first.
+- [x] 1. Lighting before layers: no code change needed. (`PipelineOrderTest`, added here to guard stage order, only compared source text and was removed by the 2026-12-25 audit.)
 - [x] 2. One Detail control (Light tray, 0 to 100%, both renderers). `LightingParams.meshEdge` (64 to 320 cells; 128 at the default 0.5) and `filterStrength` (smoothing softened above 0.5 detail, strengthened below); 0.5 reproduces the previous output exactly, zero smoothing stays raw. `ReliefMesh.MAX_EDGE` follows `MESH_MAX`. Tests: `DetailControlTest`.
 - [x] 3. Crop and frame. `CropRect` and `Framing` in core; `StencilState.crop` (drawn in the Subject tool, undoable, saved as an optional checkpoint tail with no version bump) is applied with the mask; `StencilState.frame` trims everything downstream to the drawn pixels plus a margin wide enough for the silhouette closing (`Subject.GAP_CLOSING`, 5 px), so print size, tiling, vector and PNG exports, and every sheet cover the subject alone. Outside the crop is excluded from every sheet even if closing would fill it. Tests: `FramingTest`, codec crop tests, `PipelineOrderTest`, state test.
 - [x] 4. Side by side: "1/2" shows two labelled whole panes (Original | result) under one shared view; painting, light and colour tools act on the result pane. Test: `CanvasGeometry.sideBySide`.
@@ -579,3 +578,123 @@ User: the light's cone can't be scaled as one; it must grow across and down sepa
 - [x] Codec: optional second tail (four floats), nothing before it changes.
 - [x] Light tray: Light (Intensity, Depth range, Detail), Beam; the rest behind Groups (Protect detail, Adjust image, Fine tuning, Depth editor) and Advanced (views, 3D scene, original light).
 - [ ] Verify in CI; on a device, the pad and the tray.
+
+## Glee audit fixes (2026-12-25)
+User: every finding gets fixed. Each fix carries a regression test where one can exist.
+
+### Fix first: wrong output or lost work
+
+| # | Finding | Where | Mark | Fix |
+|---|---|---|---|---|
+| 1 | Every vector export (PDF, SVG, DXF, HPGL, G-code) slices corners off the cut shape; a square becomes an octagon and islands near a frame fall outside it. Found twice, independently. | `CORE/vector/Vectorizer.kt:14`, `vector/Smooth.kt:21` | R ✓ | Default `smoothing = 0`, or cap the corner cut at ~0.5 px. Update the tests that assert the chamfer; regenerate goldens. |
+| 2 | Autosave deletes the source image behind the "unreadable" backup: `names()` returns only `source-*`, so the backup list is always empty. | `APP/WorkspacePersistence.kt:78` | R ✓ | Read the backup entry by name. |
+| 3 | An unreadable gallery index is treated as empty; the next save overwrites version 1 and prunes every older image. | `APP/ProjectLibrary.kt:55` | R | Refuse to save over an unreadable index, or back it up. |
+| 4 | "Couldn't keep the previous work" is erased at once and the work is replaced anyway. | `APP/App.kt:304` | R ✓ | Abort the open. |
+| 5 | A shared image on cold start can be overwritten by the workspace restore. | `APP/App.kt:224`, `:314` | T | Accept incoming images only once `ready`. |
+| 6 | Android: a recreated activity imports the shared picture again, replacing edits. | `androidApp/.../MainActivity.kt:17` | T | `accept(intent)` only when `savedInstanceState == null`. |
+| 7 | Two or more linked islands always score as failing (0.1 N), so the planner cuts needless bridges. | `CORE/StencilInspection.kt:343` | R | Credit support from anchored ends. |
+| 8 | The island planner can throw and lose the whole stencil (about 1 in 40–80k random inputs). | `CORE/IslandPlanner.kt:226`, `:665` | R | Compare against `renderedBefore` in `lossError`. |
+| 9 | Island correction and brush styling both ignore protected areas. | `CORE/IslandPlanner.kt:355`, `StrokeStyler.kt:38` | T | Pass `protect` through. |
+| 10 | Paper-only printing drops pages that are solid stock; a later page can lose its only alignment marks. | `CORE/export/PrintPdf.kt:571` | R | Print every tile that contains stock. |
+| 11 | The page label prints across a cut and disappears. | `CORE/export/PrintPdf.kt:982`, `:1177` | R | Test clearance against the exported outline. |
+| 12 | Transparent red, green and black paints are catalogued as `#ffffff`. | `models/paints.tsv:828`, `:1586` | R | Drop or exclude transparent, clear and glaze colours in `build.py`. |
+
+### Broken controls and feedback
+
+| Finding | Where | Mark |
+|---|---|---|
+| Drag-to-reorder layers does nothing in Colour mode (the default); the separator re-sorts. Swatch, sheet and lock indices then disagree. | `CORE/ColorSeparator.kt:217`, `APP/PaintPanel.kt:1018` | R |
+| In Check, long-press or drag on "Paint colours" remakes all cuts and drops late colours. | `APP/ToolTrays.kt:613` | T |
+| Top-bar layer swatches almost vanish on phones (32 dp at 360 dp wide). | `APP/App.kt:510` | T (computed) |
+| Spray-can mode: top bar shows the wrong layers; "Lock sheet 5" cannot switch on. | `APP/App.kt:487` | T |
+| Locks do not stop moves through, or count cuts past, a locked sheet. | `APP/StencilState.kt:1052` | R |
+| Tapping the already-selected engine chip discards late paint assignments. | `APP/StencilState.kt:126` | R |
+| Manual cut brush silently does nothing after a late recolour. | `APP/StencilState.kt:695` | T |
+| After a failed generation the canvas says "Making the stencil…" forever. | `APP/App.kt:1313` | T |
+| Errors and confirmations never show outside the studio. | `APP/App.kt:1319` | T |
+| Repeated messages are suppressed for 2 minutes. | `APP/App.kt:624` | T |
+| Depth painting stays active after lighting is switched off. | `APP/ToolTrays.kt:280` | T |
+| "Marked areas are washed on the picture" is false in the default view. | `APP/ToolTrays.kt:339` | T |
+| Protect brush is 1 px after a restart. | `APP/App.kt:1435` | T |
+| Print page count ignores "All sheets". | `APP/PrintAndSheets.kt:292` | T |
+| Android Back is unhandled; it leaves the app from any overlay. | app-wide | T |
+| Tapping a top-bar swatch does nothing visible in four tools. | `APP/App.kt:491` | T |
+| Cutting tips are about 1.3:1 contrast on mid-grey sheets. | `CORE/export/PrintPdf.kt:1021` | R |
+| Identical-looking near-blacks are labelled "approximate match". | `CORE/paint/ShoppingList.kt:9` | R |
+| Bridge diagnostic overlay is always blank (inverted condition). Ticked done in `docs/UNIFIED_STENCIL_STUDIO.md` P6.4, P7.5. | `CORE/DiagnosticOverlays.kt:78` | R ✓ |
+| Gallery rename: no error handling, no lock. | `APP/ProjectsGallery.kt:100`, `ProjectLibrary.kt:67` | T/P |
+| **Disputed:** deleting a version then leaving the gallery. One agent traced that it is not deleted; another ran a replica and saw it delete. Test on the app. | `APP/ProjectsGallery.kt:142` | P |
+
+### Platform
+
+| Finding | Where | Mark |
+|---|---|---|
+| Desktop "Share Graffux project" always fails (`.stencilpack` only). | `composeApp/src/desktopMain/.../Files.desktop.kt:44` | T ✓ |
+| The "came from GraffitiXR" flag outlives the picture; an unrelated project is sent there with no chooser. | `androidMain/.../IncomingShare.kt:25` | T |
+| Any edit during the first depth download discards it; web starts duplicate fetches and leaks sessions. | `APP/StencilState.kt:1246` | T |
+| "Depth range 0" still shades depth edges. | `CORE/DepthLighting.kt:128` | R (arithmetic) |
+| A failed export with an `Error` disables exports until restart. | `APP/ExportSheet.kt:101` | R |
+| A transient background-removal failure is never retried and its warning vanishes. | `APP/StencilState.kt:1346` | T |
+| A failed checkpoint read claims a backup that was not made. | `APP/WorkspacePersistence.kt:28` | T |
+| Neural model import demands exact hashes and cites conversion instructions that are not in the tree. | `androidMain/.../Inference.android.kt:77` | T |
+| PWA likely fails offline after one visit (no `.wasm` precached). | `wasmJsMain/resources/sw.js:22` | P |
+| Desktop exit gives the last save a fixed 400 ms. | `desktopApp/.../Main.kt:37` | P |
+| A PNG's own transparency is overwritten by the cut-out mask. | `CORE/Saliency.kt:84` | P |
+
+### Build, CI, claims, legal
+
+| Finding | Where | Mark |
+|---|---|---|
+| `main` failed its last 7 completed CI runs; releases still published. | GitHub Actions | R ✓ |
+| `README.md` says the latest `main` run passed on 2026-12-02. | `README.md:9` | ✓ |
+| No CI job compiles the web app or checks its artifacts. | `.github/workflows/ci.yml` | T |
+| CI reports "no paint catalogue" for an APK that ships it. | `ci.yml:100`, `tools/ci/assert-public-artifacts.sh:9` | R |
+| Promised desktop installers have never appeared in a release. | `README.md:355` | R |
+| Play publishing has failed 6 times running; latest cause is in the central workflow repo. | GitHub Actions | R |
+| Privacy policy: the 27 MB depth model downloads on any opaque photo, not only on using depth lighting. | `PRIVACY_POLICY.md:19` | T |
+| Missing notices: ONNX Runtime (APK), Skia (web). | `NOTICE` | R |
+| `LICENSE` grants end users no right to run released builds. | `LICENSE` | P (legal judgement) |
+| Emulator gate reads exports before they finish writing (flaky). | `tools/tests/android-artist-workflow.py:169` | P |
+| Unpinned pip in a job with `id-token: write`; second local workflow. | `.github/workflows/depth-model-comparison.yml:19` | T |
+| `environment.yml` publishes a local Windows user path in a public repo. | `environment.yml:7` | R |
+| Catalogue build does not enforce the promised barcode uniqueness. | `tools/catalogue/build.py:119` | T |
+
+### Tests that cannot catch what they claim
+
+- No test drives `StencilState.open`, restore, edit or autosave.
+- `PipelineOrderTest`, `ScrubRoomTest`: compare source text, not behaviour.
+- `VectorizerTest`, `SmoothTest`: assert the corner slicing (finding 1).
+- `DiagnosticOverlaysTest`, `SheetReorderTest`: pass with a blank overlay.
+- `PrintPdfTest` label test checks the mask, not the printed path; `PrintMountTest` dot test covers a branch production never takes (the white dots are never visible).
+- `DepthLightingTest` beam test passes with no beam.
+- `service-worker-cache.mjs`: still passes with offline fallbacks removed.
+
+### Rot
+
+- Stale comments: `PaintCatalogue.kt:24`, `BarcodeScan.kt:34`, `ProtectedAreas.kt:75`, `ProjectLibrary.kt:21`, `StencilState.kt:661` and `:1047`, `StencilInspection.kt:376`, `Tones.kt:59`, `Tutorial.kt:37`, `androidApp/build.gradle.kts:21` and `:69`, `README.md:157`.
+- `tasks/todo.md` disagrees with the tree at lines 59, 220, 413, 441, 449, 511.
+- `tasks/lessons.md` still demands a blocking loading modal; `todo.md` E7 records its removal as deliberate.
+- Unused: `state.preview`, `coneHalfAngleDeg`, `conePolygon`, `heightNormals`, 11 LFS pointers under `model-conversion-progress/`.
+
+### Not verified
+
+- No Compose UI, Android device, browser, or full Gradle build was run. Nothing was printed or loaded into cutter software.
+- Slice 5 ran no Kotlin: Gradle failed dependency verification offline, and auto mode blocked a retry with verification off.
+- `core` JVM tests and the 144 host tests passed in scratch copies (other agents' runs).
+
+### Work split
+- [x] A: core separation and geometry
+- [x] B: core export, paint, catalogue, depth/relief maths
+- [x] C: app common code (state, persistence, UI)
+- [x] D: platform code (Android, desktop, web)
+- [x] E: build, CI, docs, licences, tools
+- [x] Integrate and run tests locally
+- [x] CI green on the PR (pull request 136, merged)
+
+### Review (2026-12-25)
+- Outside this repository (central `HereLiesAz/workflows`): releases are not gated on CI; Play publishing fails on
+  `target_run_id: unbound variable`; the desktop tracker maps to the wrong source (PR 134).
+- Owner's call: the end-user grant in `LICENSE`.
+- Narrowed rather than changed: a locked sheet refuses repaint, move, removal and hand cuts, but global geometry
+  settings still reshape its openings.
+- Not verified: any device or emulator, a physical print or cut, a real UPC-E scan, a real depth download on web.

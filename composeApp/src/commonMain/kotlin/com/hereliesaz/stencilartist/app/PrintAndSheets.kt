@@ -199,6 +199,8 @@ internal fun PrintSection(
     widthMm: Double,
     onWidth: (Double) -> Unit,
     onDraft: (String, String) -> Unit,
+    /** The one sheet being exported, or null for all of them: what the page count is for. */
+    only: Int?,
 ) {
     val stencil = state.separation
     val options = settings.options(widthMm)
@@ -289,7 +291,7 @@ internal fun PrintSection(
             if (ready == null) {
                 Text(result.exceptionOrNull()?.message ?: "This cannot be printed.", style = MaterialTheme.typography.bodySmall)
             } else {
-                val shown = state.shownSheet?.let { sheet -> ready.sheets.firstOrNull { it.sheet == sheet } }
+                val shown = only?.let { sheet -> ready.sheets.firstOrNull { it.sheet == sheet } }
                 val boards = ready.boards
                 val line = if (boards != null) {
                     val where = "${boards.cols} across, ${boards.rows} down, ${if (boards.landscape) "landscape" else "portrait"}"
@@ -306,10 +308,10 @@ internal fun PrintSection(
                     }
                 } else if (shown != null) {
                     "${shown.printed.size} pages on sheet ${shown.sheet + 1} (${ready.grid.cols} across, ${ready.grid.rows} down), " +
-                        "${shown.blank.size} skipped as blank"
+                        "${shown.blank.size} wholly cut away, not printed"
                 } else {
                     "${ready.printedPages} pages over ${ready.sheets.size} sheets (${ready.grid.cols} across, ${ready.grid.rows} down each), " +
-                        "${ready.blankPages} skipped as blank"
+                        "${ready.blankPages} wholly cut away, not printed"
                 }
                 Text(line, style = MaterialTheme.typography.bodySmall, color = subdued)
             }
@@ -328,19 +330,22 @@ internal fun SheetStrip(
 ) {
     @Composable
     fun swatch(i: Int) {
-            val selected = shown == i
+            val chosen = shown == i
             Box(
                 Modifier
                     .size(TOUCH_MIN_DP.dp)
                     .clip(MaterialTheme.shapes.small)
                     .background(Color(sheets[i].color))
                     .border(
-                        width = if (selected) 3.dp else 1.dp,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        width = if (chosen) 3.dp else 1.dp,
+                        color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                         shape = MaterialTheme.shapes.small,
                     )
                     .clickable(role = Role.RadioButton) { onShow(i) }
-                    .semantics { contentDescription = "Sheet ${i + 1} of ${sheets.size}" + if (i in locked) ", locked" else "" },
+                    .semantics {
+                        selected = chosen
+                        contentDescription = "Sheet ${i + 1} of ${sheets.size}" + if (i in locked) ", locked" else ""
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 // The number is drawn in whichever of black and white reads better against the swatch.

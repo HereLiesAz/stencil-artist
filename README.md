@@ -6,10 +6,11 @@ A Compose Multiplatform app: Android, desktop (Windows, macOS, Linux), and an in
 [GraffitiXR](https://github.com/HereLiesAz/GraffitiXR) and was carried over without OpenCV, so the
 same Kotlin makes the same stencil on every target.
 
-Status and roadmap: [`tasks/todo.md`](tasks/todo.md) (open checkpoints are listed there; the latest `main` CI run passed on 2026-12-02).
+Status and roadmap: [`tasks/todo.md`](tasks/todo.md) (open checkpoints are listed there). Latest CI outcome: [![CI](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fci.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fci.yml&view=run)
 
 **Licence:** source available, all rights reserved. The source may be read and commented on; it may not be
-used, copied, modified or redistributed without permission (see [`LICENSE`](LICENSE)). Third-party components
+used, copied, modified or redistributed without permission. Official builds may be installed and run for your own
+personal and artistic use, and what you make with them is yours (see [`LICENSE`](LICENSE)). Third-party components
 keep their own licences ([`NOTICE`](NOTICE)). The paint catalogue ships in every build unless built
 with `-PpaintsLicenceCleared=false`.
 
@@ -127,8 +128,10 @@ with `-PpaintsLicenceCleared=false`.
   3 mm border is unprintable, so at every join there is a 3 mm strip of blank paper (the top page's margin);
   the artwork either side is at its true place and cut lines simply continue across the strip. The printout's text tips (ISLAND, fine cut) label trapped islands and
   delicate openings in either cutaway areas or surviving stock, whichever is nearer and safely fits without crossing a cut. Gradient-lift painting notes stay on surviving stock. Tile codes avoid cut lines; a note that cannot safely fit goes to a
-  non-cutting reference page beside the affected detail. Pages with nothing to cut are skipped and
-  shown as blank on the map.
+  non-cutting reference page beside the affected detail. Printing on paper alone prints every page with any
+  stencil material, solid areas included. Only pages that are cut away entirely are left out (unless a later page
+  needs their guide marks) and shown as blank on the map. When mounting on boards, pages with nothing to cut are
+  still skipped.
 - Optionally mounts the print on poster board (22 x 28 in, or a custom board of at least 18 in a side) with an
   uncut border of at least 1 in (default 2 in) on every side: the piece is divided into boards that butt exactly.
   The pages keep the normal overlap and form one grid over the boards laid edge to edge; where a page crosses a
@@ -154,16 +157,16 @@ keep their original solid, potentially blotchy, paint openings rather than forci
 islands created by new gaps are filled back in. Explicit semantic reconstruction of
 exposed islands is still outstanding. See [the implementation and limitations](docs/STROKE_ISLANDS.md).
 
-**Neural stroke engines (Android only, models not bundled).** With Brush marks selected, the app also
+**Neural stroke engines (Android and desktop, models not bundled).** With Brush marks selected, the app also
 offers `StrokeEngine.TRANSFORMER` (Paint Transformer, needs `paint-transformer.onnx`) and
 `StrokeEngine.COMPOSITIONAL` (Compositional painter, needs `compositional-region.onnx` and
 `compositional-painter.onnx`) beside the default Procedural one. No weights ship with the app or
 this repository: you convert the checkpoints yourself and import each file with its **Import
-<file>** button. The importer copies the file into app-private storage, rejects anything over
-150 MB (`Inference.android.kt`), and requires the exact SHA-256 hash and ONNX input/output port names
+<file>** button. The converter is not in this repository; what is recorded about the pinned conversions is in
+[docs/NEURAL_MODEL_PROVENANCE.md](docs/NEURAL_MODEL_PROVENANCE.md). The importer copies the file into the app's own storage, rejects anything over
+150 MB (`Inference.android.kt`, `Inference.desktop.kt`), and requires the exact SHA-256 hash and ONNX input/output port names
 expected for that part (`NeuralModelPart`), so a different or wrongly converted file is refused. The
-web build has no import: the buttons are not offered there and an import attempt reports that it
-requires Android. The predicted marks are applied by `NeuralStrokeMask` only as optional negative space
+web build has no import: the buttons are not offered there. The predicted marks are applied by `NeuralStrokeMask` only as optional negative space
 inside existing cut openings, limited to broad interiors, removing at most 20% of a sheet's opening area by default,
 never touching the base sheet, used only when the stencil has 16 sheets or fewer, and every newly kept area must connect to border-supported stock, so
 a model cannot add loose islands.
@@ -215,8 +218,8 @@ areas (the board less the border; 18 x 24 in for poster board at 2 in) butt exac
 needs fewer boards (portrait on a tie). Think of a sheet's boards placed edge to edge as one big rectangle: one grid of pages covers it, starting at board 1's
 top-left corner with page A1's paper edges on the board's edges, at the normal step (paper less 4 mm, later pages on top,
 untrimmed). Where a page crosses a board edge it prints a **dotted cut line** exactly on that edge, across the page's
-printed width, labelled once "cut here - board edge". The dots are always the opposite colour to what they cross (dark
-over blank paper or light fill, white over a dark fill). Glue the page on its board, then cut the paper along the dotted
+printed width, labelled once "cut here - board edge". The dots are dark; a board edge always lies in the uncut border,
+so they are always on blank paper. Glue the page on its board, then cut the paper along the dotted
 line only (the board is not cut), and use the offcut as the first piece of the next board, so a corner page gives pieces for
 up to three other boards. The right and bottom edges of the whole rectangle get the same line; that offcut is waste.
 Labels name the boards a page touches ("Sheet 2 of 5 - Boards 1+2 - C1"). Page A1 is always printed when anything is.
@@ -266,7 +269,8 @@ Depth Anything V2 Small uses the Apache-2.0 quantised ONNX checkpoint from
 Its immutable revision and SHA-256 are recorded in `models/depth-anything-v2-small.md`.
 Android verifies and persists the download in private app storage; the PWA caches the downloaded
 model using its service worker. The model is not included in the app bundle. Depth assistance is
-enabled for background removal; lighting is opt-in. If the model cannot load, the standard U²-Net
+enabled for background removal, so with default settings the first opaque picture opened downloads the model;
+lighting is opt-in. If the model cannot load, the standard U²-Net
 mask and original unlit source remain available.
 
 Processing order: **source image → depth-assisted background removal → relit base image → separator
@@ -283,9 +287,10 @@ by `core.paint.PaintCatalogue`, which searches it (ignoring case, accents and pu
 `RV-252` and `rv252` are one code), finds a can by barcode (UPC-A and EAN-13 are the same), and matches the
 colours of an image to the nearest cans. Regenerate it with `python3 tools/catalogue/build.py`.
 
-- 2,057 cans have a colour value (1,689 distinct). The other 1,422 (all of MTN, Flame, Molotow and Clash, and
-  the effect finishes of other makers) have none: they can be listed, searched and scanned, not matched to
-  a colour. Colour values are how a screen shows the paint, not the paint; 79 (Liquitex, Dupli-Color) are our
+- 2,030 cans have a colour value (1,670 distinct). The other 1,449 (all of MTN, Flame, Molotow and Clash,
+  the effect finishes of other makers, and transparent, clear and glaze paints) have none: they can be listed,
+  searched and scanned, not matched to a colour. Transparent, clear and glaze paints are never colour-matched,
+  whatever their source says, because what they look like depends on what is under them. Colour values are how a screen shows the paint, not the paint; 79 (Liquitex, Dupli-Color) are our
   own sampling of the maker's swatch and are flagged so.
 - Licence cleared by the owner for distribution; `models/paints.NOTICE.txt` says where each brand's data came
   from. `-PpaintsLicenceCleared=false` builds without it.
@@ -335,8 +340,11 @@ again for two seconds while it stays in view. A barcode can also be typed.
 
 ## Build
 
+These commands are for reviewing the code; [LICENSE](LICENSE) permits building and running it for no other purpose.
+
 ~~~
 ./gradlew :core:jvmTest :core:wasmJsNodeTest       # tests
+python3 -m unittest discover -s tools/catalogue     # paint catalogue builder tests
 ./gradlew :composeApp:wasmJsBrowserDevelopmentRun  # web, served locally
 ./gradlew :composeApp:wasmJsBrowserDistribution    # web, static bundle in composeApp/build/dist
 ./gradlew :androidApp:assembleDebug                # Android APK
@@ -352,42 +360,44 @@ Android builds need the SDK (`sdk.dir` in `local.properties`, or `ANDROID_HOME`)
 The same app, in a window: Compose Desktop on the JVM, with the platform code in
 `composeApp/src/desktopMain` and the entry point in `desktopApp`.
 
-- **Install.** Each GitHub release carries `StencilArtist-<version>-windows-x64.msi`,
-  `StencilArtist-<version>-macos-arm64.dmg` and `StencilArtist-<version>-linux-amd64.deb`
-  (Linux: `sudo apt install ./StencilArtist-*-linux-amd64.deb`). They include their own Java runtime; nothing
-  else needs installing. The central Multi-Platform App Release workflow
-  (bound by `.github/workflows/desktop-release.yml`) builds them and publishes them under the tag
-  `desktop-v<major.minor.patch>`, apart from the Android release.
-- **The installers are unsigned.** Windows SmartScreen says "Windows protected your PC" (choose More info, then
+- **Install.** **No desktop installer has been published yet**: no release carries an `.msi`, `.dmg` or `.deb`.
+  `.github/workflows/desktop-release.yml` is meant to hand off to the central Multi-Platform App Release workflow,
+  but that mapping currently starts no build
+  ([pull request 134](https://github.com/HereLiesAz/stencil-artist/pull/134) is open for it). So **the desktop app
+  is not yet available to end users**: [LICENSE](LICENSE) lets you run the builds the copyright holder publishes,
+  not ones you build yourself. CI builds an unsigned Linux `.deb` to check packaging; it is not published.
+- **Installers are unsigned.** Windows SmartScreen says "Windows protected your PC" (choose More info, then
   Run anyway); macOS Gatekeeper says the app "can't be opened" (right-click the app and choose Open, or allow it
-  under System Settings, Privacy & Security). The macOS build is for the architecture of the runner that built it
-  (Apple silicon). Installers are not notarised, and there is no automatic update on desktop: install the new
-  release over the old one.
-- **Build.** `./gradlew :desktopApp:packageDistributionForCurrentOS` makes the installer for the operating
+  under System Settings, Privacy & Security). The macOS build is for the architecture of the machine
+  that built it. Installers are not notarised, and there is no automatic update on desktop: install a newer
+  one over the old one.
+- **Build (for review only, as LICENSE allows).** `./gradlew :desktopApp:packageDistributionForCurrentOS` makes the installer for the operating
   system you are on (Deb needs `fakeroot` and `dpkg-deb`; Msi needs the WiX Toolset 3; Dmg needs macOS) in
   `desktopApp/build/compose/binaries/main/`. `./gradlew :desktopApp:createDistributable` makes the app folder
   alone. The version is `version.properties` (or `-PversionName=`); installers take its first three numbers, and
   macOS shows 0.x.y as 1.x.y because `jpackage` refuses a version that starts with 0.
-- **Run from source.** `./gradlew :desktopApp:run`.
+- **Run from source (for review only).** `./gradlew :desktopApp:run`. Running and packaging need JDK 21 or newer.
 - **How it differs.** Images open and files save through the operating system's own dialogs (PNG, JPEG, GIF and
   BMP open; WebP and HEIC do not). Work, settings and imported models live in your data folder
   (`%LOCALAPPDATA%\StencilArtist`, `~/Library/Application Support/StencilArtist`, `~/.local/share/stencil-artist`);
   the depth model is downloaded on first use into the cache folder, hash-checked, as on Android. U2-Net and the
   paint catalogue are bundled. Models run on ONNX Runtime for the JVM (CPU). Scanning a can needs a camera, which the
   desktop app does not use: the scanner says so and the barcode field is the way in. StencilPack "send" is a save
-  dialog. Nothing is uploaded. Not tested: macOS and Windows packages (they build only on those systems, in CI).
+  dialog. Nothing is uploaded. Not built or tested: the macOS and Windows
+  packages (they build only on those systems, and no CI job does).
 
 ## Automation
 
 Workflows come from the central [`HereLiesAz/workflows`](https://github.com/HereLiesAz/workflows)
-catalog; see `.github/WORKFLOW_POLICY.md`. The desktop release is one of them: `desktop-release.yml` here is only a
-hand-off to the central run.
+catalog; see `.github/WORKFLOW_POLICY.md`. `.github/workflows/README.md` shows the latest outcome of each. This
+repository's own CI is `ci.yml`; the release and deploy files are only hand-offs to central runs, and a green
+hand-off does not mean the central run happened or succeeded.
 
 ## Android updates
 
 The Android launcher checks for stable GitHub releases using AzNavRail 12.5, except in Play bundles, which receive updates through Google Play. It sends no drawing or model data, and opens the release page only when the user chooses Update. The web build is unchanged.
 
-Android publishing is handled by [the central Play workflow](https://github.com/HereLiesAz/workflows/blob/main/.github/workflows/android-play-release.yml). It builds `:androidApp:bundleRelease -PstencilPlayRelease=true`, enabling R8 and producing a real `mapping.txt`; existing GitHub APK builds remain unminified. Signing and Play API credentials belong in the central `stencil-artist` environment. The release profile publishes to the closed alpha testing track only; it does not update internal, beta or production tracks. Local CI builds the same bundle without signing and checks its mapping.
+Play publishing is bound to [the central Play workflow](https://github.com/HereLiesAz/workflows/blob/main/.github/workflows/android-play-release.yml); latest outcome: [![Android Play Release](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-play-release.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-play-release.yml&view=run). It builds `:androidApp:bundleRelease -PstencilPlayRelease=true`, enabling R8 and producing a real `mapping.txt`; existing GitHub APK builds remain unminified. Signing and Play API credentials belong in the central `stencil-artist` environment. The release profile publishes to the internal and closed alpha testing tracks; it does not update beta or production. Local CI builds the same bundle without signing and checks its mapping.
 
 
 ## Branding

@@ -76,7 +76,7 @@ data class LightingParams(
     init {
         require(azimuth in -180f..180f && elevation in 0f..90f)
         require(intensity in 0f..2f && ambient in 0f..2f && depthStrength in 0f..10f)
-        require(extrusionThickness in .0001f..1f)
+        require(extrusionThickness in MIN_THICKNESS..1f)
         require(lights == null || lights.size <= SceneLight.MAX_LIGHTS)
         require(surfaceColor in 0..0xFFFFFF)
         require(flatMatteMix in 0f..1f)
@@ -110,6 +110,9 @@ data class LightingParams(
         /** [extrusionThickness] at depth range 1. */
         const val DEPTH_RANGE_UNIT = .05f
 
+        /** The smallest storable [extrusionThickness], which stands for depth range 0. */
+        const val MIN_THICKNESS = .0001f
+
         /** The fixed solid behind the 3D relief; the depth range, not the slab, is what the artist sets. */
         const val SLAB = .05f
 
@@ -122,10 +125,10 @@ data class LightingParams(
      * 1 as inferred, up to 3 exaggerated). It multiplies the relief of both renderers. Stored in [extrusionThickness]
      * (the old slab thickness) so saved workspaces keep their layout: the old default, [DEPTH_RANGE_UNIT], is range 1.
      */
-    val depthRange: Float get() = extrusionThickness / DEPTH_RANGE_UNIT
+    val depthRange: Float get() = if (extrusionThickness <= MIN_THICKNESS) 0f else extrusionThickness / DEPTH_RANGE_UNIT
 
     fun withDepthRange(range: Float): LightingParams =
-        copy(extrusionThickness = (range * DEPTH_RANGE_UNIT).coerceIn(.0001f, 1f))
+        copy(extrusionThickness = (range * DEPTH_RANGE_UNIT).coerceIn(MIN_THICKNESS, 1f))
 
     /** Whether the light is a beam: its pool is narrower than the picture can be in at least one direction. */
     val beamed: Boolean get() = beamWidth < BEAM_OPEN || beamHeight < BEAM_OPEN
@@ -280,7 +283,7 @@ object DepthLighting {
     fun relight(image: RgbaImage, depth: FloatArray, params: LightingParams, protect: BooleanArray? = null): RgbaImage {
         require(protect == null || protect.size == image.pixels.size) { "the protected area is not the picture's size" }
         require(depth.size == image.pixels.size) { "Depth doesn't match the image" }
-        if (!params.enabled || params.depthStrength == 0f || depth.isEmpty()) return image
+        if (!params.enabled || params.depthStrength == 0f || params.depthRange == 0f || depth.isEmpty()) return image
         return relightPrepared(image, smoothedDepth(image, depth, params, protect), params)
     }
 
@@ -319,13 +322,10 @@ object DepthLighting {
     }
 
     /**
-     * The absolute illumination ([LightingParams.ambient] + intensity x diffuse) the light puts on each visible pixel
-     * of a surface made from [depth], 0 on hidden pixels; null when nothing is visible. Both the relight and the
-     * original-light estimate are built on it.
+     * The 2nd and 98th percentile of the depth over [image]'s visible pixels, to the nearest 1/255; null when nothing
+     * is visible. Depth must be normalised and finite.
      */
-    private fun shadeField(image: RgbaImage, depth: FloatArray, params: LightingParams): FloatArray? {
-        val w = image.width
-        val h = image.height
+    internal fun robustRange(image: RgbaImage, depth: FloatArray): Pair<Float, Float>? {
         val histogram = IntArray(256)
         var count = 0
         for (i in depth.indices) if (image.pixels[i] ushr 24 != 0) {
@@ -341,9 +341,19 @@ object DepthLighting {
             }
             return 255
         }
-        val lo = percentile((count - 1) / 50)
-        val hi = percentile((count - 1) - (count - 1) / 50)
-        val range = ((hi - lo) / 255f).coerceAtLeast(.15f)
+        return percentile((count - 1) / 50) / 255f to percentile((count - 1) - (count - 1) / 50) / 255f
+    }
+
+    /**
+     * The absolute illumination ([LightingParams.ambient] + intensity x diffuse) the light puts on each visible pixel
+     * of a surface made from [depth], 0 on hidden pixels; null when nothing is visible. Both the relight and the
+     * original-light estimate are built on it.
+     */
+    private fun shadeField(image: RgbaImage, depth: FloatArray, params: LightingParams): FloatArray? {
+        val w = image.width
+        val h = image.height
+        val (lo, hi) = robustRange(image, depth) ?: return null
+        val range = (hi - lo).coerceAtLeast(.15f)
         // At strength 3 a full normalized ramp rises 1.05 image widths, rather than the
         // old ~0.28. Divide by the actual sample distance even at silhouette boundaries.
         val scale = .35f * params.depthStrength * params.depthRange * max(w, h) / range *
@@ -494,27 +504,6 @@ object DepthSmoothing {
             d[y * w + x] = minOf(d[y * w + x], at(x + 1, y) + 1f, at(x, y + 1) + 1f, at(x + 1, y + 1) + 1.4142f, at(x - 1, y + 1) + 1.4142f)
         }
         return d
-    }
-
-    /**
-     * Unit surface normals (xyz triples) of height field [height]; [zScale] converts height to
-     * pixel units (1 = one pixel of rise per unit). Differences never cross unmasked cells.
-     */
-    fun heightNormals(height: FloatArray, mask: BooleanArray, w: Int, h: Int, zScale: Float = 1f): FloatArray {
-        val out = FloatArray(height.size * 3)
-        fun grad(i: Int, b: Int, a: Int): Float {
-            val l = b >= 0 && mask[b]; val r = a >= 0 && mask[a]
-            return when { l && r -> (height[a] - height[b]) * .5f; l -> height[i] - height[b]; r -> height[a] - height[i]; else -> 0f }
-        }
-        for (y in 0 until h) for (x in 0 until w) {
-            val i = y * w + x
-            if (!mask[i]) { out[i * 3 + 2] = 1f; continue }
-            val dx = grad(i, if (x > 0) i - 1 else -1, if (x + 1 < w) i + 1 else -1) * zScale
-            val dy = grad(i, if (y > 0) i - w else -1, if (y + 1 < h) i + w else -1) * zScale
-            val len = sqrt(dx * dx + dy * dy + 1f)
-            out[i * 3] = -dx / len; out[i * 3 + 1] = -dy / len; out[i * 3 + 2] = 1f / len
-        }
-        return out
     }
 
     private fun box(src: FloatArray, w: Int, h: Int, r: Int): FloatArray {

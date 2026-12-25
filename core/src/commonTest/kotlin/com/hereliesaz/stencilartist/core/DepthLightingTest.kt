@@ -199,9 +199,12 @@ class DepthServesTheImageTest {
     }
 
     @Test
-    fun depthRangeZeroIsNoRelight() {
-        val out = DepthLighting.relight(photo, bumps, light.withDepthRange(0f))
-        for (i in out.pixels.indices) assertTrue(kotlin.math.abs((out.pixels[i] and 255) - 140) <= 2, "pixel $i moved")
+    fun depthRangeZeroLeavesEvenASharpDepthEdgeAlone() {
+        val step = FloatArray(1600) { if (it % 40 < 20) .1f else .9f }
+        val none = light.withDepthRange(0f)
+        assertEquals(0f, none.depthRange)
+        assertContentEquals(photo.pixels, DepthLighting.relight(photo, step, none).pixels)
+        assertContentEquals(photo.pixels, DepthLighting.relight(photo, bumps, none).pixels)
     }
 
     @Test
@@ -238,17 +241,17 @@ class DepthServesTheImageTest {
 
     @Test
     fun theBeamGrowsAcrossAndDownOnItsOwn() {
+        // A flat surface, so only the beam can make one part brighter than another.
         val n = 41
-        val dome = FloatArray(n * n) { val x = (it % n - 20) / 20f; val y = (it / n - 20) / 20f; kotlin.math.sqrt(maxOf(0f, 1f - x * x - y * y)) }
+        val flat = FloatArray(n * n) { .5f }
         val src = RgbaImage(n, n, IntArray(n * n) { 0xFF8C8C8C.toInt() })
         fun at(out: RgbaImage, x: Int, y: Int) = out.pixels[y * n + x] and 255
         val base = light.copy(elevation = 70f)
-        val wide = DepthLighting.relight(src, dome, base.copy(beamWidth = 2f, beamHeight = .2f))
-        val tall = DepthLighting.relight(src, dome, base.copy(beamWidth = .2f, beamHeight = 2f))
-        // A wide, short beam lights the middle row far more than the middle column's ends, and the reverse.
-        assertTrue(at(wide, 20, 20) >= at(wide, 20, 3), "short beam: the top is out of the pool")
-        assertTrue(at(tall, 20, 20) >= at(tall, 3, 20), "narrow beam: the side is out of the pool")
-        assertTrue(!wide.pixels.contentEquals(tall.pixels), "width and height are separate")
-        assertContentEquals(DepthLighting.relight(src, dome, base).pixels, DepthLighting.relight(src, dome, base.copy(beamWidth = 2f, beamHeight = 2f)).pixels)
+        val wide = DepthLighting.relight(src, flat, base.copy(beamWidth = 2f, beamHeight = .2f))
+        val tall = DepthLighting.relight(src, flat, base.copy(beamWidth = .2f, beamHeight = 2f))
+        // A wide, short beam reaches the sides but not the top; a tall, narrow one the reverse.
+        assertTrue(at(wide, 20, 20) > at(wide, 20, 3) && at(wide, 3, 20) > at(wide, 20, 3), "short beam: the top is out of the pool")
+        assertTrue(at(tall, 20, 20) > at(tall, 3, 20) && at(tall, 20, 3) > at(tall, 3, 20), "narrow beam: the side is out of the pool")
+        assertContentEquals(src.pixels, DepthLighting.relight(src, flat, base).pixels)
     }
 }

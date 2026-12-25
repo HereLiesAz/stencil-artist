@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -184,7 +185,8 @@ internal fun FreePaletteEditor(
     if (existing) Hint("Cuts and paint order stay the same. Remaking the stencil clears these colours.")
     else Hint("Tap a colour to change it. While one is open, tap the picture to pick from it.")
     // With the layer hoisted the colours sit beside the menu; otherwise they are here.
-    if (onEditing == null) LayerSwatches(state, sheets, editing, ::edit)
+    // On a finished stencil the colours only repaint: moving or removing one would cut every sheet again.
+    if (onEditing == null) LayerSwatches(state, sheets, editing, ::edit, reorderable = !existing)
 
     // Editing a colour locks the palette; this is the one way back to the image's own colours.
     val custom = state.customPalette != null
@@ -800,7 +802,7 @@ private fun CanPage(can: Can, state: StencilState, signed: Float, pageWidth: Dp,
     val scheme = MaterialTheme.colorScheme
     // How near this can is to the colour it stands in for, where there is one (Pick for me); a can the user chose has no other colour to be near.
     val quality = state.paintLayers.firstOrNull { it.layer.primary == can && it.layer.target != it.layer.color }
-        ?.let { MatchQuality.of(it.layer.distance) }
+        ?.let { it.layer.quality }
     val travel = pageWidth - 52.dp
     Box(modifier.fillMaxWidth().height(190.dp)) {
         val canImage = Modifier.align(Alignment.CenterStart).graphicsLayer {
@@ -965,7 +967,8 @@ internal fun PaintListSection(state: StencilState) {
 /**
  * The layer colours as a row of numbered swatches; tapping one opens it for editing (tap again to close).
  * Press and hold one: let go without moving to remove that layer, or drag sideways to move it in the paint
- * order. [size] is each swatch's side. The same two actions are offered to screen readers.
+ * order. [size] is each swatch's side. The same two actions are offered to screen readers. Without
+ * [reorderable] a swatch only opens.
  */
 @Composable
 internal fun LayerSwatches(
@@ -975,9 +978,13 @@ internal fun LayerSwatches(
     onEdit: (Int?) -> Unit,
     modifier: Modifier = Modifier,
     size: androidx.compose.ui.unit.Dp = 48.dp,
+    reorderable: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val stride = with(androidx.compose.ui.platform.LocalDensity.current) { (size + Space.xs).toPx() }
+    // The gesture below outlives recompositions, so it must read the count and size of now.
+    val count by rememberUpdatedState(sheets.size)
+    val step by rememberUpdatedState(stride)
     LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
         items(sheets.size) { index ->
             val rgb = sheets[index].color
@@ -997,8 +1004,8 @@ internal fun LayerSwatches(
                         onEdit(next)
                         if (next != null) state.ensureCatalogue()
                     }
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
+                    .pointerInput(reorderable) {
+                        if (reorderable) awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // A press that ends or moves before the hold is a tap or a scroll: not ours.
                             val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
@@ -1011,7 +1018,7 @@ internal fun LayerSwatches(
                                 val delta = change.positionChange().x
                                 if (delta != 0f) { dragX += delta; moved = true; change.consume() }
                             }
-                            val target = (latestIndex + (dragX / stride).roundToInt()).coerceIn(0, sheets.size - 1)
+                            val target = (latestIndex + (dragX / step).roundToInt()).coerceIn(0, count - 1)
                             dragX = 0f
                             lifted = false
                             if (!moved) remove()
@@ -1020,7 +1027,8 @@ internal fun LayerSwatches(
                     }
                     .semantics {
                         contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}"
-                        customActions = buildList {
+                        selected = editing == index
+                        if (reorderable) customActions = buildList {
                             add(CustomAccessibilityAction("Remove layer ${index + 1}") { remove(); true })
                             if (index > 0) add(CustomAccessibilityAction("Move layer ${index + 1} earlier") { state.moveSheet(index, index - 1); true })
                             if (index < sheets.size - 1) add(CustomAccessibilityAction("Move layer ${index + 1} later") { state.moveSheet(index, index + 1); true })

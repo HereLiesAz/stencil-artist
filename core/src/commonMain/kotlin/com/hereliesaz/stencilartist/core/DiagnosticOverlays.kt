@@ -58,8 +58,9 @@ object DiagnosticOverlays {
     }
 
     /**
-     * Frame-space bridge overlay derived from the committed actual cuts. Concealed means a later sheet
-     * paints over the stock; exposed means it remains visible. A weak bridge is coloured as danger.
+     * Frame-space bridge overlay derived from the committed actual cuts: the retained stock that holds
+     * each island on [sheet]. Concealed means a later sheet paints over that pixel; exposed means it
+     * remains visible. A weak bridge is coloured as danger. Openings are never coloured.
      * This reads [StencilInspection.assessIslands] rather than any planner estimate, so it cannot drift
      * from the cuts that will actually be cut.
      */
@@ -71,15 +72,16 @@ object DiagnosticOverlays {
     ): RgbaImage {
         val mask = separation.mask(sheet)
         val islands = StencilInspection.assessIslands(mask, separation.width, separation.height, physicalWidthMm, board).islands
+        val later = (sheet + 1 until separation.sheets.size).map { separation.mask(it) }
         val pixels = IntArray(mask.size)
         for (island in islands) {
+            if (island.anchored) continue
             val weak = island.safety <= StencilInspection.SAFETY_HOPELESS
             for (bridge in island.bridges) for (index in bridge.pixels) {
-                if (index !in pixels.indices || !mask[index]) continue
-                val concealed = (sheet + 1 until separation.sheets.size).any { later -> later != sheet && separation.covers(later, index) }
+                if (mask[index] || pixels[index] == BRIDGE_WEAK) continue
                 pixels[index] = when {
                     weak -> BRIDGE_WEAK
-                    concealed -> BRIDGE_CONCEALED
+                    later.any { it[index] } -> BRIDGE_CONCEALED
                     else -> BRIDGE_EXPOSED
                 }
             }

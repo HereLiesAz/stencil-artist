@@ -18,7 +18,7 @@ val appVersionName: String = (findProperty("versionName") as String?)?.takeIf { 
 // the last three digits (MMmmPPBBB, e.g. 0.9.5.1 -> 905001), so a higher version always has a higher
 // code. Each part is clamped to its width so an out-of-range part can never spill into its neighbour.
 // Never below 1, which Android requires. Releases do not use this: the central release workflow
-// passes -PversionCode (version.properties holds the last one, 57), so those codes are unchanged.
+// passes -PversionCode (the last one is the versionCode line of version.properties), so those codes are unchanged.
 val appVersionCode: Int = (findProperty("versionCode") as String?)?.toIntOrNull()
     ?: maxOf(
         1,
@@ -65,17 +65,26 @@ android {
 
     // The models live once, at the repository root, and are packaged from there. Stored
     // uncompressed: ONNX weights do not compress, and reading an asset is faster without inflating.
-    // The root `stageModels` task copies models/ with paints.tsv unless -PpaintsLicenceCleared=false
-    // (models/paints.NOTICE.txt: not licensed for public release). It must finish before assets are merged.
+    // The root `stageModels` task copies models/ with paints.tsv (the owner cleared its licence; see
+    // models/paints.NOTICE.txt) unless -PpaintsLicenceCleared=false. It must finish before assets are merged.
     sourceSets["main"].assets.directories.add(rootProject.layout.buildDirectory.dir("staged-models").get().asFile.path)
+    // Licence texts that must travel with the APK (assets/licenses/); see stageAndroidLicences below.
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("staged-licences").get().asFile.path)
     androidResources {
         noCompress += "onnx"
     }
 }
 
+// ONNX Runtime (MIT) ships no notice of its own in the APK, and the Azrienoch font is OFL 1.1.
+val stageAndroidLicences by tasks.registering(Sync::class) {
+    from(rootProject.layout.projectDirectory.file("docs/OnnxRuntime-MIT.txt"))
+    from(rootProject.layout.projectDirectory.file("docs/Azrienoch-OFL.txt"))
+    into(layout.buildDirectory.dir("staged-licences/licenses"))
+}
+
 tasks.configureEach {
     if (name == "preBuild" || (name.startsWith("merge") && name.endsWith("Assets")) || name.contains("Lint", ignoreCase = true)) {
-        dependsOn(":stageModels")
+        dependsOn(":stageModels", stageAndroidLicences)
     }
 }
 
