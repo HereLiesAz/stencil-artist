@@ -1,8 +1,6 @@
 package com.hereliesaz.stencilartist.desktop
 
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -12,8 +10,6 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.hereliesaz.stencilartist.app.App
-import com.hereliesaz.stencilartist.app.DesktopLifecycle
-import kotlinx.coroutines.launch
 import java.awt.Dimension
 import javax.imageio.ImageIO
 
@@ -27,18 +23,10 @@ fun main() = application {
             }
         }.getOrNull()
     }
-    var closing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val exits = androidx.compose.runtime.remember { ExitRequests(scope) }
+    LaunchedEffect(exits) { installQuitHandler(exits.quitHandler()) }
     Window(
-        onCloseRequest = {
-            // Saving is debounced; ask for it now and leave once it is written.
-            if (!closing) {
-                closing = true
-                scope.launch {
-                    DesktopLifecycle.saveBeforeExit()
-                    exitApplication()
-                }
-            }
-        },
+        onCloseRequest = { exits.request(::exitApplication) },
         title = "Stencil Artist",
         icon = icon,
         state = rememberWindowState(size = DpSize(1280.dp, 820.dp)),

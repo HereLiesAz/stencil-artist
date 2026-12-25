@@ -88,19 +88,13 @@ internal class WorkspaceSaver(private val store: WorkspaceStore) {
         if (newBlob) workspaceBlobLock.withLock { prune(key) }
     }
 
-    /** Drops source images nothing refers to any more; those an unreadable backup or a saved version refer to are kept. */
+    /** Drops source images nothing refers to any more; those a backup or a saved version refer to are kept. */
     private suspend fun prune(current: String) {
         try {
-            val keep = HashSet<String>()
-            keep += WorkspaceNames.source(current)
-            val saved = ProjectLibrary(store).references() ?: return
-            saved.sources.forEach { keep += WorkspaceNames.source(it) }
-            // Backups are not source images, so names() does not list them: each is read by its own name.
-            val backups = listOf(WorkspaceNames.UNREADABLE) + saved.ids.map(WorkspaceNames::unreadableVersion)
-            backups.forEach { name ->
-                store.read(name)?.let { WorkspaceCodec.sourceKeyOf(it) }?.let { keep += WorkspaceNames.source(it) }
-            }
-            store.names().filter { it !in keep }.forEach { store.delete(it) }
+            val stored = store.names().map { it.removePrefix(WorkspaceNames.SOURCE_PREFIX) }.filter { it != current }
+            if (stored.isEmpty()) return
+            val keep = ProjectLibrary(store).referenced(stored)
+            stored.filter { it !in keep }.forEach { store.delete(WorkspaceNames.source(it)) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) { /* housekeeping only; the checkpoint itself is already safe */ }

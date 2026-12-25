@@ -20,5 +20,5 @@ how the pinned files were made, so they are kept. They are stored with Git LFS (
 Paths in them point into the converter's own storage, not into this repository.
 
 The records do not name the upstream repositories, and **the converter itself is not in this repository**. So
-the files cannot be reproduced from this repository alone, and the app's "follow the model conversion
-instructions" message refers to instructions that are not here.
+the files cannot be reproduced from this repository alone, and when the app refuses a file whose hash differs
+it says "The app does not include a tool that makes it."

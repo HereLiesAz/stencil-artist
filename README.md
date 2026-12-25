@@ -340,6 +340,8 @@ again for two seconds while it stays in view. A barcode can also be typed.
 
 ## Build
 
+These commands are for reviewing the code; [LICENSE](LICENSE) permits building and running it for no other purpose.
+
 ~~~
 ./gradlew :core:jvmTest :core:wasmJsNodeTest       # tests
 python3 -m unittest discover -s tools/catalogue     # paint catalogue builder tests
@@ -361,19 +363,20 @@ The same app, in a window: Compose Desktop on the JVM, with the platform code in
 - **Install.** **No desktop installer has been published yet**: no release carries an `.msi`, `.dmg` or `.deb`.
   `.github/workflows/desktop-release.yml` is meant to hand off to the central Multi-Platform App Release workflow,
   but that mapping currently starts no build
-  ([pull request 134](https://github.com/HereLiesAz/stencil-artist/pull/134) is open for it). Until then,
-  build from source (below). CI builds an unsigned Linux `.deb` to check packaging; it is not published.
-- **Installers you build are unsigned.** Windows SmartScreen says "Windows protected your PC" (choose More info, then
+  ([pull request 134](https://github.com/HereLiesAz/stencil-artist/pull/134) is open for it). So **the desktop app
+  is not yet available to end users**: [LICENSE](LICENSE) lets you run the builds the copyright holder publishes,
+  not ones you build yourself. CI builds an unsigned Linux `.deb` to check packaging; it is not published.
+- **Installers are unsigned.** Windows SmartScreen says "Windows protected your PC" (choose More info, then
   Run anyway); macOS Gatekeeper says the app "can't be opened" (right-click the app and choose Open, or allow it
   under System Settings, Privacy & Security). The macOS build is for the architecture of the machine
   that built it. Installers are not notarised, and there is no automatic update on desktop: install a newer
-  build over the old one.
-- **Build.** `./gradlew :desktopApp:packageDistributionForCurrentOS` makes the installer for the operating
+  one over the old one.
+- **Build (for review only, as LICENSE allows).** `./gradlew :desktopApp:packageDistributionForCurrentOS` makes the installer for the operating
   system you are on (Deb needs `fakeroot` and `dpkg-deb`; Msi needs the WiX Toolset 3; Dmg needs macOS) in
   `desktopApp/build/compose/binaries/main/`. `./gradlew :desktopApp:createDistributable` makes the app folder
   alone. The version is `version.properties` (or `-PversionName=`); installers take its first three numbers, and
   macOS shows 0.x.y as 1.x.y because `jpackage` refuses a version that starts with 0.
-- **Run from source.** `./gradlew :desktopApp:run`. Running and packaging need JDK 21 or newer.
+- **Run from source (for review only).** `./gradlew :desktopApp:run`. Running and packaging need JDK 21 or newer.
 - **How it differs.** Images open and files save through the operating system's own dialogs (PNG, JPEG, GIF and
   BMP open; WebP and HEIC do not). Work, settings and imported models live in your data folder
   (`%LOCALAPPDATA%\StencilArtist`, `~/Library/Application Support/StencilArtist`, `~/.local/share/stencil-artist`);
@@ -394,7 +397,7 @@ hand-off does not mean the central run happened or succeeded.
 
 The Android launcher checks for stable GitHub releases using AzNavRail 12.5, except in Play bundles, which receive updates through Google Play. It sends no drawing or model data, and opens the release page only when the user chooses Update. The web build is unchanged.
 
-Play publishing is bound to [the central Play workflow](https://github.com/HereLiesAz/workflows/blob/main/.github/workflows/android-play-release.yml) but **is currently failing**, so do not expect recent versions on Google Play (latest outcome: [![Android Play Release](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-play-release.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-play-release.yml&view=run)). It builds `:androidApp:bundleRelease -PstencilPlayRelease=true`, enabling R8 and producing a real `mapping.txt`; existing GitHub APK builds remain unminified. Signing and Play API credentials belong in the central `stencil-artist` environment. The release profile publishes to the closed alpha testing track only; it does not update internal, beta or production tracks. Local CI builds the same bundle without signing and checks its mapping.
+Play publishing is bound to [the central Play workflow](https://github.com/HereLiesAz/workflows/blob/main/.github/workflows/android-play-release.yml); latest outcome: [![Android Play Release](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-play-release.yml)](https://workflows.hereliesaz.workers.dev/outcome/1467921409?workflow=.github%2Fworkflows%2Fandroid-play-release.yml&view=run). It builds `:androidApp:bundleRelease -PstencilPlayRelease=true`, enabling R8 and producing a real `mapping.txt`; existing GitHub APK builds remain unminified. Signing and Play API credentials belong in the central `stencil-artist` environment. The release profile publishes to the internal and closed alpha testing tracks; it does not update beta or production. Local CI builds the same bundle without signing and checks its mapping.
 
 
 ## Branding

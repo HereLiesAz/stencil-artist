@@ -14,6 +14,8 @@ internal object WorkspaceNames {
     const val LIBRARY = "library-index"
     /** Where an index that could not be read is kept before a new one is started over it. */
     const val LIBRARY_UNREADABLE = "library-index-unreadable"
+    /** The largest version number ever handed out, so versions can be looked for when no index can name them. */
+    const val LIBRARY_HIGHEST = "library-highest"
     fun version(id: String) = "version-$id"
     fun thumb(id: String) = "thumb-$id"
     /** A gallery version whose checkpoint could not be decoded, retained verbatim before the error is reported. */

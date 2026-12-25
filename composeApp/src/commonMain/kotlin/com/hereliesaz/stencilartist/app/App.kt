@@ -225,13 +225,7 @@ fun App() {
         LaunchedEffect(state, workspace) {
             var mayAutosave = true
             try {
-                val loaded = loadWorkspace(workspace)
-                if (loaded != null) {
-                    loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
-                    ui.restore(loaded.snapshot.ui, loaded.snapshot.stencil.source)
-                    state.restoreCheckpoint(loaded.snapshot.stencil, ui.printWidthMm.toDouble())
-                    ui.protectDraft = loaded.snapshot.stencil.protectStrokes
-                }
+                loadWorkspace(workspace)?.let { applyLoaded(it, saver, ui, state) }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failed: RestoreFailed) {
                 mayAutosave = failed.overwritable
@@ -286,17 +280,6 @@ fun App() {
             state.updateDepthEdits(source, ui.depthDraft)
         }
 
-        fun step(back: Boolean) {
-            // A change made a moment ago is recorded first, so undo never skips it: a stroke still waiting to
-            // settle is applied now.
-            commitDrafts(state, ui)
-            state.checkpoint()?.authored()?.let(history::record)
-            val target = (if (back) history.undo() else history.redo()) ?: return
-            state.applyEdit(target)
-            ui.maskDraft = target.maskStrokes
-            ui.protectDraft = target.protectStrokes
-            ui.depthDraft = target.depthEdits
-        }
         fun startOver(stencil: StencilSnapshot?) {
             history.reset(stencil?.authored())
             ui.wipe = 0f
@@ -315,10 +298,7 @@ fun App() {
         // A picked image and one another app shared here (GraffitiXR's picture) open the same way.
         val openImage: (RgbaImage) -> Unit = { image ->
             scope.launch {
-                // The platform already credits the new picture to whoever shared it, even if it is not opened.
-                replaceWork(::keepCurrent, { forgetIncomingImageOrigin(); state.fail(it) }) {
-                    ui.newImage(image)
-                    state.open(image)
+                openNewImage(image, state, ui, ::keepCurrent) {
                     startOver(null)
                     kept = null
                     gallery = false
@@ -327,7 +307,7 @@ fun App() {
         }
         val pick = rememberImagePicker(onPicked = openImage, onError = state::fail)
         // A picture shared while the app starts waits until the saved work is back, so it cannot be overwritten by it.
-        if (ready) rememberIncomingImage(onPicked = openImage, onError = state::fail)
+        IncomingImages(ready, onPicked = openImage, onError = state::fail)
         fun saveVersion() {
             val current = state.checkpoint() ?: return
             val thumbnail = thumbnailOf(state) ?: return
@@ -347,10 +327,7 @@ fun App() {
                 try {
                     keepCurrent()
                     val loaded = library.load(entry.id)
-                    loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
-                    ui.restore(loaded.snapshot.ui, loaded.snapshot.stencil.source)
-                    state.restoreCheckpoint(loaded.snapshot.stencil, ui.printWidthMm.toDouble())
-                    ui.protectDraft = loaded.snapshot.stencil.protectStrokes
+                    applyLoaded(loaded, saver, ui, state)
                     startOver(loaded.snapshot.stencil)
                     forgetIncomingImageOrigin()
                     kept = loaded.snapshot.stencil.authored()
@@ -375,7 +352,7 @@ fun App() {
                         )
                     }
                     state.source == null -> EmptyStudio(pick, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) })
-                    else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) }, onUndo = { step(true) }, onRedo = { step(false) })
+                    else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) }, onUndo = { stepHistory(state, ui, history, back = true) }, onRedo = { stepHistory(state, ui, history, back = false) })
                 }
                 if (about) {
                     PlatformBackHandler { about = false }
@@ -398,6 +375,50 @@ internal fun commitDrafts(state: StencilState, ui: StudioUi) {
     if (ui.maskDraft != state.maskStrokes) state.updateMaskEdits(source, ui.maskDraft)
     if (ui.protectDraft != state.protectStrokes) state.updateProtect(ui.protectDraft)
     if (ui.depthDraft != state.depthEdits) state.updateDepthEdits(source, ui.depthDraft)
+}
+
+/** Undo ([back]) or redo. */
+internal fun stepHistory(state: StencilState, ui: StudioUi, history: EditHistory<StencilSnapshot>, back: Boolean) {
+    // A change made a moment ago is recorded first, so undo never skips it: a stroke still waiting to
+    // settle is applied now.
+    commitDrafts(state, ui)
+    state.checkpoint()?.authored()?.let(history::record)
+    val target = (if (back) history.undo() else history.redo()) ?: return
+    state.applyEdit(target)
+    ui.maskDraft = target.maskStrokes
+    ui.protectDraft = target.protectStrokes
+    ui.depthDraft = target.depthEdits
+}
+
+/** Puts a saved checkpoint, read by the autosave or from the gallery, into the studio. */
+internal fun applyLoaded(loaded: LoadedWorkspace, saver: WorkspaceSaver, ui: StudioUi, state: StencilState) {
+    loaded.sourceKey?.let { saver.adopt(loaded.snapshot.stencil.source, it) }
+    ui.restore(loaded.snapshot.ui, loaded.snapshot.stencil.source)
+    state.restoreCheckpoint(loaded.snapshot.stencil, ui.printWidthMm.toDouble())
+    ui.protectDraft = loaded.snapshot.stencil.protectStrokes
+}
+
+/** Opens a picked or shared [image] in place of the current work, which [keep] saves first. */
+internal suspend fun openNewImage(
+    image: RgbaImage, state: StencilState, ui: StudioUi, keep: suspend () -> Unit, opened: () -> Unit,
+) {
+    // The platform already credits the new picture to whoever shared it, even if it is not opened.
+    replaceWork(keep, { forgetIncomingImageOrigin(); state.fail(it) }) {
+        ui.newImage(image)
+        state.open(image)
+        opened()
+    }
+}
+
+/** Takes pictures other apps share here, but only once the saved work is back ([ready]). */
+@Composable
+internal fun IncomingImages(
+    ready: Boolean,
+    onPicked: (RgbaImage) -> Unit,
+    onError: (String) -> Unit,
+    listen: @Composable ((RgbaImage) -> Unit, (String) -> Unit) -> Unit = { picked, failed -> rememberIncomingImage(picked, failed) },
+) {
+    if (ready) listen(onPicked, onError)
 }
 
 /** Replaces the work with [replace] once [keep] has saved what is there: work that cannot be kept is not replaced. */
@@ -669,24 +690,28 @@ private fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onC
 
 /** The message and the saving warning, wherever the person is. */
 @Composable
-private fun Notices(state: StencilState, ui: StudioUi, modifier: Modifier) {
+internal fun Notices(state: StencilState, ui: StudioUi, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        WarningNote(state)
+        WarningNote(state, ui)
         MessageNote(state, ui)
     }
 }
 
 /** Why the work is not being saved, or could not be restored. It stays until tapped or the saving recovers. */
 @Composable
-private fun WarningNote(state: StencilState) {
-    val warning = state.workspaceWarning ?: return
-    var dismissed by remember { mutableStateOf<String?>(null) }
-    if (warning == dismissed) return
+private fun WarningNote(state: StencilState, ui: StudioUi) {
+    val warning = state.workspaceWarning
+    if (warning == null) {
+        // Once saving recovers, the same warning is news again.
+        SideEffect { ui.dismissedWarning = null }
+        return
+    }
+    if (warning == ui.dismissedWarning) return
     Text(
         warning, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
         modifier = Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(role = Role.Button, onClickLabel = "Dismiss") { dismissed = warning }
+            .clickable(role = Role.Button, onClickLabel = "Dismiss") { ui.dismissedWarning = warning }
             .padding(horizontal = Space.m, vertical = Space.xs),
     )
 }
@@ -700,23 +725,27 @@ private fun WarningNote(state: StencilState) {
 private fun MessageNote(state: StencilState, ui: StudioUi) {
     val text = state.message
     val repeatable = text != null && text == state.repeatableNote
-    // Decided once per appearance: showing it must not immediately make it "shown already".
+    fun dismiss() { ui.noteShowing = null; state.dismissMessage() }
+    // Decided once per appearance: showing it must not immediately make it "shown already". A note still on screen
+    // when another host takes over (export opening over the studio, say) is the same appearance.
     val cooling = remember(text) {
-        repeatable && ui.notesShown[text]?.let { it.elapsedNow().inWholeMilliseconds < MESSAGE_COOLDOWN_MS } == true
+        repeatable && ui.noteShowing != text &&
+            ui.notesShown[text]?.let { it.elapsedNow().inWholeMilliseconds < MESSAGE_COOLDOWN_MS } == true
     }
     LaunchedEffect(text) {
-        if (text == null) return@LaunchedEffect
+        if (text == null) { ui.noteShowing = null; return@LaunchedEffect }
         if (cooling) { state.dismissMessage(); return@LaunchedEffect }
         if (repeatable) ui.notesShown[text] = kotlin.time.TimeSource.Monotonic.markNow()
+        ui.noteShowing = text
         delay(MESSAGE_SHOWN_MS)
-        if (state.message == text) state.dismissMessage()
+        if (state.message == text) dismiss()
     }
     if (text == null || cooling) return
     Text(
         text, style = MaterialTheme.typography.labelMedium, maxLines = 3,
         modifier = Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .85f))
-            .clickable(role = Role.Button, onClickLabel = "Dismiss", onClick = state::dismissMessage)
+            .clickable(role = Role.Button, onClickLabel = "Dismiss", onClick = ::dismiss)
             .padding(horizontal = Space.m, vertical = Space.xs),
     )
 }
@@ -955,8 +984,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     val frontal = shown.frontal
     val maskBrush = MaskBrush.of(ui.maskRestore, ui.maskRegion)
     val maskEditing = ui.tool == StudioTool.SUBJECT && state.removeBackground && state.automaticMask != null && !ui.cropping
-    val depthEditing = ui.tool == StudioTool.LIGHT && ui.depthEditing && state.inferredDepth != null && state.depthSubject != null &&
-        (state.flatLighting.enabled || state.lighting.enabled)
+    val depthEditing = paintsDepth(ui.tool, ui.depthEditing, state.inferredDepth != null && state.depthSubject != null,
+        lit = state.flatLighting.enabled || state.lighting.enabled)
     val protectEditing = ui.tool == StudioTool.LIGHT && ui.protecting
     var gesture: CanvasGesture = CanvasGesture.Pan
     // Both panes use the same rendering path; reference rendering cannot author edits.
@@ -1375,6 +1404,10 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     }
 }
 
+/** Whether a drag on the picture paints depth: only with a depth map and a light that uses it. */
+internal fun paintsDepth(tool: StudioTool, asked: Boolean, hasDepth: Boolean, lit: Boolean): Boolean =
+    tool == StudioTool.LIGHT && asked && hasDepth && lit
+
 /**
  * Whether protected areas are washed over the picture: asked for as an overlay, or being painted in a view that
  * does not already draw them (the prepared view does).
@@ -1554,6 +1587,10 @@ internal class StudioUi {
     var aboutOpen: Boolean by mutableStateOf(false)
     /** When each repeatable generation note was last shown, so it does not nag. */
     val notesShown = mutableMapOf<String, kotlin.time.TimeSource.Monotonic.ValueTimeMark>()
+    /** The note on screen now, whichever host is drawing it. */
+    var noteShowing: String? = null
+    /** The saving warning the person has tapped away. */
+    var dismissedWarning: String? by mutableStateOf(null)
     // The Graffux project (.fux) is how a stencil is saved: one layer per sheet, and the way into GraffitiXR too.
     var exportFormat: ExportFormat by mutableStateOf(ExportFormat.FUX)
     var exportOneSheet: Boolean by mutableStateOf(false)
