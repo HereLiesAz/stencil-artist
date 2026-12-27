@@ -163,40 +163,40 @@ internal fun ImageAdjustmentEditor(settings: ImageAdjustments, onChange: (ImageA
     when (group) {
         0 -> {
             ToggleRow("Auto levels", settings.autoLevels) { onChange(settings.copy(autoLevels = it)) }
-            ScrubField("Exposure", oneDecimal(settings.exposure), settings.exposure, -2f..2f) { onChange(settings.copy(exposure = it)) }
-            ScrubField("Brightness", oneDecimal(settings.brightness), settings.brightness, -1f..1f) { onChange(settings.copy(brightness = it)) }
-            ScrubField("Contrast", oneDecimal(settings.contrast), settings.contrast, -1f..1f) { onChange(settings.copy(contrast = it)) }
-            ScrubField("Gamma", oneDecimal(settings.gamma), settings.gamma, .25f..4f) { onChange(settings.copy(gamma = it)) }
-            ScrubField("Black point", (settings.black * 100).roundToInt().toString() + "%", settings.black, 0f.. .49f) { onChange(settings.copy(black = it)) }
-            ScrubField("White point", (settings.white * 100).roundToInt().toString() + "%", settings.white, .51f..1f) { onChange(settings.copy(white = it)) }
-            ScrubField("Shadows", oneDecimal(settings.shadows), settings.shadows, -1f..1f) { onChange(settings.copy(shadows = it)) }
-            ScrubField("Highlights", oneDecimal(settings.highlights), settings.highlights, -1f..1f) { onChange(settings.copy(highlights = it)) }
+            SliderField("Exposure", oneDecimal(settings.exposure), settings.exposure, -2f..2f) { onChange(settings.copy(exposure = it)) }
+            SliderField("Brightness", oneDecimal(settings.brightness), settings.brightness, -1f..1f) { onChange(settings.copy(brightness = it)) }
+            SliderField("Contrast", oneDecimal(settings.contrast), settings.contrast, -1f..1f) { onChange(settings.copy(contrast = it)) }
+            SliderField("Gamma", oneDecimal(settings.gamma), settings.gamma, .25f..4f) { onChange(settings.copy(gamma = it)) }
+            SliderField("Black point", (settings.black * 100).roundToInt().toString() + "%", settings.black, 0f.. .49f) { onChange(settings.copy(black = it)) }
+            SliderField("White point", (settings.white * 100).roundToInt().toString() + "%", settings.white, .51f..1f) { onChange(settings.copy(white = it)) }
+            SliderField("Shadows", oneDecimal(settings.shadows), settings.shadows, -1f..1f) { onChange(settings.copy(shadows = it)) }
+            SliderField("Highlights", oneDecimal(settings.highlights), settings.highlights, -1f..1f) { onChange(settings.copy(highlights = it)) }
         }
         1 -> {
             ToggleRow("Greyscale", settings.grayscale) { onChange(settings.copy(grayscale = it)) }
             ToggleRow("Invert", settings.invert) { onChange(settings.copy(invert = it)) }
             if (!settings.grayscale) {
-                ScrubField("Saturation", oneDecimal(settings.saturation), settings.saturation, 0f..2f) { onChange(settings.copy(saturation = it)) }
-                ScrubField("Warmth", oneDecimal(settings.warmth), settings.warmth, -1f..1f) { onChange(settings.copy(warmth = it)) }
-                ScrubField("Tint", oneDecimal(settings.tint), settings.tint, -1f..1f) { onChange(settings.copy(tint = it)) }
+                SliderField("Saturation", oneDecimal(settings.saturation), settings.saturation, 0f..2f) { onChange(settings.copy(saturation = it)) }
+                SliderField("Warmth", oneDecimal(settings.warmth), settings.warmth, -1f..1f) { onChange(settings.copy(warmth = it)) }
+                SliderField("Tint", oneDecimal(settings.tint), settings.tint, -1f..1f) { onChange(settings.copy(tint = it)) }
             }
         }
         3 -> ToneCurveEditor(settings.curve) { onChange(settings.copy(curve = it)) }
         else -> {
             ToggleRow("Despeckle", settings.despeckle) { onChange(settings.copy(despeckle = it)) }
-            ScrubField("Edge-preserving smoothing", settings.edgeSmooth.toString(), settings.edgeSmooth.toFloat(), 0f..64f) {
+            SliderField("Edge-preserving smoothing", settings.edgeSmooth.toString(), settings.edgeSmooth.toFloat(), 0f..64f) {
                 onChange(settings.copy(edgeSmooth = it.roundToInt()))
             }
-            ScrubField("Blur radius", settings.blur.toString() + " px", settings.blur.toFloat(), 0f..8f) {
+            SliderField("Blur radius", settings.blur.toString() + " px", settings.blur.toFloat(), 0f..8f) {
                 onChange(settings.copy(blur = it.roundToInt()))
             }
-            ScrubField("Sharpen", oneDecimal(settings.sharpen), settings.sharpen, 0f..2f) { onChange(settings.copy(sharpen = it)) }
-            ScrubField("Local contrast", oneDecimal(settings.clarity), settings.clarity, -1f..2f) { onChange(settings.copy(clarity = it)) }
+            SliderField("Sharpen", oneDecimal(settings.sharpen), settings.sharpen, 0f..2f) { onChange(settings.copy(sharpen = it)) }
+            SliderField("Local contrast", oneDecimal(settings.clarity), settings.clarity, -1f..2f) { onChange(settings.copy(clarity = it)) }
             ToggleRow("Posterise", settings.posterize > 0) {
                 onChange(settings.copy(posterize = if (it) 4 else 0))
             }
             if (settings.posterize > 0) {
-                ScrubField("Bands", settings.posterize.toString(), settings.posterize.toFloat(), 2f..16f) {
+                SliderField("Bands", settings.posterize.toString(), settings.posterize.toFloat(), 2f..16f) {
                     onChange(settings.copy(posterize = it.roundToInt()))
                 }
             }
@@ -275,7 +275,7 @@ internal fun ToneCurveEditor(curve: ToneCurve, onChange: (ToneCurve) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         for (i in names.indices) Choice(names[i], selected == i) { selected = i }
     }
-    ScrubField("${names[selected]} output", draft.outputs()[selected].toString(),
+    SliderField("${names[selected]} output", draft.outputs()[selected].toString(),
         draft.outputs()[selected].toFloat(), 0f..255f) {
         onChange(curve.withOutput(selected, it.roundToInt()))
     }
@@ -320,31 +320,31 @@ internal fun SceneLightsEditor(lighting: LightingParams, onChange: (LightingPara
                 }
             }
             LightPlacement(light, ::edit)
-            ScrubField("Azimuth", light.azimuth.roundToInt().toString() + "°", light.azimuth, -180f..180f) {
+            SliderField("Azimuth", light.azimuth.roundToInt().toString() + "°", light.azimuth, -180f..180f) {
                 edit(light.copy(azimuth = it))
             }
-            ScrubField("Elevation (front / rear)", light.elevation.roundToInt().toString() + "°", light.elevation, -90f..90f) {
+            SliderField("Elevation (front / rear)", light.elevation.roundToInt().toString() + "°", light.elevation, -90f..90f) {
                 edit(light.copy(elevation = it))
             }
             if (light.kind != SceneLightKind.DIRECTIONAL) {
-                ScrubField("Distance", oneDecimal(light.distance), light.distance, 1.5f..4f) {
+                SliderField("Distance", oneDecimal(light.distance), light.distance, 1.5f..4f) {
                     edit(light.copy(distance = it))
                 }
             }
-            ScrubField("Intensity", oneDecimal(light.intensity), light.intensity, 0f..4f) {
+            SliderField("Intensity", oneDecimal(light.intensity), light.intensity, 0f..4f) {
                 edit(light.copy(intensity = it))
             }
             SceneRgbEditor("Light colour", light.color) { edit(light.copy(color = it)) }
             if (light.kind == SceneLightKind.SPOT) {
-                ScrubField("Spot angle", light.cone.roundToInt().toString() + "°", light.cone, 5f..85f) {
+                SliderField("Spot angle", light.cone.roundToInt().toString() + "°", light.cone, 5f..85f) {
                     edit(light.copy(cone = it))
                 }
-                ScrubField("Aim X", oneDecimal(light.targetX), light.targetX, -.5f.. .5f) { edit(light.copy(targetX = it)) }
-                ScrubField("Aim Y", oneDecimal(light.targetY), light.targetY, -.5f.. .5f) { edit(light.copy(targetY = it)) }
-                ScrubField("Aim Z", oneDecimal(light.targetZ), light.targetZ, -.5f..1f) { edit(light.copy(targetZ = it)) }
+                SliderField("Aim X", oneDecimal(light.targetX), light.targetX, -.5f.. .5f) { edit(light.copy(targetX = it)) }
+                SliderField("Aim Y", oneDecimal(light.targetY), light.targetY, -.5f.. .5f) { edit(light.copy(targetY = it)) }
+                SliderField("Aim Z", oneDecimal(light.targetZ), light.targetZ, -.5f..1f) { edit(light.copy(targetZ = it)) }
             }
             ToggleRow("This light casts shadows", light.castsShadows) { edit(light.copy(castsShadows = it)) }
-            ScrubField("Shadow softness", light.softness.toString(), light.softness.toFloat(), 0f..4f) {
+            SliderField("Shadow softness", light.softness.toString(), light.softness.toFloat(), 0f..4f) {
                 edit(light.copy(softness = it.roundToInt()))
             }
         }
@@ -361,7 +361,7 @@ internal fun SceneRgbEditor(title: String, color: Int, onChange: (Int) -> Unit) 
         }
         for ((label, shift) in listOf("Red" to 16, "Green" to 8, "Blue" to 0)) {
             val component = (color ushr shift) and 255
-            ScrubField("$title $label", component.toString(), component.toFloat(), 0f..255f) {
+            SliderField("$title $label", component.toString(), component.toFloat(), 0f..255f) {
                 onChange((color and (255 shl shift).inv()) or (it.roundToInt() shl shift))
             }
         }

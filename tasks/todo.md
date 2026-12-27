@@ -759,3 +759,6 @@ gets everything but needs 7.5 GB.
 - [x] Engine as it was before 2026-12-25's audit fixes (cut-out, light, separation, islands, brush, relief, vector).
 - [x] Kept: the opaque recolour and the user's own paint order (saved projects store it).
 - [ ] Known faults that came back with it: island planning can refuse a repair ("changed an unapproved detail").
+
+## 2026-12-27: sliders
+- [x] Every number is a Convey slider (brush size, light, edges, print settings, RGB channels).

@@ -63,7 +63,7 @@ with `-PpaintsLicenceCleared=false`.
   with its own Save. It waits, with the reason shown, until the stencil is ready.
 - A first run shows one action, **Open image**. Progress shows in place on the canvas.
 - The look is monochrome with a single orange accent, used only for the screen's main action.
-  Every labelled button is a Convey act (the menu, preview and history icons and inline text links are plain taps), every choice a Convey chip, every toggle a Convey switch and every number a scrub field; screens are checked for exactly one main action (Export in the menu, Open image on the start and Projects screens) ([Convey](https://github.com/HereLiesAz/convey));
+  Every labelled button is a Convey act (the menu, preview and history icons and inline text links are plain taps), every choice a Convey chip, every toggle a Convey switch and every number a Convey slider; screens are checked for exactly one main action (Export in the menu, Open image on the start and Projects screens) ([Convey](https://github.com/HereLiesAz/convey));
   a debug build fails if a screen shows none or more than one.
 
 - Opens an image, removes its background on the device (U²-Net), and separates the subject into
@@ -89,7 +89,7 @@ with `-PpaintsLicenceCleared=false`.
   the maker and colour name alongside it, and the edges of adjacent cans visible as navigation cues.
   The colour can be applied to that sheet, regenerating the stencil and subsequent exports. Brand
   filters and search narrow the gallery; the bounded lazy grid scrolls through every can
-  without rendering all rows, while the carousel traverses every result. Exact hex and RGB scrub fields are available underneath for custom colours;
+  without rendering all rows, while the carousel traverses every result. An exact hex field and RGB sliders are available underneath for custom colours;
   duplicate colours are refused. **Use image colours again** restores the image-derived palette.
   The setting is `ColorParams.colors`. Can-based paint modes keep their own selections.
 - Paints a stencil from real spray cans. In Colour mode, **Paint** is *Free* (any colours), *Pick for me*

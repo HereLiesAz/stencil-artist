@@ -233,7 +233,7 @@ private fun BrushControls(state: StencilState, ui: StudioUi) = with(ui) {
                     maskRestore = brush.restore; maskRegion = brush.region
                 }
             }
-            if (!maskRegion) ScrubField("Brush size", maskRadius.roundToInt().toString() + " px", maskRadius,
+            if (!maskRegion) SliderField("Brush size", maskRadius.roundToInt().toString() + " px", maskRadius,
                 1f..maxOf(2f, maxOf(source.width, source.height) / 5f)) { maskRadius = it }
             Hint(if (maskRegion) "Tap an area of the picture." else "Paint on the picture.")
             ToggleRow("Show removed in red", maskOverlay) { maskOverlay = it }
@@ -258,7 +258,7 @@ private fun CropControls(state: StencilState, ui: StudioUi) = with(ui) {
                 Triple(CropEdge.RIGHT, "Right edge", box.x1), Triple(CropEdge.BOTTOM, "Bottom edge", box.y1),
             )) {
                 val limit = if (edge == CropEdge.LEFT || edge == CropEdge.RIGHT) source.width else source.height
-                ScrubField(name, "$value px", value.toFloat(), 0f..limit.toFloat()) {
+                SliderField(name, "$value px", value.toFloat(), 0f..limit.toFloat()) {
                     state.updateCrop(cropWithEdge(state.crop, source.width, source.height, edge, it.roundToInt()))
                 }
             }
@@ -314,12 +314,12 @@ private fun lightOptions(state: StencilState, ui: StudioUi): List<EditOption> = 
     if (flat.enabled) {
         add(EditOption("Intensity") {
             Hint("Drag on the picture to aim the light.")
-            ScrubField("Intensity", oneDecimal(state.flatLighting.intensity), state.flatLighting.intensity, 0f..2f) {
+            SliderField("Intensity", oneDecimal(state.flatLighting.intensity), state.flatLighting.intensity, 0f..2f) {
                 ui.lightPoke++; state.updateFlatLighting(state.flatLighting.copy(intensity = it))
             }
         })
         add(EditOption("Depth range") {
-            ScrubField("Depth range", oneDecimal(state.flatLighting.depthRange), state.flatLighting.depthRange, 0f..3f) {
+            SliderField("Depth range", oneDecimal(state.flatLighting.depthRange), state.flatLighting.depthRange, 0f..3f) {
                 ui.lightPoke++; state.updateFlatLighting(state.flatLighting.withDepthRange(it))
             }
         })
@@ -329,7 +329,7 @@ private fun lightOptions(state: StencilState, ui: StudioUi): List<EditOption> = 
         val f = state.flatLighting
         val l = state.lighting
         val detail = if (f.enabled) f.detail else l.detail
-        ScrubField("Detail", (detail * 100).roundToInt().toString() + "%", detail, 0f..1f) {
+        SliderField("Detail", (detail * 100).roundToInt().toString() + "%", detail, 0f..1f) {
             if (f.enabled) state.updateFlatLighting(f.copy(detail = it)) else state.updateLighting(l.copy(detail = it))
         }
     })
@@ -389,11 +389,11 @@ private fun BeamControls(state: StencilState, ui: StudioUi) = with(ui) {
                 lightPoke++; state.updateFlatLighting(flat.copy(beamWidth = width, beamHeight = height))
             })
             // The pad without a pointer.
-            ScrubField("Beam width", (flat.beamWidth * 100).roundToInt().toString() + "%", flat.beamWidth,
+            SliderField("Beam width", (flat.beamWidth * 100).roundToInt().toString() + "%", flat.beamWidth,
                 LightingParams.BEAM_MIN..LightingParams.BEAM_OPEN) {
                 lightPoke++; state.updateFlatLighting(flat.copy(beamWidth = it))
             }
-            ScrubField("Beam height", (flat.beamHeight * 100).roundToInt().toString() + "%", flat.beamHeight,
+            SliderField("Beam height", (flat.beamHeight * 100).roundToInt().toString() + "%", flat.beamHeight,
                 LightingParams.BEAM_MIN..LightingParams.BEAM_OPEN) {
                 lightPoke++; state.updateFlatLighting(flat.copy(beamHeight = it))
             }
@@ -414,7 +414,7 @@ private fun ProtectControls(state: StencilState, ui: StudioUi) = with(ui) {
                 Choice("Protect", !protectErase) { protectErase = false }
                 Choice("Unprotect", protectErase) { protectErase = true }
             }
-            ScrubField("Brush size", protectRadius.roundToInt().toString() + " px", protectRadius,
+            SliderField("Brush size", protectRadius.roundToInt().toString() + " px", protectRadius,
                 1f..maxOf(2f, maxOf(image.width, image.height) / 5f)) { protectRadius = it }
         }
         Hint(if (protecting) "Paint over a face or lettering. Marked areas are washed on the picture."
@@ -428,14 +428,14 @@ private fun ProtectControls(state: StencilState, ui: StudioUi) = with(ui) {
 private fun FineLight(state: StencilState, ui: StudioUi) = with(ui) {
     val flat = state.flatLighting
     run {
-        ScrubField("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
-        ScrubField("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
+        SliderField("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
+        SliderField("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
             lightPoke++; state.updateFlatLighting(flat.copy(azimuth = it))
         }
-        ScrubField("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
+        SliderField("Light elevation", flat.elevation.roundToInt().toString() + "°", flat.elevation, 0f..90f) {
             lightPoke++; state.updateFlatLighting(flat.copy(elevation = it))
         }
-        ScrubField("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
+        SliderField("Matte mix", (flat.flatMatteMix * 100).roundToInt().toString() + "%", flat.flatMatteMix, 0f..1f) {
             state.updateFlatLighting(flat.copy(flatMatteMix = it))
         }
         Hint("Matte mix swaps image colour for white so the new light shows in dark areas.")
@@ -458,23 +458,23 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
     if (light.receiverEnabled) {
         Hint("The backdrop fills the frame and is cut as part of the stencil.")
         SceneRgbEditor("Backdrop colour", light.receiverColor) { state.updateLighting(light.copy(receiverColor = it)) }
-        ScrubField("Backdrop gap", (light.receiverGap * 100).roundToInt().toString() + "% of image edge",
+        SliderField("Backdrop gap", (light.receiverGap * 100).roundToInt().toString() + "% of image edge",
             light.receiverGap, .01f.. .2f) { state.updateLighting(light.copy(receiverGap = it)) }
     }
     SceneLightsEditor(light, state::updateLighting)
-    ScrubField("Ambient light", formatLightValue(light.ambient), light.ambient, 0f..2f) { state.updateLighting(light.copy(ambient = it)) }
-    ScrubField("Depth strength", formatLightValue(light.depthStrength), light.depthStrength, 0f..10f) {
+    SliderField("Ambient light", formatLightValue(light.ambient), light.ambient, 0f..2f) { state.updateLighting(light.copy(ambient = it)) }
+    SliderField("Depth strength", formatLightValue(light.depthStrength), light.depthStrength, 0f..10f) {
         state.updateLighting(light.copy(depthStrength = it))
     }
-    ScrubField("Depth range", oneDecimal(light.depthRange), light.depthRange, 0f..3f) {
+    SliderField("Depth range", oneDecimal(light.depthRange), light.depthRange, 0f..3f) {
         state.updateLighting(light.withDepthRange(it))
     }
     ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
     ToggleRow("Cast shadows", light.castShadows) { state.updateLighting(light.copy(castShadows = it)) }
     val shown = view
     if (state.reliefScene != null && (shown == WorkspaceView.ORBIT || shown == WorkspaceView.OCCLUSION)) {
-        ScrubField("Orbit yaw", yaw.roundToInt().toString() + "°", yaw, -180f..180f) { yaw = it }
-        ScrubField("Orbit pitch", pitch.roundToInt().toString() + "°", pitch, -80f..80f) { pitch = it }
+        SliderField("Orbit yaw", yaw.roundToInt().toString() + "°", yaw, -180f..180f) { yaw = it }
+        SliderField("Orbit pitch", pitch.roundToInt().toString() + "°", pitch, -80f..80f) { pitch = it }
         Hint("Orbit and occlusion are for checking only. The stencil uses the front view.")
     }
 }
@@ -483,20 +483,20 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
 private fun OriginalLightControls(state: StencilState) = Section("Original light") {
     val original = state.originalLightCompensation
     Hint("Reduces shading from the light in the photo. Cast shadows and blown highlights stay.")
-    ScrubField("Reduce original light", (original.amount * 100).roundToInt().toString() + "%", original.amount, 0f..1f) {
+    SliderField("Reduce original light", (original.amount * 100).roundToInt().toString() + "%", original.amount, 0f..1f) {
         state.updateOriginalLightCompensation(original.copy(amount = it))
     }
     if (original.amount > 0f) {
-        ScrubField("Original azimuth", original.azimuth.roundToInt().toString() + "°", original.azimuth, -180f..180f) {
+        SliderField("Original azimuth", original.azimuth.roundToInt().toString() + "°", original.azimuth, -180f..180f) {
             state.updateOriginalLightCompensation(original.copy(azimuth = it))
         }
-        ScrubField("Original elevation", original.elevation.roundToInt().toString() + "°", original.elevation, 0f..90f) {
+        SliderField("Original elevation", original.elevation.roundToInt().toString() + "°", original.elevation, 0f..90f) {
             state.updateOriginalLightCompensation(original.copy(elevation = it))
         }
-        ScrubField("Original ambient", oneDecimal(original.ambient), original.ambient, .15f..1f) {
+        SliderField("Original ambient", oneDecimal(original.ambient), original.ambient, .15f..1f) {
             state.updateOriginalLightCompensation(original.copy(ambient = it))
         }
-        ScrubField("Original depth strength", oneDecimal(original.depthStrength), original.depthStrength, 0f..10f) {
+        SliderField("Original depth strength", oneDecimal(original.depthStrength), original.depthStrength, 0f..10f) {
             state.updateOriginalLightCompensation(original.copy(depthStrength = it))
         }
         ToggleRow("Reverse original depth", original.reverseDepth) {
@@ -524,30 +524,30 @@ private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
             depthMode = brush; depthEditing = true; protecting = false
         }
     }
-    ScrubField("Brush size", depthRadius.roundToInt().toString() + " px", depthRadius,
+    SliderField("Brush size", depthRadius.roundToInt().toString() + " px", depthRadius,
         1f..maxOf(2f, maxOf(subject.width, subject.height) / 5f)) { depthRadius = it }
-    ScrubField("Brush strength", (depthStrength * 100).roundToInt().toString() + "%", depthStrength, 0f..1f) { depthStrength = it }
-    ScrubField("Brush hardness", (depthHardness * 100).roundToInt().toString() + "%", depthHardness, 0f..1f) { depthHardness = it }
-    if (depthMode == DepthBrush.SET) ScrubField("Paint height", (depthTarget * 100).roundToInt().toString() + "%", depthTarget, 0f..1f) { depthTarget = it }
+    SliderField("Brush strength", (depthStrength * 100).roundToInt().toString() + "%", depthStrength, 0f..1f) { depthStrength = it }
+    SliderField("Brush hardness", (depthHardness * 100).roundToInt().toString() + "%", depthHardness, 0f..1f) { depthHardness = it }
+    if (depthMode == DepthBrush.SET) SliderField("Paint height", (depthTarget * 100).roundToInt().toString() + "%", depthTarget, 0f..1f) { depthTarget = it }
     if (depthMode == DepthBrush.FLATTEN) Hint("Flatten pulls the painted area towards its average height.")
     Label("Whole depth map")
-    ScrubField("Smoothing passes", draft.smoothingPasses.toString(), draft.smoothingPasses.toFloat(), 0f..4f) {
+    SliderField("Smoothing passes", draft.smoothingPasses.toString(), draft.smoothingPasses.toFloat(), 0f..4f) {
         onEdit(draft.copy(smoothingPasses = it.roundToInt()))
     }
-    if (draft.smoothingPasses > 0) ScrubField("Smoothing edge tolerance", (draft.edgeThreshold * 100).roundToInt().toString() + "%", draft.edgeThreshold, .01f..1f) {
+    if (draft.smoothingPasses > 0) SliderField("Smoothing edge tolerance", (draft.edgeThreshold * 100).roundToInt().toString() + "%", draft.edgeThreshold, .01f..1f) {
         onEdit(draft.copy(edgeThreshold = it))
     }
-    ScrubField("Flatten amount", (draft.flatten * 100).roundToInt().toString() + "%", draft.flatten, 0f..1f) { onEdit(draft.copy(flatten = it)) }
-    if (draft.flatten > 0f) ScrubField("Flatten height", (draft.flattenTarget * 100).roundToInt().toString() + "%", draft.flattenTarget, 0f..1f) {
+    SliderField("Flatten amount", (draft.flatten * 100).roundToInt().toString() + "%", draft.flatten, 0f..1f) { onEdit(draft.copy(flatten = it)) }
+    if (draft.flatten > 0f) SliderField("Flatten height", (draft.flattenTarget * 100).roundToInt().toString() + "%", draft.flattenTarget, 0f..1f) {
         onEdit(draft.copy(flattenTarget = it))
     }
-    ScrubField("Far clamp", (draft.low * 100).roundToInt().toString() + "%", draft.low, 0f.. .99f) {
+    SliderField("Far clamp", (draft.low * 100).roundToInt().toString() + "%", draft.low, 0f.. .99f) {
         onEdit(draft.copy(low = it.coerceAtMost(draft.high - .01f)))
     }
-    ScrubField("Near clamp", (draft.high * 100).roundToInt().toString() + "%", draft.high, .01f..1f) {
+    SliderField("Near clamp", (draft.high * 100).roundToInt().toString() + "%", draft.high, .01f..1f) {
         onEdit(draft.copy(high = it.coerceAtLeast(draft.low + .01f)))
     }
-    ScrubField("Depth gamma", oneDecimal(draft.gamma), draft.gamma, .25f..4f) { onEdit(draft.copy(gamma = it)) }
+    SliderField("Depth gamma", oneDecimal(draft.gamma), draft.gamma, .25f..4f) { onEdit(draft.copy(gamma = it)) }
     SecondaryAction(onClick = { onEdit(DepthEdits()) }, enabled = draft != DepthEdits(), modifier = Modifier.touchTarget()) {
         Text("Reset depth")
     }
@@ -557,16 +557,16 @@ private fun edgeOptions(state: StencilState, ui: StudioUi): List<EditOption> = b
     add(EditOption("Openings") { OpeningControls(state) })
     add(EditOption("Smoothing") {
         // Smoothing is a median filter and must be odd: the field shows and takes the real kernel size, in steps of two.
-        ScrubField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
+        SliderField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
             state.setSmoothing(it.roundToInt().let { n -> if (n % 2 == 0) n + 1 else n })
         }
     })
     add(EditOption("Gap closing") {
-        ScrubField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
+        SliderField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
     })
     if (state.mode == SeparationMode.TONE) add(EditOption("Tonal bias") {
         val tone = state.toneParams
-        ScrubField("Tonal bias", "${tone.bias}", tone.bias.toFloat(), -100f..100f) { state.update(tone.copy(bias = it.roundToInt())) }
+        SliderField("Tonal bias", "${tone.bias}", tone.bias.toFloat(), -100f..100f) { state.update(tone.copy(bias = it.roundToInt())) }
     })
 }
 
@@ -589,7 +589,7 @@ private fun OpeningControls(state: StencilState) {
             for (part in parts) SecondaryAction(onClick = { importModel(part) }) { Text("Import ${part.fileName}") }
         }
         if (state.strokeBased && state.strokeEngine == StrokeEngine.PROCEDURAL) {
-            ScrubField("Brush size", "${state.strokeWidthPixels} px", state.strokeWidthPixels.toFloat(),
+            SliderField("Brush size", "${state.strokeWidthPixels} px", state.strokeWidthPixels.toFloat(),
                 StrokeStyler.MIN_BRUSH_WIDTH_PIXELS.toFloat()..StrokeStyler.MAX_BRUSH_WIDTH_PIXELS.toFloat(),
             ) { state.chooseStrokeWidth(it.roundToInt()) }
             Hint("Areas narrower than the brush stay solid.")
@@ -621,8 +621,8 @@ private fun RiskControls(state: StencilState, ui: StudioUi) = with(ui) {
     if (stencil == null) Hint(state.failure ?: if (state.busy) "Making the stencil…" else "No completed stencil yet.")
     if (shown == WorkspaceView.CUT_RISKS) {
         if (state.shownSheet == null) Hint("Choose a sheet to check.")
-        ScrubField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
-        ScrubField("Inspection minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
+        SliderField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
+        SliderField("Inspection minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
         val checked = currentInspection(inspectionRequest(state))
         if (checked == null && state.shownSheet != null) Hint("Cut risks not yet assessed for these cuts and dimensions.")
         checked?.getOrNull()?.let { CutLegend(it) }
@@ -657,7 +657,7 @@ private fun SheetControls(state: StencilState, ui: StudioUi) = with(ui) {
             Choice("Open cut", cutBrushOpen == true) { cutBrushOpen = true; cutOverlay = true }
             Choice("Retain stock", cutBrushOpen == false) { cutBrushOpen = false; cutOverlay = true }
         }
-        if (cutBrushOpen != null) ScrubField("Cut brush radius", oneDecimal(cutRadius) + " px",
+        if (cutBrushOpen != null) SliderField("Cut brush radius", oneDecimal(cutRadius) + " px",
             cutRadius, .5f..maxOf(3f, (state.source?.width ?: 180) / 6f)) { cutRadius = it }
     }
     if (hiddenSheets.any { it in stencil.sheets.indices }) {

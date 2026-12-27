@@ -21,8 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import compose.conveyance.foundation.ConveyChip
 import compose.conveyance.foundation.ConveyScrubColors
-import compose.conveyance.foundation.ConveyScrubField
-import compose.conveyance.foundation.ConveyScrubSize
+import compose.conveyance.foundation.ConveySlider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -149,13 +148,13 @@ internal fun Stepper(value: Int, range: IntRange, label: String, onChange: (Int)
 }
 
 /**
- * A named number you scrub: drag the field sideways, or tap it to type. [readout] is kept for callers that name
- * the unit they show; the field shows [value] (a fraction shown as a percentage is scaled by 100) to [decimals]
- * places, defaulting to those in [readout], followed by the readout's unit text in full. [step] overrides the
- * drag/typing increment (in the caller's units), defaulting to one unit of the last shown decimal.
+ * A named number on a Convey slider. [readout] is kept for callers that name the unit they show; the handle shows
+ * [value] (a fraction shown as a percentage is scaled by 100) to [decimals] places, defaulting to those in
+ * [readout], and the unit is written with the name. [step] overrides the increment (in the caller's units),
+ * defaulting to one unit of the last shown decimal.
  */
 @Composable
-internal fun ScrubField(
+internal fun SliderField(
     title: String,
     readout: String,
     value: Float,
@@ -169,47 +168,38 @@ internal fun ScrubField(
     val scale = if (percent) 100f else 1f
     val point = (if (unit.isEmpty()) readout else readout.substringBefore(unit)).trim()
     val places = decimals ?: if ('.' in point) point.substringAfter('.').length else 0
-    Row(Modifier.fillMaxWidth().heightIn(min = TOUCH_MIN_DP.dp).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f))
-        if (unit.isNotEmpty()) Text(unit, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = Space.s))
-        ScrubNumber(title, value * scale, range.start * scale..range.endInclusive * scale, { onChange(it / scale) }, places, "", Modifier, step?.times(scale))
-        // A scrub is a drag from the number, and a finger cannot go past the screen's edge: without this room a drag
-        // to the right (an increase) has a few dp to travel, and the system back gesture lives there too.
-        Spacer(Modifier.width(SCRUB_ROOM))
-    }
+    NumberSlider(
+        label = if (unit.isEmpty()) title else "$title ($unit)",
+        value = value * scale,
+        range = range.start * scale..range.endInclusive * scale,
+        decimals = places,
+        stepOverride = step?.times(scale),
+        onChange = { onChange(it / scale) },
+    )
 }
 
-/** Space kept to the right of a scrub number, so it can be dragged upward as far as it can be dragged downward. */
-internal val SCRUB_ROOM = 96.dp
-
-/** A scrub field in the app's ink: a number held in a circle, never the accent. */
+/** Convey's slider in the app's ink, never the accent. */
 @Composable
-internal fun ScrubNumber(
+internal fun NumberSlider(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit,
     decimals: Int,
-    unit: String,
     modifier: Modifier = Modifier,
     stepOverride: Float? = null,
+    onChange: (Float) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val step = stepOverride ?: if (decimals == 0) 1f else 1f / 10f.pow(decimals)
-    ConveyScrubField(
+    ConveySlider(
         value = value,
         onValueChange = onChange,
         label = label,
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         valueRange = range,
-        step = step,
-        valuePerDp = ((range.endInclusive - range.start) / 220f).coerceAtLeast(step / 8f),
-        size = ConveyScrubSize.Diameter(60.dp),
+        step = stepOverride ?: if (decimals == 0) 1f else 1f / 10f.pow(decimals),
+        valueLabel = { fixedDecimals(it.toDouble(), decimals) },
         colors = ConveyScrubColors(text = scheme.onPrimary, fill = scheme.primary, outline = scheme.primary),
-        format = { fixedDecimals(it.toDouble(), decimals) + unit },
-        parse = { it.trim().removeSuffix(unit).replace(',', '.').toFloatOrNull() },
+        titleColor = scheme.onSurfaceVariant,
     )
 }
 

@@ -288,12 +288,10 @@ internal fun FreePaletteEditor(
             for ((label, shift) in listOf("Red" to 16, "Green" to 8, "Blue" to 0)) {
                 val value = (draft shr shift) and 0xFF
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    Text("$label $value", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(74.dp))
                     fun nudge(d: Int) { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, (value + d).coerceIn(0, 255))) }
                     ArrowButton("\u2212", "$label channel decrease", enabled = value > 0) { nudge(-1) }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        ScrubNumber("$label channel", value.toFloat(), 0f..255f,
-                            { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, it.roundToInt())) }, 0, "")
+                    NumberSlider("$label channel", value.toFloat(), 0f..255f, 0, Modifier.weight(1f)) {
+                        hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, it.roundToInt()))
                     }
                     ArrowButton("+", "$label channel increase", enabled = value < 255) { nudge(1) }
                 }
