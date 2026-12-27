@@ -29,6 +29,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -171,7 +173,7 @@ internal fun FreePaletteEditor(
     onDraftColor: ((Int, Int?) -> Unit)? = null,
 ) {
     val snapshot = if (existing) state.separation ?: return else null
-    val sheets = snapshot?.sheets ?: state.editablePalette.map(::Sheet)
+    val sheets = snapshot?.sheets ?: state.separation?.sheets ?: state.editablePalette.map(::Sheet)
     fun applyColor(index: Int, color: Int): Boolean {
         if (snapshot != null) return state.recolorSheet(snapshot, index, color)
         state.setSheetColor(index, color)
@@ -190,7 +192,7 @@ internal fun FreePaletteEditor(
     if (onEditing == null) LayerSwatches(state, sheets, editing, ::edit, reorderable = !existing)
 
     // Editing a colour locks the palette; this is the one way back to the image's own colours.
-    val custom = state.customPalette != null
+    val custom = state.customPalette != null || state.hasKeptColours
     if (!existing && custom) SecondaryAction(onClick = {
         edit(null)
         state.useCustomPalette(false)
@@ -223,9 +225,49 @@ internal fun FreePaletteEditor(
                 .border(1.dp, scheme.outline, MaterialTheme.shapes.medium).padding(Space.m),
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            if (state.pictureColours.isNotEmpty()) {
+            ColourChoices(
+                state, state.pictureColours, current, hexText, { hexText = it },
+                taken = { rgb -> !existing && sheets.indices.any { it != index && (sheets[it].color and 0xFFFFFF) == (rgb and 0xFFFFFF) } },
+                onPreview = { carouselPreview = it },
+                onPick = { rgb -> applyColor(index, rgb).also { if (it) edit(null) } },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                SecondaryAction(onClick = { edit(null) }, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
+                SecondaryAction(
+                    onClick = {
+                        if (candidate != null && applyColor(index, candidate)) edit(null)
+                    },
+                    enabled = candidate != null && !duplicate && (candidate != current || (!existing && !custom)) && !state.busy,
+                    modifier = Modifier.weight(1f).touchTarget(),
+                ) { Text("Apply colour") }
+            }
+        }
+    }
+}
+
+/**
+ * Every way there is to choose a paint: the picture's own colours, spray can colours, or a custom one. The same
+ * at project creation and on a layer. [hexText] is the custom colour being typed; [onPick] takes a chosen one.
+ */
+@Composable
+internal fun ColourChoices(
+    state: StencilState,
+    fromPicture: List<Int>,
+    current: Int,
+    hexText: String,
+    onHex: (String) -> Unit,
+    taken: (Int) -> Boolean,
+    onPreview: (Int?) -> Unit,
+    onPick: (Int) -> Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val candidate = PaletteColor.parseHex(hexText)
+    val duplicate = candidate != null && taken(candidate)
+    val draft = candidate ?: current
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            if (fromPicture.isNotEmpty()) {
                 Label("From the picture")
-                ColourChips(state.pictureColours, selected = current) { rgb -> if (applyColor(index, rgb)) edit(null) }
+                ColourChips(fromPicture, selected = current) { rgb -> onPick(rgb) }
             }
             Label("Spray can colours")
             if (state.catalogue != null) {
@@ -235,20 +277,16 @@ internal fun FreePaletteEditor(
                     requireColour = true,
                     applyOnTap = true,
                     assignLabel = "Use this can's colour",
-                    onPreviewCan = { can -> carouselPreview = can?.rgb },
+                    onPreviewCan = { can -> onPreview(can?.rgb) },
                     onPick = { can ->
                         val rgb = can.rgb
                         when {
                             rgb == null -> false
-                            !existing && sheets.indices.any { it != index && (sheets[it].color and 0xFFFFFF) == (rgb and 0xFFFFFF) } -> {
+                            taken(rgb) -> {
                                 state.fail("Another layer already has that colour.")
                                 false
                             }
-                            else -> {
-                                val applied = applyColor(index, rgb)
-                                if (applied) edit(null)
-                                applied
-                            }
+                            else -> onPick(rgb)
                         }
                     },
                 )
@@ -267,7 +305,7 @@ internal fun FreePaletteEditor(
                 Swatch(draft, 52.dp)
                 BasicTextField(
                     value = hexText,
-                    onValueChange = { hexText = it },
+                    onValueChange = onHex,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     textStyle = TextStyle(color = scheme.onSurface, fontSize = 14.sp),
@@ -288,27 +326,14 @@ internal fun FreePaletteEditor(
             for ((label, shift) in listOf("Red" to 16, "Green" to 8, "Blue" to 0)) {
                 val value = (draft shr shift) and 0xFF
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    Text("$label $value", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(74.dp))
-                    fun nudge(d: Int) { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, (value + d).coerceIn(0, 255))) }
+                    fun nudge(d: Int) { onHex(PaletteColor.hex(PaletteColor.withChannel(draft, shift, (value + d).coerceIn(0, 255)))) }
                     ArrowButton("\u2212", "$label channel decrease", enabled = value > 0) { nudge(-1) }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        ScrubNumber("$label channel", value.toFloat(), 0f..255f,
-                            { hexText = PaletteColor.hex(PaletteColor.withChannel(draft, shift, it.roundToInt())) }, 0, "")
+                    NumberSlider("$label channel", value.toFloat(), 0f..255f, 0, Modifier.weight(1f)) {
+                        onHex(PaletteColor.hex(PaletteColor.withChannel(draft, shift, it.roundToInt())))
                     }
                     ArrowButton("+", "$label channel increase", enabled = value < 255) { nudge(1) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                SecondaryAction(onClick = { edit(null) }, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
-                SecondaryAction(
-                    onClick = {
-                        if (candidate != null && applyColor(index, candidate)) edit(null)
-                    },
-                    enabled = candidate != null && !duplicate && (candidate != current || (!existing && !custom)) && !state.busy,
-                    modifier = Modifier.weight(1f).touchTarget(),
-                ) { Text("Apply colour") }
-            }
-        }
     }
 }
 
@@ -1001,6 +1026,7 @@ internal fun LayerSwatches(
             var dragX by remember { mutableStateOf(0f) }
             var lifted by remember { mutableStateOf(false) }
             fun remove() { onEdit(null); state.removeSheet(latestIndex) }
+            val haptics by rememberUpdatedState(LocalHapticFeedback.current)
             Box(
                 Modifier.size(size)
                     .graphicsLayer { translationX = dragX; if (lifted) { scaleX = 1.12f; scaleY = 1.12f } }
@@ -1020,13 +1046,24 @@ internal fun LayerSwatches(
                             // A press that ends or moves before the hold is a tap or a scroll: not ours.
                             val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                             held.consume()
+                            // Felt as well as seen: a long buzz for the hold, a short one as the layer moves.
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             lifted = true
                             var moved = false
+                            var over = latestIndex
                             while (true) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) { change.consume(); break }
                                 val delta = change.positionChange().x
-                                if (delta != 0f && reorderable) { dragX += delta; moved = true; change.consume() }
+                                if (delta != 0f && reorderable) {
+                                    dragX += delta
+                                    val slot = (latestIndex + (dragX / step).roundToInt()).coerceIn(0, count - 1)
+                                    // As it sets off, and again at each new place it would drop into.
+                                    if (!moved || slot != over) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    over = slot
+                                    moved = true
+                                    change.consume()
+                                }
                             }
                             val target = (latestIndex + (dragX / step).roundToInt()).coerceIn(0, count - 1)
                             dragX = 0f

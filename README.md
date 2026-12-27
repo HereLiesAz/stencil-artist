@@ -22,26 +22,26 @@ with `-PpaintsLicenceCleared=false`.
   Derived output is regenerated before exports become available. A storage failure
   is reported; browser eviction or app-data clearing can remove local work.
 - **Canvas-first studio.** One canvas fills the screen. The nav bar at the bottom (at the side on wide
-  screens) has five categories: **Subject**, **Colour**, **Light**, **Edges** and **Check**. Each shows its
-  tools as a row of icons above the bar. Choosing a tool shows that one adjustment alone, ended with an **X**
+  screens) has four categories: **Subject**, **Light**, **Layers** and **Checks**. Each shows its
+  tools as a row of icons above the bar; **Edges** is a subsection of Layers, after the other layer tools. Choosing a tool shows that one adjustment alone, ended with an **X**
   (put it back as it was) or an **O** (keep it). New artwork opens on the full combined stencil. The sheet colours
   run along the top: a swatch shows that sheet, **All** shows the stencil, and a second tap on a
   swatch opens its colour. Holding a swatch tries another colour on that layer: only the picture changes
   until **Keep**, which repaints the layer without re-cutting it (re-cutting drops it). A new picture
-  starts with 2 to 4 layers, from its own colours; the cut-out subject's colours are offered
-  wherever paint is chosen. Marks follow the category (removed areas in Subject, cut risks in
-  Check). **Show** holds what is looked at, as drop-down lists: view, comparison, marks and
-  diagnostics. **Save** opens Export. Frontal
+  starts with 2 to 4 layers, from its own colours, unless told otherwise; the cut-out subject's colours are offered
+  wherever paint is chosen. Marks and views belong to the open tool (removed areas in Cut out
+  and Brush, cut risks in Risks, the light in the light tools) and go when it is left. **Show** holds what is looked at, as drop-down lists: view, comparison, marks and
+  diagnostics. **Export** is at the top, on Checks only. Frontal
   views share source coordinates (the actual printed/exported sheets remain framed).
   **Fine source** and **Fine evaluated** show the virtual paint references before physical
   consolidation, with independently measured appearance and alpha error. Source atoms retain their
-  original pixels even after masking and cropping; Check can inspect disconnected fine regions and
+  original pixels even after masking and cropping; Checks can inspect disconnected fine regions and
   adjacent boundaries. These diagnostic views are never exported as cut sheets.
   New projects get a labelled provisional stencil before model acquisition (including snapped
   catalogue modes once loaded), then the final evaluated cuts. Provisional and pending-draft
   results cannot be exported. Changing physical width regenerates the cut plan; inspection
   thresholds remain read-only diagnostics. Uncommitted hex/RGB and spray-can carousel choices
-  preview live on the combined canvas without replacing exports; Check shows consolidation
+  preview live on the combined canvas without replacing exports; Checks shows consolidation
   provenance, lets you hide individual sheets in the preview without changing exports, and lets
   you tap any point to inspect its source/prepared colours, depth, and covering sheets in paint
   order. Risk images and legends are tied to the exact evaluated sheet and scale. Exports recheck their
@@ -51,19 +51,31 @@ with `-PpaintsLicenceCleared=false`.
   Pinch or wheel to zoom, drag to pan, double tap to zoom in; the zoom pill resets the view.
   Subject strokes (Erase, Restore, Erase area, Restore area) and depth strokes draw on frontal
   views and apply on their own a moment after the stroke ends. In Light, use Aim light, Paint depth
-  or Paint protected areas to choose the gesture. While a paint colour is open in Colour, tap
-  the picture to pick from it; in Check, tap the picture to inspect that point. Export settings include a resizable combined preview.
+  or Paint protected areas to choose the gesture. While a paint colour is open in Layers, tap
+  the picture to pick from it; in Checks, tap the picture to inspect that point. Export settings include a resizable combined preview.
   The area selector is deterministic, not a semantic object-recognition model.
 - **Undo and redo** in the top bar cover every tool: mask and depth strokes, looks, layer count,
   light, edges and paint colours. The menu (three bars) opens **Projects**, which keeps named versions of the work with thumbnails;
   each can be opened, renamed or deleted, and a delete can be taken back for a moment.
 - **Looks** (Natural, Bold, Two tone, Pop, Brush) set mode, layer count and adjustments in one tap.
   A new image opens with defaults suited to it, so most pictures need no settings at all.
-- **Export** is one tap from anywhere: a sheet with PNG, ZIP, StencilPack, Print PDF and Cutter, each
-  with its own Save. It waits, with the reason shown, until the stencil is ready.
+- **By tone** is how a new project starts, on a black base. **Tones** draws the picture's tonal contour with a numbered arrowhead for each layer. Each
+  layer collects the tones nearest its arrowhead; drag or tap to move one.
+- Pressing and holding a layer gives a long vibration: drag it, or let go for its options. Dragging gives a short
+  one as it sets off and at each new place.
+- **A layer's colour is paint only.** Once the stencil is made, changing a colour never cuts it again; the
+  paint stays with its layer when the stencil is remade.
+- **New stencil** asks, before anything is made: how many stencils, which paint colours (the same choices as
+  Layers: the picture's own, spray can colours or a custom one; the base stays black), the width or height,
+  the paper, whether to mount on poster board, and whether to cut the subject out. Every answer has a
+  default.
+- **Checks** holds the cut risks, the size (width or height), **Print** (paper, mounting, and a drawing of
+  how the stencil splits into pages and poster boards) and **Cutter**.
+- **Export**, on Checks: PNG, ZIP, StencilPack, Graffux, Print PDF and Cutter. It waits, with the reason
+  shown, until the stencil is ready.
 - A first run shows one action, **Open image**. Progress shows in place on the canvas.
 - The look is monochrome with a single orange accent, used only for the screen's main action.
-  Every labelled button is a Convey act (the menu, preview and history icons and inline text links are plain taps), every choice a Convey chip, every toggle a Convey switch and every number a scrub field; screens are checked for exactly one main action (Export in the menu, Open image on the start and Projects screens) ([Convey](https://github.com/HereLiesAz/convey));
+  Every labelled button is a Convey act (the menu, preview and history icons and inline text links are plain taps), every choice a Convey chip, every toggle a Convey switch and every number a Convey slider; screens are checked for exactly one main action (Open image on the start and Projects screens) ([Convey](https://github.com/HereLiesAz/convey));
   a debug build fails if a screen shows none or more than one.
 
 - Opens an image, removes its background on the device (U²-Net), and separates the subject into
@@ -89,7 +101,7 @@ with `-PpaintsLicenceCleared=false`.
   the maker and colour name alongside it, and the edges of adjacent cans visible as navigation cues.
   The colour can be applied to that sheet, regenerating the stencil and subsequent exports. Brand
   filters and search narrow the gallery; the bounded lazy grid scrolls through every can
-  without rendering all rows, while the carousel traverses every result. Exact hex and RGB scrub fields are available underneath for custom colours;
+  without rendering all rows, while the carousel traverses every result. An exact hex field and RGB sliders are available underneath for custom colours;
   duplicate colours are refused. **Use image colours again** restores the image-derived palette.
   The setting is `ColorParams.colors`. Can-based paint modes keep their own selections.
 - Paints a stencil from real spray cans. In Colour mode, **Paint** is *Free* (any colours), *Pick for me*
@@ -118,7 +130,7 @@ with `-PpaintsLicenceCleared=false`.
   [Spray Planet's MTN 94 selection](https://www.sprayplanet.com/collections/mtn-94)) are approximate
   references, not licensed source artwork or automatically imported colour measurements.
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
-- Tools: **Subject** (automatic isolation and the four brushes, crop, auto-trim), **Light** (Original or Depth relight; intensity, Depth range, Detail, protected areas, image adjustments; the 3D scene and the depth views (depth map, false colour, shaded relief, orbit, occlusion) are tools of their own), **Colour** (looks, by colour or by tone, layer count, paint: free colours, matched spray cans, or only cans you have), **Edges** (openings, stroke engines; smoothing, gap closing and tonal bias) and **Check** (each sheet, cut risks, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Check without changing cuts.
+- Tools: **Subject** (automatic isolation and the four brushes, crop, auto-trim), **Light** (Original or Depth relight; intensity, Depth range, Detail, protected areas, image adjustments; the 3D scene and the depth views (depth map, false colour, shaded relief, orbit, occlusion) are tools of their own), **Layers** (looks, by colour or by tone, count, paint: free colours, matched spray cans, or only cans you have; hand cuts; under **Edges**: openings, stroke engines, smoothing from 3 px, gap closing and tonal bias) and **Checks** (cut risks, size, print, cutter, each sheet, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Checks without changing cuts.
 - Processing never blocks the studio: progress shows in place on the canvas as a percentage, and Export waits (with the reason shown) until the stencil is ready.
 - Before and after share one canvas and one view transform (`StudioCanvas.kt`), so the wipe always lines up. Visual and touch behaviour still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
@@ -177,7 +189,7 @@ a model cannot add loose islands.
 
 ## Cutter files
 
-Open **Export**, choose **Cutter**, set the size, then pick a format and choose **One piece**, a preset mat
+Under **Checks**, set **Size**, then in **Cutter** pick a format and choose **One piece**, a preset mat
 or sheet, **Custom mat**, or **Roll**. Custom mats accept width, height, edge margin and tile
 overlap in millimetres. Rolls accept width, edge and overlap; length is unlimited, so tiled
 roll exports produce full-length strips. The panel reports the number of tiles and disables

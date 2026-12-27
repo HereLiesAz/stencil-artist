@@ -83,7 +83,7 @@ class StencilState(
         private set
 
     /** Which separator makes the sheets. Each mode keeps its own settings, so switching back loses nothing. */
-    var mode: SeparationMode by mutableStateOf(SeparationMode.COLOUR)
+    var mode: SeparationMode by mutableStateOf(SeparationMode.TONE)
         private set
 
     /** Persisted algorithm selection; old projects keep their original geometry. */
@@ -100,7 +100,7 @@ class StencilState(
         private set
 
     /** The settings of the tonal separator, used in [SeparationMode.TONE]. */
-    var toneParams: TonalParams by mutableStateOf(TonalParams())
+    var toneParams: TonalParams by mutableStateOf(TonalParams(base = Base.DARK))
         private set
 
     /** The settings of the colour separator, used in [SeparationMode.COLOUR]. */
@@ -692,6 +692,31 @@ class StencilState(
     /** Persist whether depth was explicitly requested even without enabled lighting. */
     private var depthRequested by mutableStateOf(false)
     private var lateColours: List<LateColour> by mutableStateOf(emptyList())
+    /** The made sheets' colours before any paint was put on them: what the stencil is cut by. */
+    private var cutColours: List<Int> by mutableStateOf(emptyList())
+    /** How much of the picture has each tone, as the tone separator sees it; null until split by tone. */
+    var toneHistogram: IntArray? by mutableStateOf(null)
+        private set
+    /** Whether the darkest tone is the base sheet. */
+    var toneDark: Boolean by mutableStateOf(true)
+        private set
+
+    /** Where each sheet's tone sits, darkest first: as placed by hand, else where the picture puts them. */
+    val tonePeaks: List<Int>
+        get() = toneParams.peaks?.takeIf { it.size == toneParams.sheets }
+            ?: toneHistogram?.let { TonalSeparator.peaksOf(it, toneParams.sheets) }.orEmpty()
+
+    /** Moves the [rank]th tone from the dark end to [level], stopping short of its neighbours. */
+    fun setTonePeak(rank: Int, level: Int) {
+        val peaks = tonePeaks
+        if (rank !in peaks.indices) return
+        val low = if (rank == 0) 0 else peaks[rank - 1] + 1
+        val high = if (rank == peaks.lastIndex) 255 else peaks[rank + 1] - 1
+        update(toneParams.copy(peaks = peaks.toMutableList().also { it[rank] = level.coerceIn(low, high) }))
+    }
+
+    /** Colours chosen with the project, still waiting for the first stencil to be painted with them. */
+    private var chosenPaints: List<Int>? = null
     var workspaceWarning: String? by mutableStateOf(null)
         internal set
     var workspaceSaved: Boolean by mutableStateOf(false)
@@ -735,12 +760,9 @@ class StencilState(
             fail("Manual cuts work up to 16 layers.")
             return
         }
-        if (lateColours.isNotEmpty()) {
-            fail("This stencil was repainted after it was made. Undo the repaint before drawing cuts.")
-            return
-        }
-        val color = expected.sheets[sheet].color
-        if (expected.sheets.count { it.color == color } != 1) {
+        // Cuts are matched to the colour a sheet was cut as, whatever it is painted now.
+        val color = cutColours.getOrNull(sheet) ?: expected.sheets[sheet].color
+        if (cutColours.count { it == color } != 1) {
             fail("Choose a uniquely coloured sheet before editing its cuts.")
             return
         }
@@ -953,7 +975,7 @@ class StencilState(
     /** Monotonic evaluator identity, captured with exports before asynchronous work begins. */
     internal val evaluationRevision: Long get() = generation
 
-    fun open(image: RgbaImage) {
+    internal fun open(image: RgbaImage, setup: ProjectSetup? = null) {
         preparedCache = null
         separationCache = null
         fineCache = null
@@ -989,6 +1011,11 @@ class StencilState(
         // Restored workspaces go through restoreCheckpoint and keep exactly what was saved.
         flatLighting = flatLighting.copy(enabled = true)
         lighting = lighting.copy(enabled = false)
+        // A new project starts by tone, on a black base.
+        if (setup != null) {
+            mode = SeparationMode.TONE
+            toneParams = toneParams.copy(base = Base.DARK, peaks = null)
+        }
         // Sensible defaults from the image itself: as many layers as a flat image has colours (up to four)
         // and auto levels for a photograph. A locked palette or cans keep their own count.
         val plan = ImportDefaults.forImage(image)
@@ -996,6 +1023,16 @@ class StencilState(
             SeparationMode.TONE -> toneParams = toneParams.copy(sheets = plan.sheets)
             SeparationMode.COLOUR -> colorParams = colorParams.copy(sheets = plan.sheets)
         }
+        // What the artist asked for when making the project outranks what the picture suggests.
+        if (setup != null && !snapped) {
+            val colours = setup.colours?.takeIf { it.isNotEmpty() }
+            // The base is black, so black is not an extra layer.
+            val count = setup.sheets ?: colours?.let { list -> list.count { it and 0xFFFFFF != 0 } + 1 } ?: plan.sheets
+            toneParams = toneParams.copy(sheets = count.coerceAtMost(TonalParams.MAX_SHEETS), colors = null)
+            colorParams = colorParams.copy(sheets = count.coerceAtMost(ColorParams.MAX_SHEETS), colors = null, keepColorOrder = false)
+        }
+        if (setup != null) removeBackground = setup.cutOut
+        chosenPaints = setup?.colours?.takeIf { it.isNotEmpty() }
         // Cleanup starts at full strength, so sizes saved with an earlier picture do not carry over.
         toneParams = toneParams.copy(smoothing = TonalParams().smoothing, closing = TonalParams().closing)
         colorParams = colorParams.copy(smoothing = ColorParams().smoothing, closing = ColorParams().closing)
@@ -1054,7 +1091,7 @@ class StencilState(
      * An automatic palette is a suggestion until the artist explicitly locks or edits it. */
     val editablePalette: List<Int>
         get() {
-            val made = separation?.sheets?.map { it.color }
+            val made = separation?.let { cutColours.takeIf { c -> c.size == it.sheets.size } ?: it.sheets.map { s -> s.color } }
             // While the separator still orders the chosen colours itself, the slots are shown (and so edited)
             // in the order they are actually sprayed.
             val asSprayed = made?.takeIf { mode == SeparationMode.COLOUR && !colorParams.keepColorOrder &&
@@ -1073,6 +1110,10 @@ class StencilState(
 
     /** Lock the displayed colours or return to automatic image/tonal colours without changing count. */
     fun useCustomPalette(on: Boolean) {
+        if (!on && lateColours.isNotEmpty() && !snapped) {
+            lateColours = emptyList()
+            if (customPalette == null) { remake(settle = false); return }
+        }
         if (snapped || on == (customPalette != null)) return
         val colors = if (on) editablePalette else null
         when (mode) {
@@ -1139,6 +1180,11 @@ class StencilState(
             return
         }
         if (refuseLocked(sheet)) return
+        // Once there is a stencil a colour is only paint: nothing is cut again.
+        separation?.let { made ->
+            if (sheet in made.sheets.indices) recolorSheet(made, sheet, argb)
+            return
+        }
         val current = editablePalette
         if (sheet !in current.indices) return
         val colors = current.toMutableList().also { it[sheet] = argb or 0xFF000000.toInt() }
@@ -1162,7 +1208,10 @@ class StencilState(
         val locks = lockedSheets
         // The locks move with their sheets before the palette is applied, so the count check sees where they end up.
         lockedSheets = locks.map { if (it > sheet) it - 1 else it }.toSet()
-        if (!setPalette(current.filterIndexed { i, _ -> i != sheet })) lockedSheets = locks
+        val paints = lateColours
+        // Paint follows its layer to its new place.
+        lateColours = paints.filter { it.sheet != sheet }.map { if (it.sheet > sheet) it.copy(sheet = it.sheet - 1) else it }
+        if (!setPalette(current.filterIndexed { i, _ -> i != sheet })) { lockedSheets = locks; lateColours = paints }
     }
 
     /** Moves layer [from] to position [to] in paint order; the colours keep their layers' colours. */
@@ -1179,6 +1228,8 @@ class StencilState(
             message = if (changed == 0) "Same picture in the new order; the layers don't overlap."
                 else "With the current cuts, $changed pixels would change colour. Re-planning for the new order."
         }
+        val order = current.indices.toMutableList().also { it.add(to, it.removeAt(from)) }
+        lateColours = lateColours.filter { it.sheet in order }.map { it.copy(sheet = order.indexOf(it.sheet)) }
         setPalette(current.toMutableList().also { it.add(to, it.removeAt(from)) })
     }
 
@@ -1196,10 +1247,6 @@ class StencilState(
     fun recolorSheet(expected: Separation, sheet: Int, argb: Int): Boolean {
         if (busy || snapped || separation !== expected || sheet !in expected.sheets.indices) return false
         if (refuseLocked(sheet)) return false
-        if (manualCuts.isNotEmpty()) {
-            fail("Clear manual cuts before changing the paint identity.")
-            return false
-        }
         val color = argb or 0xFF000000.toInt()
         lateColours = lateColours.filterNot { it.sheet == sheet } + LateColour(
             sheet, color, expected.width, expected.height, expected.checkpointMask(sheet),
@@ -1292,7 +1339,6 @@ class StencilState(
     ) {
         val image = source ?: return
         if (!restoring) {
-            lateColours = emptyList()
             // An authored change drops the locks of sheets the settled stencil turned out not to have. It happens
             // here, as part of that edit, so undo does not meet a state that changes itself as soon as it is restored.
             separation?.takeIf { !busy }?.let { made -> lockedSheets = lockedSheets.filter { it < made.sheets.size }.toSet() }
@@ -1581,6 +1627,12 @@ class StencilState(
                     }
                 }
                 if (generation != request) return@launch
+                if (wantedMode == SeparationMode.TONE) {
+                    val dark = withContext(Dispatchers.Default) { TonalSeparator.isDark(lit, wantedTone.base) }
+                    if (generation != request) return@launch
+                    toneHistogram = TonalSeparator.histogram(fine)
+                    toneDark = dark
+                }
                 if (fineHit == null) {
                     cacheStats.fineMisses++
                     fineCache = CachedStage(fineKey, fine)
@@ -1715,16 +1767,18 @@ class StencilState(
                     if (generation != request) return@launch
                     val bridgePlan = planned.first
                     var output = planned.second
-                    // Exact stored masks prevent a late paint assignment migrating to changed geometry.
-                    if (restoring) {
-                        val valid = restoredColours.filter { saved ->
-                            saved.sheet in output.sheets.indices && saved.width == output.width &&
-                                saved.height == output.height && saved.mask == output.checkpointMask(saved.sheet)
+                    // Paint goes on last and changes colours only: the sheets are cut without knowing about it.
+                    val bare = output.sheets.map { it.color }
+                    if (!wantedPaint.snapped) {
+                        chosenPaints?.let { chosen ->
+                            lateColours = paintByLightness(output, chosen)
+                            chosenPaints = null
                         }
-                        for (saved in valid) output = output.withSheetColor(saved.sheet, saved.color)
-                        lateColours = valid
-                        if (valid.size != restoredColours.size) notes += "Some saved paint assignments no longer match the regenerated cuts."
+                        val paints = if (lateColours.isEmpty()) emptyList() else
+                            lateColours.filter { it.sheet in output.sheets.indices }
+                        for (paint in paints) output = output.withSheetColor(paint.sheet, paint.color)
                     }
+                    cutColours = bare
                     if (wantedManualCuts.isNotEmpty()) {
                         notes += "Manual cuts applied after automatic repair. Inspect the final sheets; automatic repair estimates do not certify these edits."
                     }
@@ -1732,10 +1786,10 @@ class StencilState(
                         notes += islands(bridgePlan.sourceGuidedIslands) + " rebuilt with matching paint marks. Check each layer before cutting."
                     }
                     if (wantedManualCuts.isEmpty() && bridgePlan.unresolved > 0) {
-                        notes += islands(bridgePlan.unresolved) + " still need a bridge. Check shows where."
+                        notes += islands(bridgePlan.unresolved) + " still need a bridge. See Checks."
                     }
                     if (bridgePlan.skipped) {
-                        notes += "Above 16 layers, islands are not repaired. Check shows cut risks."
+                        notes += "Above 16 layers, islands are not repaired. See Checks for cut risks."
                     }
                     if (wantedStrokes && output.sheets.size > 16) {
                         notes += "Brush styling stops above 16 layers. The plain cuts are kept."

@@ -135,7 +135,7 @@ private fun CompareDropdowns(state: StencilState, ui: StudioUi, chooseSheet: () 
 @Composable
 private fun Diagnostics(state: StencilState, ui: StudioUi) {
     @Composable fun opacity(on: Boolean, name: String, value: Float, set: (Float) -> Unit) {
-        if (on) ScrubField(name, "${(value * 100).roundToInt()}%", value, 0f..1f, onChange = set)
+        if (on) SliderField(name, "${(value * 100).roundToInt()}%", value, 0f..1f, onChange = set)
     }
     opacity(ui.cutOverlay, "Cut boundary opacity", ui.overlayOpacity) { ui.overlayOpacity = it }
     opacity(ui.bridgeOverlay, "Bridge overlay opacity", ui.bridgeOpacity) { ui.bridgeOpacity = it }

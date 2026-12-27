@@ -35,7 +35,7 @@ enum class ColorOrder {
  */
 data class ColorParams(
     val sheets: Int = 4,
-    val smoothing: Int = 9,
+    val smoothing: Int = 3,
     val closing: Int = 5,
     val order: ColorOrder = ColorOrder.AUTO,
     val colors: List<Int>? = null,

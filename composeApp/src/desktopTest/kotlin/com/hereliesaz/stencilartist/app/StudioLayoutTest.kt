@@ -1,5 +1,6 @@
 package com.hereliesaz.stencilartist.app
 
+import com.hereliesaz.stencilartist.core.Base
 import com.hereliesaz.stencilartist.core.RgbaImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,6 +28,8 @@ class StudioLayoutTest {
 
     @AfterTest
     fun stop() = job.cancel()
+
+    private fun StencilState.settle() = runBlocking { withTimeout(60_000) { while (busy) delay(10) } }
 
     private fun opened(): StencilState {
         val colours = intArrayOf(0xFF101010.toInt(), 0xFFD02020.toInt(), 0xFF2040C0.toInt(), 0xFFF0F0F0.toInt())
@@ -64,10 +67,15 @@ class StudioLayoutTest {
 
     @Test fun marksFollowTheTool() {
         val ui = StudioUi()
+        val s = opened()
         ui.openTool(StudioTool.SUBJECT)
+        assertFalse(ui.removedShown, "no marks until the tool that uses them is open")
+        ui.openOption(s, "Cut out")
         assertTrue(ui.removedShown)
         assertFalse(ui.risksShown)
+        ui.closeOption(s, keep = true)
         ui.openTool(StudioTool.CHECK)
+        ui.openOption(s, "Risks")
         assertFalse(ui.removedShown)
         assertTrue(ui.risksShown)
         ui.showOpen = true
@@ -96,14 +104,82 @@ class StudioLayoutTest {
         assertTrue(editOptions(s, ui).any { it.label == "Crop" })
         ui.openOption(s, "Crop")
         assertTrue(ui.cropping, "the crop tool draws at once")
-        ui.openTool(StudioTool.EDGES)
+        ui.openTool(StudioTool.LIGHT)
         assertNull(ui.option)
         assertFalse(ui.cropping)
     }
 
+    @Test fun edgesAreASubsectionOfLayers() {
+        val s = opened()
+        val ui = StudioUi().apply { openTool(StudioTool.COLOUR) }
+        val options = editOptions(s, ui)
+        assertEquals(listOf("Openings", "Smoothing", "Gap closing", "Tonal bias"), options.filter { it.group == "Edges" }.map { it.label })
+        assertTrue(options.takeLast(4).all { it.group == "Edges" }, "the subsection comes after the other layer tools")
+    }
+
+    @Test fun leavingAToolTakesItsViewWithIt() {
+        val s = opened()
+        val ui = StudioUi()
+        ui.openTool(StudioTool.LIGHT)
+        assertFalse(ui.aimingLight, "no light on the picture until a light control is open")
+        ui.openOption(s, "Mode")
+        assertTrue(ui.aimingLight)
+        ui.selectView(WorkspaceView.DEPTH)
+        ui.closeOption(s, keep = true)
+        assertFalse(ui.aimingLight)
+        assertEquals(WorkspaceView.PREVIEW, ui.view)
+
+        ui.openTool(StudioTool.CHECK)
+        assertFalse(ui.risksShown)
+        ui.openOption(s, "Risks")
+        assertTrue(ui.risksShown)
+        ui.selectView(WorkspaceView.CUT_RISKS)
+        ui.openTool(StudioTool.SUBJECT)
+        assertFalse(ui.risksShown)
+        assertEquals(WorkspaceView.PREVIEW, ui.view)
+    }
+
+    @Test fun whatIsAskedForAtCreationOutranksThePicture() {
+        val s = opened()
+        val red = 0xFFFF0000.toInt()
+        val black = 0xFF000000.toInt()
+        val ui = StudioUi()
+        ui.apply(ProjectSetup(colours = listOf(black, red), widthMm = 300f, posterBoard = true), s)
+        s.open(s.source!!, ProjectSetup(colours = listOf(black, red)))
+        s.settle()
+        assertEquals(2, s.sheetCount)
+        assertEquals(null, s.customPalette, "chosen colours never reach the cutting")
+        assertEquals(red, s.separation!!.sheets[1].color)
+        assertEquals(300f, ui.printWidthMm)
+        assertEquals(1, ui.print.mountMode)
+        s.open(s.source!!, ProjectSetup(sheets = 6))
+        s.settle()
+        assertEquals(6, s.sheetCount)
+    }
+
+    @Test fun aNewProjectStartsByToneOnABlackBase() {
+        val s = opened()
+        assertEquals(SeparationMode.TONE, s.mode)
+        assertEquals(Base.DARK, s.toneParams.base)
+        assertEquals(0xFF000000.toInt(), s.separation!!.sheets.first().color)
+    }
+
+    @Test fun colourPaintsALayerWithoutCuttingAgain() {
+        val s = opened()
+        val cuts = s.separation!!.index.copyOf()
+        val red = 0xFFFF0000.toInt()
+        s.setSheetColor(1, red)
+        assertTrue(cuts.contentEquals(s.separation!!.index))
+        assertEquals(red, s.separation!!.sheets[1].color)
+        assertFalse(s.busy, "nothing is remade")
+        s.setClosing(s.closing + 2)
+        s.settle()
+        assertEquals(red, s.separation!!.sheets[1].color, "the paint stays through a re-cut")
+    }
+
     @Test fun theXPutsBackWhatTheToolChanged() {
         val s = opened()
-        val ui = StudioUi().apply { openTool(StudioTool.EDGES) }
+        val ui = StudioUi().apply { openTool(StudioTool.COLOUR) }
         val before = s.closing
         ui.openOption(s, "Gap closing")
         s.setClosing(before + 4)

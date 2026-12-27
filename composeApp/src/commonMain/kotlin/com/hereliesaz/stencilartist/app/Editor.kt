@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -52,7 +55,17 @@ internal fun OptionRow(state: StencilState, ui: StudioUi) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.s, vertical = Space.xs),
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
+        var group: String? = null
         for (option in editOptions(state, ui)) {
+            // A subsection is set off by a rule and its name.
+            if (option.group != group) {
+                group = option.group
+                group?.let { name ->
+                    Box(Modifier.width(1.dp).height(48.dp).background(scheme.outline))
+                    Text(name, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface,
+                        modifier = Modifier.height(48.dp).wrapContentHeight().padding(horizontal = Space.xs))
+                }
+            }
             Column(
                 Modifier.width(76.dp).conveyPress(role = Role.Button, onClick = { ui.openOption(state, option.label) })
                     .semantics(mergeDescendants = true) {},
@@ -95,7 +108,8 @@ private fun OptionGlyph(label: String, ink: Color) = Canvas(Modifier.size(24.dp)
         "Crop" -> { seg(7f, 2f, 7f, 17f); seg(7f, 17f, 22f, 17f); seg(2f, 7f, 17f, 7f); seg(17f, 7f, 17f, 22f) }
         "Looks" -> { seg(12f, 3f, 14f, 10f); seg(14f, 10f, 21f, 12f); seg(21f, 12f, 14f, 14f); seg(14f, 14f, 12f, 21f)
             seg(12f, 21f, 10f, 14f); seg(10f, 14f, 3f, 12f); seg(3f, 12f, 10f, 10f); seg(10f, 10f, 12f, 3f) }
-        "Layers" -> for (y in listOf(8f, 13f, 18f)) { seg(3f, y, 12f, y - 4f); seg(12f, y - 4f, 21f, y); if (y == 8f) { seg(3f, y, 12f, y + 4f); seg(12f, y + 4f, 21f, y) } else { seg(3f, y, 5f, y + 1f); seg(21f, y, 19f, y + 1f) } }
+        "Tones" -> { seg(3f, 17f, 8f, 7f); seg(8f, 7f, 12f, 13f); seg(12f, 13f, 17f, 5f); seg(17f, 5f, 21f, 17f); seg(3f, 20f, 21f, 20f) }
+        "Count" -> for (y in listOf(8f, 13f, 18f)) { seg(3f, y, 12f, y - 4f); seg(12f, y - 4f, 21f, y); if (y == 8f) { seg(3f, y, 12f, y + 4f); seg(12f, y + 4f, 21f, y) } else { seg(3f, y, 5f, y + 1f); seg(21f, y, 19f, y + 1f) } }
         "Paint" -> { box(8f, 9f, 8f, 13f); box(10f, 5f, 4f, 4f); dot(18f, 4f, 1f); dot(20f, 7f, 1f); dot(21f, 3f, 1f) }
         "Order" -> { seg(8f, 4f, 8f, 20f); seg(8f, 4f, 4f, 8f); seg(8f, 4f, 12f, 8f); seg(16f, 4f, 16f, 20f); seg(16f, 20f, 12f, 16f); seg(16f, 20f, 20f, 16f) }
         "Mode" -> { ring(12f, 12f, 9f); drawArc(ink, -90f, 180f, true, Offset(3f * u, 3f * u), Size(18f * u, 18f * u)) }
@@ -116,6 +130,9 @@ private fun OptionGlyph(label: String, ink: Color) = Canvas(Modifier.size(24.dp)
         "Gap closing" -> { seg(2f, 12f, 8f, 12f); seg(8f, 12f, 5f, 9f); seg(8f, 12f, 5f, 15f); seg(22f, 12f, 16f, 12f); seg(16f, 12f, 19f, 9f); seg(16f, 12f, 19f, 15f) }
         "Tonal bias" -> { box(3f, 6f, 18f, 12f); fill(3f, 6f, 6f, 12f); seg(15f, 6f, 15f, 18f) }
         "Risks" -> { seg(12f, 3f, 22f, 20f); seg(22f, 20f, 2f, 20f); seg(2f, 20f, 12f, 3f); seg(12f, 9f, 12f, 14f); dot(12f, 17f, 1.2f) }
+        "Size" -> { seg(3f, 12f, 21f, 12f); seg(3f, 7f, 3f, 17f); seg(21f, 7f, 21f, 17f) }
+        "Print" -> { box(4f, 3f, 16f, 18f); seg(12f, 3f, 12f, 21f); seg(4f, 12f, 20f, 12f) }
+        "Cutter" -> { seg(4f, 20f, 16f, 8f); seg(16f, 8f, 20f, 4f); seg(4f, 20f, 9f, 19f) }
         "Sheet" -> { box(5f, 3f, 14f, 18f) }
         "Region" -> { ring(12f, 12f, 6f); seg(12f, 2f, 12f, 8f); seg(12f, 16f, 12f, 22f); seg(2f, 12f, 8f, 12f); seg(16f, 12f, 22f, 12f) }
         "Paint list" -> for (y in listOf(6f, 12f, 18f)) { dot(5f, y, 1.8f); seg(10f, y, 21f, y) }
@@ -148,7 +165,7 @@ internal fun OptionActions(state: StencilState, ui: StudioUi) {
     }
 }
 
-/** The nav bar: the five categories, on Convey's navigation bar. */
+/** The nav bar: the four categories, on Convey's navigation bar. */
 @Composable
 internal fun CategoryBar(ui: StudioUi) {
     val scheme = MaterialTheme.colorScheme
@@ -186,9 +203,6 @@ private fun ToolGlyph(tool: StudioTool, ink: Color) = Canvas(Modifier.size(22.dp
                 val a = i * PI.toFloat() / 4f
                 seg(12f + 7f * cos(a), 12f + 7f * sin(a), 12f + 10f * cos(a), 12f + 10f * sin(a))
             }
-        }
-        StudioTool.EDGES -> {
-            for (a in listOf(4f, 14f)) { seg(a, 4f, a + 6f, 4f); seg(a, 20f, a + 6f, 20f); seg(4f, a, 4f, a + 6f); seg(20f, a, 20f, a + 6f) }
         }
         StudioTool.CHECK -> { seg(5f, 13f, 10f, 18f); seg(10f, 18f, 19f, 6f) }
     }

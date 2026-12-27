@@ -190,7 +190,7 @@ internal class PrintSettings {
 
 /**
  * Everything about the print PDF in one section: paper, orientation, mounting on board, size by sheets or boards,
- * and the readout (from the same planning code the exporter uses). The export sheet's one Save button downloads it.
+ * and the readout (from the same planning code the exporter uses). The export sheet's one Export button downloads it.
  */
 @Composable
 internal fun PrintSection(

@@ -30,7 +30,7 @@ class StudioToolsTest {
             assertEquals(expected, listOf(route(StudioTool.SUBJECT, crop = true, mask = true),
                 route(StudioTool.SUBJECT, mask = true), route(StudioTool.LIGHT, protect = true, depth = true),
                 route(StudioTool.LIGHT, depth = true, light = true), route(StudioTool.LIGHT, light = true),
-                route(StudioTool.COLOUR, colour = true), route(StudioTool.CHECK, cut = true), route(StudioTool.CHECK)), view.name)
+                route(StudioTool.COLOUR, colour = true), route(StudioTool.COLOUR, cut = true), route(StudioTool.CHECK)), view.name)
         }
     }
 
@@ -39,7 +39,7 @@ class StudioToolsTest {
             StudioTool.SUBJECT, StudioTool.SUBJECT, // Image, Subject
             StudioTool.COLOUR, // Palette
             StudioTool.LIGHT, StudioTool.LIGHT, // Light, Adjust
-            StudioTool.EDGES, // Edges
+            StudioTool.COLOUR, // Edges
             StudioTool.CHECK, StudioTool.CHECK, StudioTool.CHECK, StudioTool.CHECK, // Check cuts, Export, Print, Cutter
         )
         assertEquals(expected, (0..9).map(StudioTool::ofStep))
@@ -47,7 +47,7 @@ class StudioToolsTest {
 
     @Test fun lightComesBeforeColourInTheTabs() {
         assertEquals(
-            listOf(StudioTool.SUBJECT, StudioTool.LIGHT, StudioTool.COLOUR, StudioTool.EDGES, StudioTool.CHECK),
+            listOf(StudioTool.SUBJECT, StudioTool.LIGHT, StudioTool.COLOUR, StudioTool.CHECK),
             StudioTool.entries.toList(),
         )
     }

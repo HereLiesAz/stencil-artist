@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Sliders were replaced by scrub fields (#105); every control is a Convey one. This guards both. Sources are
+ * Numbers are set on Convey sliders; every control is a Convey one. This guards both. Sources are
  * read with comments removed, imports resolved (wildcards and aliases included) and calls matched with any
  * whitespace before the parenthesis, so a banned control cannot hide behind an import style.
  */
@@ -41,7 +41,12 @@ class ConveyConventionTest {
         val files = studioSources()
         assertTrue(files.isNotEmpty(), "no studio sources found")
         val hits = files.flatMap { materialCalls(it, setOf("Slider", "RangeSlider")) }
-        assertEquals(emptyList(), hits, "Use ScrubField (a scrub field), not a Slider")
+        assertEquals(emptyList(), hits, "Use SliderField (Convey's slider), not a Material Slider")
+    }
+
+    @Test fun noScrubFieldIsUsedInTheStudio() {
+        val hits = studioSources().filter { "ConveyScrubField" in code(it) }.map { it.name }
+        assertEquals(emptyList(), hits, "Use SliderField (Convey's slider)")
     }
 
     @Test fun noPlainMaterialControlsAreUsedInTheStudio() {
@@ -68,13 +73,13 @@ class ConveyConventionTest {
         assertEquals(1, scan("import androidx.compose.material3.*\nfun a() { Slider (value = 1f) }").size)
         assertEquals(1, scan("import androidx.compose.material3.Slider as M3Slider\nfun a() { M3Slider(1f) }").size)
         assertEquals(1, scan("fun a() { androidx.compose.material3.Slider(1f) }").size)
-        assertEquals(0, scan("import androidx.compose.material3.*\n// Slider(1f)\nfun a() { ScrubField() }").size)
+        assertEquals(0, scan("import androidx.compose.material3.*\n// Slider(1f)\nfun a() { SliderField() }").size)
     }
 
     /** A screen is audited only if its audit call runs in code and the same screen declares exactly one Hero. */
     @Test fun everyScreenIsAuditedForItsOneHero() {
         val sources = studioSources().map { it to code(it) }
-        for (screen in listOf("Start", "Projects", "Menu")) {
+        for (screen in listOf("Start", "Projects")) {
             val call = "HeroAudit(\"$screen\")"
             val (file, src) = sources.firstOrNull { call in it.second } ?: error("no HeroAudit for $screen in executable code")
             val at = src.indexOf(call)

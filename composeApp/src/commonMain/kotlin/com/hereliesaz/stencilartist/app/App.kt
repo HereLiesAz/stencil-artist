@@ -179,6 +179,9 @@ import kotlinx.coroutines.flow.first
 /** Below this width the tray goes under the canvas instead of beside it. */
 private val WIDE_LAYOUT = 720.dp
 
+/** The Light controls under which the light is drawn on the picture and can be dragged. */
+private val LIGHT_AIMING = setOf("Mode", "Intensity", "Depth range", "Beam", "Fine tuning", "3D scene")
+
 /** Forwards failures nobody handled to whichever screen state exists by then. */
 private class UncaughtReporter {
     var sink: (String) -> Unit = {}
@@ -203,7 +206,8 @@ fun App() {
         val models = rememberModelLoader()
         val catalogueLoader = rememberCatalogueLoader()
         val store = rememberKeyValueStore()
-        val state = remember { StencilState(scope, SubjectIsolator(models), DepthEstimator(models), catalogueLoader, store, models) }
+        val isolator = remember(models) { SubjectIsolator(models) }
+        val state = remember { StencilState(scope, isolator, DepthEstimator(models), catalogueLoader, store, models) }
         uncaught.sink = state::fail
         val ui = remember { StudioUi() }
         val history = remember { EditHistory<StencilSnapshot>() }
@@ -261,6 +265,14 @@ fun App() {
                 history.record(snapshot)
             }
         }
+        // A height asked for at creation becomes a width once the stencil's own shape is known.
+        LaunchedEffect(state.separation, state.busy, ui.wantedHeightMm) {
+            val height = ui.wantedHeightMm ?: return@LaunchedEffect
+            val made = state.separation ?: return@LaunchedEffect
+            if (state.busy) return@LaunchedEffect
+            ui.setPrintWidth(state, height * made.width / made.height)
+            ui.wantedHeightMm = null
+        }
         // Mask and depth corrections apply as they are made; there is no Apply button to forget.
         LaunchedEffect(ui.maskDraft, state.source, state.removeBackground) {
             val source = state.source ?: return@LaunchedEffect
@@ -296,12 +308,15 @@ fun App() {
             libraryRevision++
         }
         // A picked image and one another app shared here (GraffitiXR's picture) open the same way.
-        val openImage: (RgbaImage) -> Unit = { image ->
+        // A picked image waits here while the artist says what stencil they want from it.
+        var pending by remember { mutableStateOf<RgbaImage?>(null) }
+        val openImage: (RgbaImage) -> Unit = { image -> pending = image; gallery = false }
+        val createStencil: (RgbaImage, ProjectSetup) -> Unit = { image, setup ->
+            pending = null
             scope.launch {
-                openNewImage(image, state, ui, ::keepCurrent) {
+                openNewImage(image, state, ui, ::keepCurrent, setup) {
                     startOver(null)
                     kept = null
-                    gallery = false
                 }
             }
         }
@@ -341,6 +356,10 @@ fun App() {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 when {
                     !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Restoring your work…") }
+                    pending != null -> pending?.let { image ->
+                        PlatformBackHandler { pending = null }
+                        NewProjectScreen(image, state, { isolator.isolate(it) }, onCancel = { pending = null }, onCreate = { createStencil(image, it) })
+                    }
                     gallery -> {
                         PlatformBackHandler { gallery = false }
                         ProjectsGallery(
@@ -400,12 +419,14 @@ internal fun applyLoaded(loaded: LoadedWorkspace, saver: WorkspaceSaver, ui: Stu
 
 /** Opens a picked or shared [image] in place of the current work, which [keep] saves first. */
 internal suspend fun openNewImage(
-    image: RgbaImage, state: StencilState, ui: StudioUi, keep: suspend () -> Unit, opened: () -> Unit,
+    image: RgbaImage, state: StencilState, ui: StudioUi, keep: suspend () -> Unit, setup: ProjectSetup? = null,
+    opened: () -> Unit,
 ) {
     // The platform already credits the new picture to whoever shared it, even if it is not opened.
     replaceWork(keep, { forgetIncomingImageOrigin(); state.fail(it) }) {
         ui.newImage(image)
-        state.open(image)
+        ui.apply(setup, state)
+        state.open(image, setup)
         opened()
     }
 }
@@ -494,7 +515,7 @@ private fun Studio(
     // before a control has been tapped. Neither the gesture mode nor a draft changes this routing.
     val keyFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
-    // No Hero here: the studio is editing, and Export lives in the menu. The Export sheet carries its own.
+    // No Hero here: the studio is editing. The Export sheet carries its own.
     BoxWithConstraints(
         Modifier.fillMaxSize().focusRequester(keyFocus).focusable().onKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) false
@@ -532,7 +553,7 @@ private fun Studio(
             PlatformBackHandler { menuOpen = false }
             MenuSheet(
                 onClose = { menuOpen = false }, onProjects = onProjects,
-                onExport = { ui.exportOpen = true }, onHelp = onHelp, onAbout = onAbout,
+                onHelp = onHelp, onAbout = onAbout,
             )
         }
         if (ui.exportOpen) {
@@ -588,8 +609,8 @@ private fun TopBar(
             if (wide) { Swatches(); Status() } else Spacer(Modifier.weight(1f))
             Actions()
             Choice("Show", ui.showOpen) { ui.stopTrying(); ui.showOpen = !ui.showOpen }
-            ConveyAction(onClick = { ui.stopTrying(); ui.exportOpen = true }, weight = ConveyWeight.Primary,
-                purpose = "Opens the export sheet", produces = ConveyOutcome.StateChange("the export sheet opens")) { Text("Save") }
+            if (ui.tool == StudioTool.CHECK) ConveyAction(onClick = { ui.stopTrying(); ui.exportOpen = true }, weight = ConveyWeight.Primary,
+                purpose = "Opens the export sheet", produces = ConveyOutcome.StateChange("the export sheet opens")) { Text("Export") }
         }
         if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
             Swatches(); Status()
@@ -625,11 +646,11 @@ private fun RowScope.MenuButton(onOpen: () -> Unit) {
 }
 
 /**
- * The menu: Projects, Export, and About with the licences. It is drawn in the studio, not in a popup, so
+ * The menu: Projects, Help, and About with the licences. It is drawn in the studio, not in a popup, so
  * it is part of the same screen and the same accessibility tree. A tap outside closes it.
  */
 @Composable
-private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
+private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Close menu", onClick = onClose)
         .semantics { contentDescription = "Close menu" })
@@ -645,17 +666,7 @@ private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () 
                 }
             }
         }
-        // The studio's one Hero: Export. The menu is where it lives, so it is audited while the menu is open.
-        Box(Modifier.fillMaxWidth().padding(Space.s), contentAlignment = Alignment.Center) {
-            ConveyAction(
-                onClick = { onClose(); onExport() },
-                weight = ConveyWeight.Hero,
-                purpose = "Choose a format and save the stencil",
-                produces = ConveyOutcome.StateChange("the export sheet opens"),
-            ) { Text("Export") }
-        }
     }
-    HeroAudit("Menu")
 }
 
 /** Undo or redo as a curved arrow; its accessible name is the word. */
@@ -846,7 +857,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
 
     val frontal = shown.frontal
     val maskBrush = MaskBrush.of(ui.maskRestore, ui.maskRegion)
-    val maskEditing = ui.tool == StudioTool.SUBJECT && state.removeBackground && state.automaticMask != null && !ui.cropping
+    val maskEditing = ui.tool == StudioTool.SUBJECT && ui.option == "Brush" && state.removeBackground && state.automaticMask != null && !ui.cropping
     val depthEditing = paintsDepth(ui.tool, ui.depthEditing, state.inferredDepth != null && state.depthSubject != null,
         lit = state.flatLighting.enabled || state.lighting.enabled)
     val protectEditing = ui.tool == StudioTool.LIGHT && ui.protecting
@@ -1181,7 +1192,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     LaunchedEffect(ui.lightPoke) { if (ui.lightPoke > 0) { adjusting = true; delay(900); adjusting = false } }
     val guided = guidedLight(state.flatLighting, state.lighting)
     // The guide can also be a persistent, view-only overlay, independent of the light gesture.
-    val guideOn = frontal && guided != null && (ui.lightOverlay || ui.tool == StudioTool.LIGHT ||
+    val guideOn = frontal && guided != null && (ui.lightOverlay || ui.aimingLight ||
         (gesture is CanvasGesture.PlaceLight && lightGuideVisible(adjusting, state.updating)))
     val guideAlpha by animateFloatAsState(if (guideOn) ui.lightOpacity else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
     // Each image opens where it was last left: its whole picture the first time.
@@ -1510,15 +1521,26 @@ internal class StudioUi {
             depthDraft = before.depthEdits
         }
         endGestureModes()
+        leaveToolViews()
         editingLayer = null
         optionEntry = null
         option = null
     }
 
+    /** What a tool put on the canvas to work with goes when the tool is left. */
+    private fun leaveToolViews() {
+        if (view != WorkspaceView.PREVIEW && view != WorkspaceView.LAYERS) selectView(WorkspaceView.PREVIEW)
+        cutOverlay = false
+        cutBrushOpen = null
+    }
+
     private fun endGestureModes() { cropping = false; protecting = false; depthEditing = false }
     /** Marks follow the task: removed areas while choosing the subject, cut risks while checking. */
-    val removedShown: Boolean get() = removedOverlay && tool == StudioTool.SUBJECT && !showOpen && tryingLayer == null
-    val risksShown: Boolean get() = riskOverlay || (tool == StudioTool.CHECK && !showOpen && tryingLayer == null)
+    val removedShown: Boolean get() = removedOverlay && tool == StudioTool.SUBJECT &&
+        (option == "Cut out" || option == "Brush") && !showOpen && tryingLayer == null
+    /** A light control is open, so the light can be seen and aimed on the picture. */
+    val aimingLight: Boolean get() = tool == StudioTool.LIGHT && option in LIGHT_AIMING
+    val risksShown: Boolean get() = riskOverlay || (tool == StudioTool.CHECK && option == "Risks" && !showOpen && tryingLayer == null)
     var riskOverlay by mutableStateOf(false)
     var protectOverlay by mutableStateOf(false)
     /** Additional aligned, read-only diagnostics. Each has its own visibility and opacity. */
@@ -1654,6 +1676,7 @@ internal class StudioUi {
     fun openTool(next: StudioTool) {
         showOpen = false
         endGestureModes()
+        if (option != null) leaveToolViews()
         option = null
         step = next.step
         stopTrying()
@@ -1666,6 +1689,33 @@ internal class StudioUi {
         compareCombined = false
         comparisonView = WorkspaceView.PREVIEW
         wipeComparison = false
+    }
+
+    /** A height asked for before the stencil existed, in mm. */
+    var wantedHeightMm: Float? by mutableStateOf(null)
+
+    /** The size and paper chosen when the project was made. */
+    fun apply(setup: ProjectSetup?, state: StencilState) {
+        wantedHeightMm = null
+        if (setup == null) return
+        print.paper = setup.paper
+        print.mountMode = if (setup.posterBoard) 1 else 0
+        setup.widthMm?.let { setPrintWidth(state, it) }
+        wantedHeightMm = setup.heightMm
+    }
+
+    /** Text typed into a size field: a blank or malformed number holds exports back rather than exporting the last value. */
+    fun recordDraft(field: String, raw: String, whole: Boolean = false) {
+        val number = raw.replace(',', '.').toDoubleOrNull()
+        val valid = number != null && number.isFinite() &&
+            (!whole || (number in 1.0..1000.0 && number == number.toInt().toDouble()))
+        exportInvalidDrafts = if (valid) exportInvalidDrafts - field else exportInvalidDrafts + field
+    }
+
+    fun recordPrintDraft(field: String, raw: String) {
+        val value = raw.replace(',', '.').toDoubleOrNull()
+        val valid = value != null && value.isFinite() && value > 0.0
+        exportInvalidDrafts = if (valid) exportInvalidDrafts - field else exportInvalidDrafts + field
     }
 
     fun newImage(image: RgbaImage) {

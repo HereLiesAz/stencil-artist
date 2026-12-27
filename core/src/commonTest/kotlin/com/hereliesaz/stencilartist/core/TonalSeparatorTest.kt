@@ -27,9 +27,18 @@ class TonalSeparatorTest {
     private val darkSubject get() = image(Golden.SUBJECT_DARK_RGBA)
     private val lightSubject get() = image(Golden.SUBJECT_LIGHT_RGBA)
 
+    /** GraffitiXR's cleanup: its median is 9 px; this app now starts at 3. */
+    private val graffitiXr = TonalParams(smoothing = 9)
+
+    @Test
+    fun theDefaultsAreSmoothingThree() {
+        assertEquals(3, TonalParams().smoothing)
+        assertEquals(3, ColorParams().smoothing)
+    }
+
     @Test
     fun theDefaultsReproduceGraffitiXrOnADarkSubject() {
-        val result = assertNotNull(TonalSeparator.separate(darkSubject))
+        val result = assertNotNull(TonalSeparator.separate(darkSubject, graffitiXr))
         assertTrue(result.dark)
         assertContentEquals(ranks(Golden.SUBJECT_DARK_RANKS), result.separation.index)
         assertEquals(listOf(0xFF000000.toInt(), 0xFF808080.toInt(), 0xFFFFFFFF.toInt()), result.separation.sheets.map { it.color })
@@ -37,7 +46,7 @@ class TonalSeparatorTest {
 
     @Test
     fun theDefaultsReproduceGraffitiXrOnALightSubject() {
-        val result = assertNotNull(TonalSeparator.separate(lightSubject))
+        val result = assertNotNull(TonalSeparator.separate(lightSubject, graffitiXr))
         assertTrue(!result.dark)
         assertContentEquals(ranks(Golden.SUBJECT_LIGHT_RANKS), result.separation.index)
         assertEquals(listOf(0xFFFFFFFF.toInt(), 0xFF808080.toInt(), 0xFF000000.toInt()), result.separation.sheets.map { it.color })
@@ -144,5 +153,26 @@ class TonalSeparatorTest {
     fun nothingToSeparateIsNull() {
         assertNull(TonalSeparator.separate(RgbaImage(1, 1, IntArray(1))))
         assertNull(TonalSeparator.separate(RgbaImage(8, 8, IntArray(64))), "fully transparent")
+    }
+}
+
+class TonePeakTest {
+    private val levels = intArrayOf(10, 90, 170, 250)
+    private val image = RgbaImage(16, 16, IntArray(256) { val v = levels[(it % 16) / 4]; (0xFF shl 24) or (v shl 16) or (v shl 8) or v })
+
+    @Test
+    fun eachPixelJoinsTheNearestPeak() {
+        val params = TonalParams(sheets = 2, smoothing = 1, closing = 1, base = Base.DARK, peaks = listOf(10, 250))
+        val cut = TonalSeparator.separate(image, params)!!.separation
+        assertEquals(listOf(0, 0, 1, 1), List(4) { cut.index[it * 4] })
+        val moved = TonalSeparator.separate(image, params.copy(peaks = listOf(10, 100)))!!.separation
+        assertEquals(listOf(0, 1, 1, 1), List(4) { moved.index[it * 4] })
+    }
+
+    @Test
+    fun thePicturesOwnPeaksSitOnItsTones() {
+        val histogram = IntArray(256).also { h -> for (v in levels) h[v] = 64 }
+        assertEquals(levels.toList(), TonalSeparator.peaksOf(histogram, 4))
+        assertEquals(8, TonalSeparator.peaksOf(histogram, 8).distinct().size)
     }
 }

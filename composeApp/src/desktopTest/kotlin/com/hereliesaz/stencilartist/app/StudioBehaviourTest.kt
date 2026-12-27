@@ -56,7 +56,8 @@ class StudioBehaviourTest {
 
     private fun StencilState.settle() = runBlocking { withTimeout(60_000) { while (busy) delay(10) } }
 
-    private fun opened(): StencilState = state().also { it.open(image); it.settle() }
+    /** By colour, which most of what is tried here belongs to; a new project starts by tone. */
+    private fun opened(): StencilState = state().also { it.selectMode(SeparationMode.COLOUR); it.open(image); it.settle() }
 
     private val stroke = MaskStroke(listOf(MaskPoint(4f, 4f)), 3f, restore = true)
 
@@ -98,6 +99,7 @@ class StudioBehaviourTest {
             }.encodeToByteArray()
         }
         val cans = StencilState(CoroutineScope(job), SubjectIsolator(NoModels), DepthEstimator(NoModels), loader)
+        cans.selectMode(SeparationMode.COLOUR)
         cans.selectPaintMode(PaintMode.PICK_FOR_ME)
         cans.open(image)
         runBlocking { withTimeout(60_000) { while (cans.catalogue == null || cans.busy) delay(10) } }
@@ -243,7 +245,7 @@ class StudioBehaviourTest {
             override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) = Unit
         }
         val exports = ExportController(s, saver, sharer, CoroutineScope(job)) { false }
-        Screen { ExportSheet(s, ui, exports) {} }.use { screen ->
+        Screen { PrintSetup(s, ui) }.use { screen ->
             screen.until("one sheet's page count") { screen.shows("on sheet 2 (") }
             ui.exportOneSheet = false
             screen.until("the whole count") { screen.shows("pages over 4 sheets") }

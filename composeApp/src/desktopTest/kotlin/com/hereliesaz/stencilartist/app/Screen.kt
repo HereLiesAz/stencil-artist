@@ -1,5 +1,7 @@
 package com.hereliesaz.stencilartist.app
 
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
@@ -51,6 +53,20 @@ internal class Screen(content: @Composable () -> Unit) : AutoCloseable {
         var node: SemanticsNode? = checkNotNull(nodes().firstOrNull { name in own(it) }) { "no $name among ${texts()}" }
         while (node != null && node.config.getOrNull(SemanticsActions.OnClick) == null) node = node.parent
         checkNotNull(node) { "$name can't be pressed" }.config[SemanticsActions.OnClick].action!!.invoke()
+        frames()
+    }
+
+    /** Holds a finger on the control named [name] until [done]. */
+    fun hold(name: String, drag: Float = 0f, done: () -> Boolean) {
+        val at = checkNotNull(nodes().firstOrNull { name in own(it) }) { "no $name among ${texts()}" }.boundsInRoot.center
+        scene.sendPointerEvent(PointerEventType.Press, at, type = PointerType.Touch)
+        until("a hold on $name", done)
+        val to = at.copy(x = at.x + drag)
+        if (drag != 0f) {
+            scene.sendPointerEvent(PointerEventType.Move, to, type = PointerType.Touch)
+            frames()
+        }
+        scene.sendPointerEvent(PointerEventType.Release, to, type = PointerType.Touch)
         frames()
     }
 
