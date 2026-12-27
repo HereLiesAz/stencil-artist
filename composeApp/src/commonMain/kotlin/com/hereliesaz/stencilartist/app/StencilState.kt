@@ -976,9 +976,10 @@ class StencilState(
         viewProcessedImage = false
         shownSheet = null
         message = null
-        // A newly opened image defaults to depth relight (flat mode); Original stays selectable.
+        // STOPGAP: depth relight does not work yet, so a newly opened image keeps its own light and relight
+        // is opt-in under Light. Restore relight as the default once it works (tasks/todo.md).
         // Restored workspaces go through restoreCheckpoint and keep exactly what was saved.
-        flatLighting = flatLighting.copy(enabled = true)
+        flatLighting = flatLighting.copy(enabled = false)
         lighting = lighting.copy(enabled = false)
         // Sensible defaults from the image itself: as many layers as a flat image has colours (up to four)
         // and auto levels for a photograph. A locked palette or cans keep their own count.

@@ -698,3 +698,11 @@ User: every finding gets fixed. Each fix carries a regression test where one can
 - Narrowed rather than changed: a locked sheet refuses repaint, move, removal and hand cuts, but global geometry
   settings still reshape its openings.
 - Not verified: any device or emulator, a physical print or cut, a real UPC-E scan, a real depth download on web.
+
+## Depth relight does not work (2026-12-27)
+
+The user: in its current state it does not work at all. New images start on Original as a stopgap.
+
+- [ ] Diagnose why relight flattens the picture: inspect the real depth map, normals and per-pixel gain on a photograph in the running app.
+- [ ] Fix relighting of the original image, with a regression test.
+- [ ] Make Depth relight the default for new images again (`StencilState.open`).
