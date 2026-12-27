@@ -175,3 +175,4 @@ picture.
 
 - A green suite hid a cut-out that erased heads: `Saliency.input` divided by 255 where U²-Net's reference divides by the image's maximum. Only running the real app with the real model showed it.
 - Check an image complaint by running the desktop app under Xvfb on a real picture, and compare each model's preprocessing against its reference implementation. No emulator is needed.
+- Filter sizes counted in pixels must scale with the image: the full-size median and closing sides erased faces on a 700 px picture.

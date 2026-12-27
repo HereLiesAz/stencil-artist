@@ -987,6 +987,9 @@ class StencilState(
             SeparationMode.TONE -> toneParams = toneParams.copy(sheets = plan.sheets)
             SeparationMode.COLOUR -> colorParams = colorParams.copy(sheets = plan.sheets)
         }
+        // Filter sizes follow each new image's size, in both modes, so switching mode keeps the detail.
+        toneParams = toneParams.copy(smoothing = plan.smoothing, closing = plan.closing)
+        colorParams = colorParams.copy(smoothing = plan.smoothing, closing = plan.closing)
         sourceAdjustments = ImageAdjustments(autoLevels = plan.autoLevels)
         preparedAdjustments = ImageAdjustments()
         remake(settle = false, blocking = true)
