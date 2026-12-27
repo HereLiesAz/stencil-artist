@@ -26,20 +26,6 @@ python3 tools/tests/artist-workflow-diagnostic.py --distribution composeApp/buil
 
 It runs at 1280 × 900 and 390 × 844. On each it draws an erase stroke on the canvas and undoes it, drags the light, applies a look, shows cut risks, then saves every format from the Export sheet. The opaque photograph must produce an isolated multicolour stencil, and the real Save controls must produce a PNG archive, StencilPack with independently recomposited sheets, PDF and whole-piece SVG/DXF/HPGL/G-code. Captures are digital evidence only, not proof of physical cutting or painting.
 
-## Native Android acceptance
-
-The Android artist workflow CI job builds a debug APK (including the emulator's x86_64 ABI), boots API 35 at phone dimensions, imports an opaque photograph using the native image chooser, waits for Export to become enabled and taps the actual Compose controls: every tool, a layer change and its undo, then each format and its Save in the Export sheet, through the system Save As dialogs. It pulls the PNG, ZIP, StencilPack, PDF and cutter files from Downloads, and checks them with independent readers. Screenshots, accessibility XML, exported files and logcat are retained even on failure. Cutter saves must retain the exact `.plt` and `.gcode` extensions: Android requests the platform MIME associated with those suffixes (or an opaque document), rather than allowing DocumentsUI to append a second extension. On save failure the test records the Downloads directory listing without accepting a renamed file.
-
-On a disposable emulator with adb connected, run:
-
-```sh
-./gradlew :androidApp:assembleDebug
-python3 -m pip install Pillow==12.0.0 scikit-image==0.25.2 pypdf==6.4.0
-python3 tools/tests/android-artist-workflow.py --apk androidApp/build/outputs/apk/debug/androidApp-debug.apk --artifacts build/android-artist-workflow
-```
-
-The test clears app data and its named output files. It is not a physical phone, printer, cutter or painting test. Do not mark physical acceptance passed from this run.
-
 ## Print identification
 
 The PDF includes a viewer page label for every instruction, assembly map, cutting tile and reference page. The identifier for a cutting tile uses lowercase paper coordinates and uppercase board coordinates. Printed labels remain on retained stock only; the PDF viewer label and the ordered assembly map identify a tile when no safe printed label fits. Empty and wholly removed tiles are omitted, not treated as usable stock. Print geometry and label-placement checks remain separate from native/browser interaction tests. CI retains the four no-shopping-list PDF golden candidates with the physical validation kit so they can be independently rendered and hashed before golden changes are accepted.

@@ -145,7 +145,7 @@ Rules written after corrections. Read at the start of every session on this repo
 ## 2026-12-24 — Remove the browser-only artist-workflow CI job
 
 - The browser-only `artist-workflow` job was explicitly removed. Do not restore it, rename it, or recreate it as another CI workflow/job. The failing narrow-viewport Playwright test was not an Android emulator test.
-- Keep the independent `android-artist-workflow` emulator job. It is the actual Android end-to-end integration check; retain core JVM/Wasm tests and Android build/lint jobs as separate checks.
+- The Android emulator job is gone too (2026-12-27): the user said it should have been deleted, and the earlier note here to keep it was wrong. Do not restore either. Core JVM/Wasm, Android build/lint and desktop jobs stay.
 - When removing a CI job, remove the entire job block and its setup, diagnostics, artifacts and reporting together. Do not spend more cycles repairing a job the user has directed us to remove.
 
 ## 2026-12-25 — Claims of verification must match the recorded outcome
@@ -170,3 +170,8 @@ picture.
 
 - Lighting works on the picture's own pixels. A default must never discard them.
 - For a default that shapes output, test what the person sees (black stays black), not only the maths.
+
+## 2026-12-27 — Run the app, not just the tests
+
+- A green suite hid a cut-out that erased heads: `Saliency.input` divided by 255 where U²-Net's reference divides by the image's maximum. Only running the real app with the real model showed it.
+- Check an image complaint by running the desktop app under Xvfb on a real picture, and compare each model's preprocessing against its reference implementation. No emulator is needed.
