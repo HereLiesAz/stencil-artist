@@ -21,6 +21,7 @@ import com.hereliesaz.stencilartist.core.LoadingNotice
 import com.hereliesaz.stencilartist.core.IslandPlanner
 import com.hereliesaz.stencilartist.core.SoftGradientZones
 import com.hereliesaz.stencilartist.core.StrokeStyler
+import com.hereliesaz.stencilartist.core.SubjectColours
 import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.VirtualPaintEvidence
 import com.hereliesaz.stencilartist.core.MaskCorrections
@@ -189,6 +190,17 @@ class StencilState(
     var pickCount: Int by mutableStateOf(4)
         private set
 
+    /** The subject's own colours, simplified ([SubjectColours]); offered wherever paint is chosen. */
+    var pictureColours: List<Int> by mutableStateOf(emptyList())
+        private set
+    private var pictureColoursSource: RgbaImage? = null
+
+    /** A newly opened picture's colours decide its layer count, until someone asks for a count. */
+    private var countFromPicture = false
+
+    /** Whether a tried colour has been kept on the made sheets, which the palette slots do not show. */
+    val hasKeptColours: Boolean get() = lateColours.isNotEmpty()
+
     /** The brands and lines [PaintMode.PICK_FOR_ME] may use, as [CanFilter] entries; empty allows all. */
     var allowed: Set<String> by mutableStateOf(emptySet())
         private set
@@ -310,6 +322,7 @@ class StencilState(
     fun choosePickCount(count: Int) {
         val next = count.coerceIn(1, pickMax)
         if (next == pickCount) return
+        countFromPicture = false
         if (snapped && paintMode == PaintMode.PICK_FOR_ME && refuseRepaint()) return
         pickCount = next
         store.put(KEY_PICK, next.toString())
@@ -796,6 +809,7 @@ class StencilState(
 
     /** Restore validated authoring state before starting exactly one new generation. */
     internal fun restoreCheckpoint(saved: StencilSnapshot, widthMm: Double = printWidthMm) {
+        countFromPicture = false
         require(widthMm.isFinite() && widthMm > 0.0)
         printWidthMm = widthMm
         if (source !== saved.source) {
@@ -912,6 +926,7 @@ class StencilState(
         val next = look.applyTo(lookSettings)
         if (next.sheets < sheetCount && dropsLocked(next.sheets)) return
         if (next.mode != mode && refuseRepaint()) return
+        countFromPicture = false
         mode = next.mode
         val colors = customPalette?.let { PaletteColor.resize(it, next.sheets) }
         when (next.mode) {
@@ -956,6 +971,9 @@ class StencilState(
         cacheStats.reset()
         source = image
         progressive = true
+        countFromPicture = customPalette == null
+        pictureColours = emptyList()
+        pictureColoursSource = null
         regionPaintConstraints = emptyList()
         manualCuts = emptyList()
         lockedSheets = emptySet()
@@ -976,9 +994,10 @@ class StencilState(
         viewProcessedImage = false
         shownSheet = null
         message = null
-        // A newly opened image defaults to depth relight (flat mode); Original stays selectable.
+        // STOPGAP: depth relight does not work yet, so a newly opened image keeps its own light and relight
+        // is opt-in under Light. Restore relight as the default once it works (tasks/todo.md).
         // Restored workspaces go through restoreCheckpoint and keep exactly what was saved.
-        flatLighting = flatLighting.copy(enabled = true)
+        flatLighting = flatLighting.copy(enabled = false)
         lighting = lighting.copy(enabled = false)
         // Sensible defaults from the image itself: as many layers as a flat image has colours (up to four)
         // and auto levels for a photograph. A locked palette or cans keep their own count.
@@ -987,6 +1006,9 @@ class StencilState(
             SeparationMode.TONE -> toneParams = toneParams.copy(sheets = plan.sheets)
             SeparationMode.COLOUR -> colorParams = colorParams.copy(sheets = plan.sheets)
         }
+        // Filter sizes follow each new image's size, in both modes, so switching mode keeps the detail.
+        toneParams = toneParams.copy(smoothing = plan.smoothing, closing = plan.closing)
+        colorParams = colorParams.copy(smoothing = plan.smoothing, closing = plan.closing)
         sourceAdjustments = ImageAdjustments(autoLevels = plan.autoLevels)
         preparedAdjustments = ImageAdjustments()
         remake(settle = false, blocking = true)
@@ -1009,6 +1031,7 @@ class StencilState(
 
     fun update(next: TonalParams) {
         if (next == toneParams) return
+        if (next.sheets != toneParams.sheets) countFromPicture = false
         if (next.sheets < toneParams.sheets && dropsLocked(next.sheets)) return
         val repaints = next.base != toneParams.base || (toneParams.colors != null && next.colors == null)
         if (repaints && refuseRepaint()) return
@@ -1018,6 +1041,7 @@ class StencilState(
 
     fun update(next: ColorParams) {
         if (next == colorParams) return
+        if (next.sheets != colorParams.sheets) countFromPicture = false
         if (next.sheets < colorParams.sheets && !snapped && dropsLocked(next.sheets)) return
         val repaints = next.order != colorParams.order || (colorParams.keepColorOrder && !next.keepColorOrder) ||
             (colorParams.colors != null && next.colors == null)
@@ -1291,8 +1315,8 @@ class StencilState(
         val wantedProgressive = progressive
         val wantedRegionPaint = regionPaintConstraints
         val wantedManualCuts = manualCuts
-        val wantedTone = toneParams
-        val wantedColor = colorParams
+        var wantedTone = toneParams
+        var wantedColor = colorParams
         val wantedLighting = lighting
         val wantedFlatLighting = flatLighting
         val wantedCompensation = originalLightCompensation
@@ -1545,6 +1569,27 @@ class StencilState(
                     profileStage("prepared_adjustments_ms")
                 }
                 markStage(0.60f)
+                // The original colours of the cut-out subject, before light or levels touch them.
+                val subject = depthSubject ?: image
+                if (pictureColoursSource !== subject) {
+                    val found = withContext(Dispatchers.Default) { SubjectColours.of(subject) }
+                    if (generation != request) return@launch
+                    pictureColours = found
+                    pictureColoursSource = subject
+                }
+                if (countFromPicture && pictureColours.isNotEmpty()) {
+                    countFromPicture = false
+                    val sheets = pictureColours.size.coerceAtLeast(2)
+                    if (wantedMode == SeparationMode.TONE) {
+                        wantedTone = wantedTone.copy(sheets = sheets)
+                        toneParams = toneParams.copy(sheets = sheets)
+                    } else {
+                        wantedColor = wantedColor.copy(sheets = sheets)
+                        colorParams = colorParams.copy(sheets = sheets)
+                    }
+                    // Before the catalogue is loaded there is no limit yet; loading it applies one.
+                    pickCount = if (catalogue != null) sheets.coerceAtMost(pickMax) else sheets
+                }
                 // The filtered prepared image feeds every separator, paint plan, island and export.
                 // Neither the original image nor an orbit/diagnostic view enters this pipeline.
                 val fineSmoothing = if (wantedMode == SeparationMode.TONE) wantedTone.smoothing else wantedColor.smoothing

@@ -53,7 +53,7 @@ class DepthLightingTest {
     fun depthRefinesOnlyAmbiguousSilhouetteEdges() {
         val saliency = floatArrayOf(.95f, .95f, .95f, .95f, .05f, .05f, .05f, .05f, .5f, .5f)
         val depth = floatArrayOf(.9f, .9f, .9f, .9f, .1f, .1f, .1f, .1f, .85f, .15f)
-        val refined = DepthLighting.refineMask(saliency, depth)
+        val refined = DepthLighting.refineMask(saliency, depth, saliency.size)
         for (i in 0 until 8) assertEquals(saliency[i], refined[i])
         assertTrue(refined[8] > .7f, "Foreground-like uncertain pixel should be retained")
         assertTrue(refined[9] < .3f, "Background-like uncertain pixel should be removed")
@@ -63,30 +63,52 @@ class DepthLightingTest {
     fun modelDepthOrientationIsLearnedFromTheMaskNotHardCoded() {
         val saliency = floatArrayOf(.95f, .95f, .95f, .95f, .05f, .05f, .05f, .05f, .5f, .5f)
         val inverted = floatArrayOf(.1f, .1f, .1f, .1f, .9f, .9f, .9f, .9f, .15f, .85f)
-        val refined = DepthLighting.refineMask(saliency, inverted)
+        val refined = DepthLighting.refineMask(saliency, inverted, saliency.size)
         assertTrue(refined[8] > .7f)
         assertTrue(refined[9] < .3f)
+    }
+
+    /** The reported case: the saliency model scored a sunlit leg as background. */
+    @Test
+    fun depthRecoversAMissedLimbWithoutTakingTheFloor() {
+        val width = 20
+        val height = 10
+        // A floor that comes nearer down the picture; a subject in columns 8..11 standing on it.
+        val depth = FloatArray(width * height) { i ->
+            if (i % width in 8..11) .9f else (i / width) * .07f
+        }
+        // Saliency finds the top half of the subject only. A second near object is not joined to it.
+        val saliency = FloatArray(width * height) { i ->
+            if (i % width in 8..11 && i / width < 5) .95f else .02f
+        }
+        for (y in 0 until 3) depth[y * width + 2] = .9f
+        val refined = DepthLighting.refineMask(saliency, depth, width)
+        for (y in 0 until height) {
+            for (x in 8..11) assertTrue(refined[y * width + x] >= .5f, "subject lost at $x,$y")
+            assertTrue(refined[y * width + 6] < .5f, "floor taken at row $y")
+        }
+        assertTrue(refined[2] < .5f, "an unconnected near object was taken")
     }
 
     @Test
     fun weakOrMissingSeedEvidenceNeverChangesTheOriginalMask() {
         val saliency = floatArrayOf(.95f, .05f, .5f, .5f)
         assertContentEquals(saliency,
-            DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f)))
+            DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f), saliency.size))
         val larger = FloatArray(10) { if (it < 4) .95f else if (it < 8) .05f else .5f }
-        assertContentEquals(larger, DepthLighting.refineMask(larger, FloatArray(10) { .5f }))
+        assertContentEquals(larger, DepthLighting.refineMask(larger, FloatArray(10) { .5f }, larger.size))
     }
 
     @Test
     fun refineMaskNeverReturnsItsInputArray() {
         val saliency = floatArrayOf(.95f, .05f, .5f, .5f)
         // Too few seeds, flat depth, and a non-finite sample all fall back to the input values.
-        val weak = DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f))
+        val weak = DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f), saliency.size)
         assertTrue(weak !== saliency)
         val larger = FloatArray(10) { if (it < 4) .95f else if (it < 8) .05f else .5f }
-        assertTrue(DepthLighting.refineMask(larger, FloatArray(10) { .5f }) !== larger)
+        assertTrue(DepthLighting.refineMask(larger, FloatArray(10) { .5f }, larger.size) !== larger)
         val nan = FloatArray(10) { if (it == 3) Float.NaN else .5f }
-        val fromNan = DepthLighting.refineMask(larger, nan)
+        val fromNan = DepthLighting.refineMask(larger, nan, larger.size)
         assertTrue(fromNan !== larger)
         assertContentEquals(larger, fromNan)
         // So mutating the result cannot corrupt the caller's confidence.

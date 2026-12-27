@@ -698,3 +698,33 @@ User: every finding gets fixed. Each fix carries a regression test where one can
 - Narrowed rather than changed: a locked sheet refuses repaint, move, removal and hand cuts, but global geometry
   settings still reshape its openings.
 - Not verified: any device or emulator, a physical print or cut, a real UPC-E scan, a real depth download on web.
+
+## Depth relight does not work (2026-12-27)
+
+The user: in its current state it does not work at all. New images start on Original as a stopgap.
+
+- [ ] Diagnose why relight flattens the picture: inspect the real depth map, normals and per-pixel gain on a photograph in the running app.
+- [ ] Fix relighting of the original image, with a regression test.
+- [ ] Make Depth relight the default for new images again (`StencilState.open`).
+
+## Studio layout: controls follow what the person is doing (2026-12-27)
+
+- [x] One top bar: menu, undo, redo, Show. Sheet swatches stay at the top, one row, with All.
+- [x] Tap a swatch: that sheet. All: the stencil. Tap the shown swatch again: its colour. Remove the second strip.
+- [x] Show panel (in the tool tray's place) replaces Views, Overlays, 1 / 2 / 1/2 and Compare; specialist items under Diagnostics.
+- [x] Marks follow the tool: removed areas in Subject, light arrow in Light, cut risks in Check.
+- [x] The bottom sheet folds away on a phone.
+- [x] Tests, browser smoke, tutorial and README match.
+
+## Colours from the original (asked 2026-12-27, approved)
+- [x] Simplify the cut-out subject's colours (`SubjectColours`); their count proposes 2 to 6 layers on import
+- [x] Offer them when choosing paint (layer editor and try-on); can matching uses the same count
+- [x] Hold a swatch to try a colour: draft only until Keep, which repaints without re-cutting; Remove moved there
+
+## Cut-out drops the lit side of legs (2026-12-27)
+u2netp scores the sunlit thighs as background; lowering the threshold, two-pass cropping and GrabCut do not
+recover them. Measured on the reported photo: ISNet int8 (44 MB, about 1 GB peak memory) unioned with u2netp fixes
+arm, hand, heads and the right-hand legs, not the left thighs. MODNet and u2net_human_seg are worse. BiRefNet-lite
+gets everything but needs 7.5 GB.
+- [x] No second model: the depth model already loaded has the whole silhouette. `refineMask` only moved
+      pixels u2netp was half-sure of; `recoverByDepth` now adds what depth shows standing with the subject

@@ -47,6 +47,7 @@ internal fun AboutScreen(onClose: () -> Unit) {
             ) {
                 Text("About Stencil Artist", style = MaterialTheme.typography.titleLarge)
                 Text("Make spray-paint stencils from an image.", style = MaterialTheme.typography.bodyMedium)
+                Text("Version $APP_VERSION", style = MaterialTheme.typography.bodySmall)
                 Text("Licences", style = MaterialTheme.typography.titleMedium)
                 Text("Stencil Artist is source available, all rights reserved: the source may be read and " +
                     "commented on. Official builds are free to use for personal and artistic work, and what you make " +

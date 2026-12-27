@@ -195,13 +195,18 @@ object DepthLighting {
     }
 
     /**
-     * Conservatively refine ambiguous U²-Net edges using foreground/background depth seeds.
-     * Depth has no fixed near direction: seed medians establish the orientation per image.
-     * Confident mask pixels never change; uninformative depth leaves the mask untouched. Always a new
-     * array, never [confidence] itself, so the caller may modify either freely.
+     * Refine a U²-Net mask with depth, in two steps. Ambiguous edge pixels are pulled towards the
+     * side their depth puts them on. Then parts the saliency model missed (a sunlit leg) are added
+     * back: see [recoverByDepth]. Depth has no fixed near direction: seed medians establish the
+     * orientation per image. Nothing confidently kept is removed, and uninformative depth leaves the
+     * mask untouched. Always a new array, never [confidence] itself, so the caller may modify either
+     * freely.
+     *
+     * [width] is that of the image both arrays cover, row by row.
      */
-    fun refineMask(confidence: FloatArray, depth: FloatArray): FloatArray {
+    fun refineMask(confidence: FloatArray, depth: FloatArray, width: Int): FloatArray {
         require(confidence.size == depth.size)
+        require(width > 0 && depth.size % width == 0)
         val foreground = ArrayList<Float>()
         val background = ArrayList<Float>()
         // Bound median-estimation work on 1600px working images; exhaustive Float boxing
@@ -225,7 +230,7 @@ object DepthLighting {
         val midpoint = (near + far) / 2
         val direction = if (difference > 0) 1f else -1f
         val reach = kotlin.math.abs(difference).coerceAtLeast(0.2f)
-        return FloatArray(confidence.size) { i ->
+        val refined = FloatArray(confidence.size) { i ->
             val c = confidence[i]
             if (c <= 0.25f || c >= 0.75f || !depth[i].isFinite()) c else {
                 val gate = (1f - kotlin.math.abs(c - 0.5f) / 0.25f).coerceIn(0f, 1f)
@@ -234,7 +239,83 @@ object DepthLighting {
                 (c + (depthScore - c) * 0.7f * gate).coerceIn(0f, 1f)
             }
         }
+        recoverByDepth(refined, confidence, depth, width, direction)
+        return refined
     }
+
+    /**
+     * Adds to [mask] what stands as far in front of its surroundings as the subject does. The
+     * reference is row by row (the median depth of that row's confident background), because a floor
+     * comes nearer down the picture and one threshold for the whole image would take it too. Only
+     * pixels joined to a confident subject pixel are added, so a near object elsewhere stays out.
+     */
+    private fun recoverByDepth(
+        mask: FloatArray, confidence: FloatArray, depth: FloatArray, width: Int, direction: Float,
+    ) {
+        if (depth.any { !it.isFinite() }) return
+        val height = depth.size / width
+        val background = FloatArray(height) { Float.NaN }
+        val row = FloatArray(width)
+        val enough = (width / 20).coerceAtLeast(1)
+        for (y in 0 until height) {
+            var n = 0
+            for (x in 0 until width) if (confidence[y * width + x] <= 0.1f) row[n++] = depth[y * width + x]
+            if (n >= enough) {
+                row.sort(0, n)
+                background[y] = row[n / 2]
+            }
+        }
+        fillGaps(background)
+        if (background[0].isNaN()) return
+        fun lift(i: Int) = (depth[i] - background[i / width]) * direction
+
+        val queue = IntArray(depth.size)
+        var tail = 0
+        val reached = BooleanArray(depth.size)
+        for (i in depth.indices) if (confidence[i] >= 0.9f) {
+            reached[i] = true
+            queue[tail++] = i
+        }
+        if (tail == 0) return
+        val subject = FloatArray(tail) { lift(queue[it]) }.also { it.sort() }[tail / 2]
+        if (subject < 0.15f) return
+        val threshold = subject * RECOVERY_SHARE
+
+        fun visit(i: Int) {
+            if (reached[i]) return
+            val stands = lift(i) > threshold
+            if (!stands && mask[i] < 0.5f) return
+            reached[i] = true
+            if (stands) mask[i] = 1f
+            queue[tail++] = i
+        }
+        var head = 0
+        while (head < tail) {
+            val i = queue[head++]
+            val x = i % width
+            if (x > 0) visit(i - 1)
+            if (x < width - 1) visit(i + 1)
+            if (i >= width) visit(i - width)
+            if (i + width < depth.size) visit(i + width)
+        }
+    }
+
+    /** Replaces each NaN by interpolating its neighbours; ends repeat the nearest value. */
+    private fun fillGaps(values: FloatArray) {
+        var previous = -1
+        for (i in values.indices) {
+            if (values[i].isNaN()) continue
+            for (gap in previous + 1 until i) {
+                values[gap] = if (previous < 0) values[i]
+                else values[previous] + (values[i] - values[previous]) * (gap - previous) / (i - previous)
+            }
+            previous = i
+        }
+        if (previous >= 0) for (gap in previous + 1 until values.size) values[gap] = values[previous]
+    }
+
+    /** How far in front of the background, as a share of the subject's own lead, counts as subject. */
+    private const val RECOVERY_SHARE = 0.2f
 
     /**
      * Approximate removal of an assumed original directional diffuse light. Reuse the

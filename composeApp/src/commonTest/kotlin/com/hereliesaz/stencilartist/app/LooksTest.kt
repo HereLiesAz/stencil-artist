@@ -63,4 +63,14 @@ class LooksTest {
         // Transparent pixels halve the alpha but never darken the red.
         assertEquals(0x7FFF0000, half.pixels[0])
     }
+
+    @Test
+    fun edgeFiltersScaleWithTheImageSoSmallPicturesKeepTheirDetail() {
+        fun sides(edge: Int) = ImportDefaults.forImage(RgbaImage(edge, 2, IntArray(edge * 2) { -1 }))
+            .let { it.smoothing to it.closing }
+        assertEquals(9 to 5, sides(MAX_WORKING_EDGE)) // full size is unchanged
+        assertEquals(3 to 3, sides(700))
+        assertEquals(7 to 3, sides(1200))
+        assertEquals(3 to 3, sides(64))
+    }
 }

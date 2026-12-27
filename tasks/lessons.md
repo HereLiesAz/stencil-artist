@@ -175,3 +175,8 @@ picture.
 
 - A green suite hid a cut-out that erased heads: `Saliency.input` divided by 255 where U²-Net's reference divides by the image's maximum. Only running the real app with the real model showed it.
 - Check an image complaint by running the desktop app under Xvfb on a real picture, and compare each model's preprocessing against its reference implementation. No emulator is needed.
+- Filter sizes counted in pixels must scale with the image: the full-size median and closing sides erased faces on a 700 px picture.
+- Lay controls out by what the person is trying to do, not by what the code can show. Keep a control they already
+  read at a glance (the sheet colours at the top) and fix its behaviour instead of moving it.
+- Before proposing a new model, test what the ones already shipped can do. The depth model had the legs the
+  cut-out model missed; it was only allowed to nudge uncertain edge pixels.

@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -222,6 +223,10 @@ internal fun FreePaletteEditor(
                 .border(1.dp, scheme.outline, MaterialTheme.shapes.medium).padding(Space.m),
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
+            if (state.pictureColours.isNotEmpty()) {
+                Label("From the picture")
+                ColourChips(state.pictureColours, selected = current) { rgb -> if (applyColor(index, rgb)) edit(null) }
+            }
             Label("Spray can colours")
             if (state.catalogue != null) {
                 CanBrowser(
@@ -968,7 +973,8 @@ internal fun PaintListSection(state: StencilState) {
  * The layer colours as a row of numbered swatches; tapping one opens it for editing (tap again to close).
  * Press and hold one: let go without moving to remove that layer, or drag sideways to move it in the paint
  * order. [size] is each swatch's side. The same two actions are offered to screen readers. Without
- * [reorderable] a swatch only opens.
+ * [reorderable] a swatch only opens. With [onHold], letting go without moving calls it instead of
+ * removing the layer (the studio's top row opens [TryColourPanel], which offers removal).
  */
 @Composable
 internal fun LayerSwatches(
@@ -979,6 +985,9 @@ internal fun LayerSwatches(
     modifier: Modifier = Modifier,
     size: androidx.compose.ui.unit.Dp = 48.dp,
     reorderable: Boolean = true,
+    onTap: ((Int) -> Unit)? = null,
+    locked: Set<Int> = emptySet(),
+    onHold: ((Int) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val stride = with(androidx.compose.ui.platform.LocalDensity.current) { (size + Space.xs).toPx() }
@@ -1000,12 +1009,13 @@ internal fun LayerSwatches(
                     .border(if (editing == index) 3.dp else 1.dp,
                         if (editing == index) scheme.primary else scheme.outline, MaterialTheme.shapes.small)
                     .clickable(enabled = !state.busy, role = Role.Button) {
+                        if (onTap != null) return@clickable onTap(index)
                         val next = if (editing == index) null else index
                         onEdit(next)
                         if (next != null) state.ensureCatalogue()
                     }
-                    .pointerInput(reorderable) {
-                        if (reorderable) awaitEachGesture {
+                    .pointerInput(reorderable, onHold != null) {
+                        if (reorderable || onHold != null) awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // A press that ends or moves before the hold is a tap or a scroll: not ours.
                             val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
@@ -1016,19 +1026,22 @@ internal fun LayerSwatches(
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) { change.consume(); break }
                                 val delta = change.positionChange().x
-                                if (delta != 0f) { dragX += delta; moved = true; change.consume() }
+                                if (delta != 0f && reorderable) { dragX += delta; moved = true; change.consume() }
                             }
                             val target = (latestIndex + (dragX / step).roundToInt()).coerceIn(0, count - 1)
                             dragX = 0f
                             lifted = false
-                            if (!moved) remove()
+                            if (!moved) { if (onHold != null) onHold(latestIndex) else remove() }
                             else if (target != latestIndex) { onEdit(null); state.moveSheet(latestIndex, target) }
                         }
                     }
                     .semantics {
-                        contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}"
+                        contentDescription = if (onTap == null) "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}"
+                            else "Sheet ${index + 1} of ${sheets.size}" + if (index in locked) ", locked" else ""
                         selected = editing == index
-                        if (reorderable) customActions = buildList {
+                        if (reorderable || onHold != null) customActions = buildList {
+                            if (onHold != null) add(CustomAccessibilityAction("Try a colour on layer ${index + 1}") { onHold(index); true })
+                            if (!reorderable) return@buildList
                             add(CustomAccessibilityAction("Remove layer ${index + 1}") { remove(); true })
                             if (index > 0) add(CustomAccessibilityAction("Move layer ${index + 1} earlier") { state.moveSheet(index, index - 1); true })
                             if (index < sheets.size - 1) add(CustomAccessibilityAction("Move layer ${index + 1} later") { state.moveSheet(index, index + 1); true })
@@ -1039,6 +1052,9 @@ internal fun LayerSwatches(
                 Swatch(rgb, size - 4.dp)
                 Text("${index + 1}", style = MaterialTheme.typography.labelMedium,
                     color = if (Color(rgb).isLight()) Color.Black else Color.White)
+                if (index in locked) Text("L", style = MaterialTheme.typography.labelSmall,
+                    color = if (Color(rgb).isLight()) Color.Black else Color.White,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp).clearAndSetSemantics {})
             }
         }
     }
