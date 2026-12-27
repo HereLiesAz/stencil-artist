@@ -30,7 +30,12 @@ import kotlin.math.roundToInt
 /** What sits above the tool tabs: the active tool's controls, or the Show panel in their place. */
 @Composable
 internal fun BottomSheet(state: StencilState, ui: StudioUi, modifier: Modifier) {
-    if (ui.showOpen) ShowPanel(state, ui, modifier) else ToolTray(state, ui, modifier)
+    val trying = ui.tryingLayer
+    when {
+        trying != null -> TryColourPanel(state, ui, trying, modifier)
+        ui.showOpen -> ShowPanel(state, ui, modifier)
+        else -> ToolTray(state, ui, modifier)
+    }
 }
 
 /** Folds the bottom sheet away and brings it back: a tap, or a drag down or up. */

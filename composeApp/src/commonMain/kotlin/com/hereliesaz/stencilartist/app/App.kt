@@ -527,6 +527,7 @@ private fun Studio(
             }
         }
         if (ui.showOpen) PlatformBackHandler { ui.showOpen = false }
+        if (ui.tryingLayer != null) PlatformBackHandler { ui.stopTrying() }
         if (menuOpen) {
             PlatformBackHandler { menuOpen = false }
             MenuSheet(
@@ -560,7 +561,8 @@ private fun TopBar(
         else -> "Saving…"
     }
     // With spray cans the layers are the ones the cans made, not the palette slots of the free colours.
-    val sheets = state.separation?.sheets?.takeIf { state.snapped } ?: state.editablePalette.map(::Sheet)
+    val sheets = state.separation?.sheets?.takeIf { state.snapped || state.hasKeptColours }
+        ?: state.editablePalette.map(::Sheet)
     val gap = Arrangement.spacedBy(Space.xs)
     @Composable fun RowScope.Menu() = MenuButton(onMenu)
     @Composable fun RowScope.Swatches() {
@@ -568,7 +570,7 @@ private fun TopBar(
         Choice("All", alone == null) { ui.tapSheet(state, null) }
         LayerSwatches(
             state, sheets, alone, {}, Modifier.weight(1f), size = TOUCH_MIN_DP.dp, reorderable = !state.snapped,
-            onTap = { ui.tapSheet(state, it) }, locked = state.lockedSheets,
+            onTap = { ui.tapSheet(state, it) }, locked = state.lockedSheets, onHold = { ui.tryColour(it) },
         )
     }
     @Composable fun RowScope.Status() = Text(saved, modifier = Modifier.semantics { contentDescription = saved },
@@ -585,7 +587,7 @@ private fun TopBar(
             // On a narrow screen the buttons leave the swatches no room here, so they get a row of their own.
             if (wide) { Swatches(); Status() } else Spacer(Modifier.weight(1f))
             Actions()
-            Choice("Show", ui.showOpen) { ui.showOpen = !ui.showOpen; ui.trayCollapsed = false }
+            Choice("Show", ui.showOpen) { ui.stopTrying(); ui.showOpen = !ui.showOpen; ui.trayCollapsed = false }
         }
         if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
             Swatches(); Status()
@@ -744,7 +746,7 @@ private fun ToolBar(ui: StudioUi) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         for (tool in StudioTool.entries) {
-            val chosen = ui.tool == tool && !ui.showOpen
+            val chosen = ui.tool == tool && !ui.showOpen && ui.tryingLayer == null
             Box(
                 Modifier.weight(1f).touchTarget().clip(MaterialTheme.shapes.small)
                     .background(if (chosen) scheme.primary else Color.Transparent)
@@ -1457,6 +1459,23 @@ internal class StudioUi {
         }
     /** Live uncommitted palette/can colour draft `(sheetIndex, argbColor)` previewed on the combined canvas. */
     var paletteDraft: Pair<Int, Int>? by mutableStateOf(null)
+    /** The layer a colour is being tried on (see [TryColourPanel]), or null. */
+    var tryingLayer: Int? by mutableStateOf(null)
+        private set
+
+    fun tryColour(layer: Int) {
+        editingLayer = null
+        paletteDraft = null
+        tryingLayer = layer
+        showOpen = false
+        trayCollapsed = false
+        if (!view.usesSheet) showCompleteArtwork()
+    }
+
+    fun stopTrying() {
+        tryingLayer = null
+        paletteDraft = null
+    }
     /** View-only hidden sheets omitted from the combined studio preview without affecting exports. */
     var hiddenSheets: Set<Int> by mutableStateOf(emptySet())
     /** Display-only source-aligned diagnostic overlays. */
@@ -1471,8 +1490,8 @@ internal class StudioUi {
     /** The bottom sheet folded away, to give the picture its room. */
     var trayCollapsed by mutableStateOf(false)
     /** Marks follow the task: removed areas while choosing the subject, cut risks while checking. */
-    val removedShown: Boolean get() = removedOverlay && tool == StudioTool.SUBJECT && !showOpen
-    val risksShown: Boolean get() = riskOverlay || (tool == StudioTool.CHECK && !showOpen)
+    val removedShown: Boolean get() = removedOverlay && tool == StudioTool.SUBJECT && !showOpen && tryingLayer == null
+    val risksShown: Boolean get() = riskOverlay || (tool == StudioTool.CHECK && !showOpen && tryingLayer == null)
     var riskOverlay by mutableStateOf(false)
     var protectOverlay by mutableStateOf(false)
     /** Additional aligned, read-only diagnostics. Each has its own visibility and opacity. */
@@ -1563,7 +1582,8 @@ internal class StudioUi {
     /** True from the first draft change, before the debounce commits it to the evaluator. */
     fun pendingArtDrafts(state: StencilState): Boolean = state.source != null && (
         (state.removeBackground && maskDraft != state.maskStrokes) ||
-            paletteDraft != null ||
+            // A colour being tried is not an edit on its way: nothing is waiting to be made or exported.
+            (paletteDraft != null && tryingLayer == null) ||
             protectDraft != state.protectStrokes ||
             (state.inferredDepth != null && depthDraft != state.depthEdits)
         )
@@ -1591,6 +1611,7 @@ internal class StudioUi {
      * already shown opens its colour (a second one closes it).
      */
     fun tapSheet(state: StencilState, sheet: Int?) {
+        stopTrying()
         if (sheet != null && view.usesSheet && state.shownSheet == sheet) {
             openLayer(state, if (editingLayer == sheet) null else sheet)
             if (editingLayer != null) state.ensureCatalogue()
@@ -1606,7 +1627,7 @@ internal class StudioUi {
         showOpen = false
         trayCollapsed = false
         step = next.step
-        paletteDraft = null
+        stopTrying()
     }
 
     /** An explicit view choice, independent of the active tool and its drafts. */
@@ -1621,7 +1642,7 @@ internal class StudioUi {
     fun newImage(image: RgbaImage) {
         step = StudioTool.SUBJECT.step; selectView(WorkspaceView.PREVIEW)
         maskDraft = emptyList(); depthDraft = DepthEdits(); protectDraft = emptyList(); protecting = false; protectErase = false
-        depthEditing = false; cropping = false; editingLayer = null; paletteDraft = null
+        depthEditing = false; cropping = false; editingLayer = null; stopTrying()
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = true; riskOverlay = false
         showOpen = false; trayCollapsed = false
@@ -1659,7 +1680,7 @@ internal class StudioUi {
         selectView(saved.view)
         orbitView = ViewTransform.Identity
         depthEditing = tool == StudioTool.LIGHT && saved.view in DEPTH_VIEWS
-        protecting = false; cropping = false; editingLayer = null; paletteDraft = null
+        protecting = false; cropping = false; editingLayer = null; stopTrying()
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = true; riskOverlay = false
         showOpen = false; trayCollapsed = false

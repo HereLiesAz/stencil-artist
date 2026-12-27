@@ -88,4 +88,31 @@ class StudioLayoutTest {
         ui.openTool(StudioTool.LIGHT)
         assertFalse(ui.showOpen, "choosing a tool shows its controls")
     }
+
+    @Test fun aNewPictureStartsWithAsManySheetsAsItHasColours() {
+        val s = opened()
+        assertEquals(4, s.pictureColours.size)
+        assertEquals(4, s.sheetCount)
+        assertEquals(4, s.pickCount)
+    }
+
+    @Test fun tryingAColourChangesOnlyTheDraftUntilItIsKept() {
+        val s = opened()
+        val ui = StudioUi()
+        val made = s.separation!!
+        val colour = 0xFF388E3C.toInt()
+        ui.tryColour(1)
+        ui.paletteDraft = 1 to colour
+        assertTrue(s.separation === made, "trying must not touch the stencil")
+        assertFalse(ui.pendingArtDrafts(s), "a tried colour is not an update on its way")
+        assertFalse(ui.removedShown, "no red marks under a colour being judged")
+        assertFalse(s.hasKeptColours)
+        assertTrue(s.recolorSheet(made, 1, colour))
+        assertTrue(s.hasKeptColours)
+        assertEquals(colour, s.separation!!.sheets[1].color)
+        for (i in 0 until 4) assertTrue(s.separation!!.mask(i).contentEquals(made.mask(i)), "keeping must not re-cut")
+        ui.tapSheet(s, 2)
+        assertNull(ui.tryingLayer)
+        assertNull(ui.paletteDraft)
+    }
 }

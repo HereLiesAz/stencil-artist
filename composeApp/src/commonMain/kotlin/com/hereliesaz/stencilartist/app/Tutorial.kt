@@ -23,7 +23,7 @@ internal enum class TutorialScreen(val id: String, val title: String, val text: 
         "Work in any tool, in any order. All, at the top, always brings back the whole stencil. " +
             "Erase and Restore fix the subject edge; area brushes take a whole connected region at once."),
     COLOUR("colour", "Colour",
-        "Choose how many sheets to cut and how the colours are split. Tap a swatch at the top to see that sheet, and tap it again to change its paint."),
+        "Choose how many sheets to cut and how the colours are split. Tap a swatch at the top to see that sheet, tap it again to change its paint, or hold it to try another colour first."),
     LIGHT("light", "Light",
         "Aim light moves the light on any frontal view. Paint depth or protect detail with their own gestures. " +
             "Every change updates the combined stencil; Show compares it with the original."),

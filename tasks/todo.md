@@ -716,12 +716,10 @@ The user: in its current state it does not work at all. New images start on Orig
 - [x] The bottom sheet folds away on a phone.
 - [x] Tests, browser smoke, tutorial and README match.
 
-## Colours from the original (asked 2026-12-27, design not yet agreed)
-
-- [ ] Simplify the original's colours (subject only, perceptually merged) and propose the layer count from them.
-      Today `ImportDefaults.forImage` counts coarse RGB bins of the whole image, background included, and caps at 4.
-- [ ] Use those colours as the basis for paint selection.
-- [ ] Try a different colour on a layer as a preview only: cuts and layers unchanged.
+## Colours from the original (asked 2026-12-27, approved)
+- [x] Simplify the cut-out subject's colours (`SubjectColours`); their count proposes 2 to 6 layers on import
+- [x] Offer them when choosing paint (layer editor and try-on); can matching uses the same count
+- [x] Hold a swatch to try a colour: draft only until Keep, which repaints without re-cutting; Remove moved there
 
 ## Cut-out drops the lit side of legs (2026-12-27)
 u2netp scores the sunlit thighs as background; lowering the threshold, two-pass cropping and GrabCut do not

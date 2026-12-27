@@ -26,7 +26,10 @@ with `-PpaintsLicenceCleared=false`.
   tools holds only the active tool's controls; rarely used ones (depth, 3D relief, smoothing, paint
   order) sit under **Advanced**. New artwork opens on the full combined stencil. The sheet colours
   run along the top: a swatch shows that sheet, **All** shows the stencil, and a second tap on a
-  swatch opens its colour. Marks follow the tool (removed areas in Subject, the light arrow in
+  swatch opens its colour. Holding a swatch tries another colour on that layer: only the picture changes
+  until **Keep**, which repaints the layer without re-cutting it (re-cutting drops it). A new picture
+  starts with 2 to 6 layers, one per distinct colour of its cut-out subject; those colours are offered
+  wherever paint is chosen. Marks follow the tool (removed areas in Subject, the light arrow in
   Light, cut risks in Check). **Show** holds the rest: Original, Stencil or Split, cut lines, bridges
   and risks, with paint progression, other views, comparisons and overlays under **Diagnostics**.
   On a phone the controls fold away for a larger picture. Frontal
