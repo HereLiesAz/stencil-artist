@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.util.Properties
 import java.awt.Color
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
@@ -19,6 +20,24 @@ if (privateBrandFonts.get()) {
         require(privateBrandDirectory.file(relativePath).asFile.isFile) {
             "Missing private-branding/$relativePath; see README.md for local font setup."
         }
+    }
+}
+
+// The version About shows: what a release build is told (-PversionName), else version.properties, as in
+// :androidApp and :desktopApp.
+val generateAppVersion by tasks.registering {
+    val properties = providers.fileContents(rootProject.layout.projectDirectory.file("version.properties")).asText
+    val version = providers.gradleProperty("versionName").filter { it.isNotBlank() }.orElse(properties.map { text ->
+        val file = Properties().apply { load(text.reader()) }
+        listOf("versionMajor", "versionMinor", "versionPatch", "versionBuild")
+            .joinToString(".") { file.getProperty(it)?.trim() ?: "0" }
+    })
+    inputs.property("version", version)
+    val output = layout.buildDirectory.dir("generated/appVersion")
+    outputs.dir(output)
+    doLast {
+        output.get().file("AppVersion.kt").asFile.writeText(
+            "package com.hereliesaz.stencilartist.app\n\ninternal const val APP_VERSION = \"${version.get()}\"\n")
     }
 }
 
@@ -52,6 +71,7 @@ kotlin {
 
     sourceSets {
         commonMain {
+            kotlin.srcDir(generateAppVersion)
             kotlin.srcDir(if (privateBrandFonts.get()) "src/privateBranding/kotlin" else "src/publicBranding/kotlin")
         }
         commonMain.dependencies {
