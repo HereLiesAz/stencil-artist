@@ -36,18 +36,11 @@ class TonalSeparatorTest {
     }
 
     @Test
-    fun aLightBaseReproducesGraffitiXrOnALightSubject() {
-        val result = assertNotNull(TonalSeparator.separate(lightSubject, TonalParams(base = Base.LIGHT)))
+    fun theDefaultsReproduceGraffitiXrOnALightSubject() {
+        val result = assertNotNull(TonalSeparator.separate(lightSubject))
         assertTrue(!result.dark)
         assertContentEquals(ranks(Golden.SUBJECT_LIGHT_RANKS), result.separation.index)
         assertEquals(listOf(0xFFFFFFFF.toInt(), 0xFF808080.toInt(), 0xFF000000.toInt()), result.separation.sheets.map { it.color })
-    }
-
-    @Test
-    fun theDefaultBaseIsBlackEvenForALightSubject() {
-        val result = assertNotNull(TonalSeparator.separate(lightSubject))
-        assertTrue(result.dark)
-        assertEquals(0xFF000000.toInt(), result.separation.sheets.first().color)
     }
 
     @Test

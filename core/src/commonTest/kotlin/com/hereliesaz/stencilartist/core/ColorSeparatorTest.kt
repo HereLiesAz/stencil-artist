@@ -255,24 +255,6 @@ class ColorSeparatorTest {
     }
 
     @Test
-    fun autoAlwaysPutsTheDarkestColourAtTheBaseAndItCanBePaintedBlack() {
-        val darkImage = flatRegions(listOf(0xFF101820.toInt(), 0xFF182030.toInt(), 0xFF203040.toInt(), 0xFFD0C0A0.toInt()), 2)
-        val lightImage = flatRegions(listOf(0xFFF0F0E0.toInt(), 0xFFE0E8F0.toInt(), 0xFFF0E0E0.toInt(), 0xFF302010.toInt()), 2)
-        val dark = ColorSeparator.separate(darkImage, ColorParams(sheets = 4))!!
-        val light = ColorSeparator.separate(lightImage, ColorParams(sheets = 4))!!
-        assertTrue(dark.dark)
-        assertEquals(ColorOrder.DARK_TO_LIGHT, dark.order)
-        assertEquals(lightness(dark.separation).sorted(), lightness(dark.separation))
-        assertTrue(!light.dark)
-        assertEquals(ColorOrder.DARK_TO_LIGHT, light.order)
-        assertEquals(lightness(light.separation).sorted(), lightness(light.separation))
-        val black = light.separation.withBlackBase()
-        assertEquals(0xFF000000.toInt(), black.sheets.first().color)
-        assertEquals(light.separation.sheets.drop(1), black.sheets.drop(1))
-        assertContentEquals(light.separation.index, black.index)
-    }
-
-    @Test
     fun anyNumberOfSheetsKeepsTheInvariantsOnDarkAndLightSubjects() {
         val tonalSilhouette = TonalSeparator.separate(darkSubject)!!.separation.mask(0)
         val tonalLight = TonalSeparator.separate(lightSubject)!!.separation.mask(0)

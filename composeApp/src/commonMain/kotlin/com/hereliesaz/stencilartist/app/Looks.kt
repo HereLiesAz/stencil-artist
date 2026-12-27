@@ -2,7 +2,6 @@ package com.hereliesaz.stencilartist.app
 
 import com.hereliesaz.stencilartist.core.ImageAdjustments
 import com.hereliesaz.stencilartist.core.RgbaImage
-import com.hereliesaz.stencilartist.core.TonalParams
 
 /** The settings a [Look] decides; everything else (light, mask, paint choice, edges cleanup) is left alone. */
 internal data class LookSettings(
@@ -32,23 +31,15 @@ internal enum class Look(val label: String) {
 }
 
 /** What a newly opened image starts with, so the first stencil is a good one without touching a control. */
-internal data class ImportPlan(val sheets: Int, val autoLevels: Boolean, val smoothing: Int, val closing: Int)
+internal data class ImportPlan(val sheets: Int, val autoLevels: Boolean)
 
 internal object ImportDefaults {
     /** Share of the subject's pixels the counted colours must cover. */
     private const val COVERED = 0.95
 
     /**
-     * The odd filter side for an image whose longer edge is [edge], given [full], the side that suits
-     * a full-size ([MAX_WORKING_EDGE]) image. The filters count pixels, so the full-size sides on a
-     * small picture erase features such as eyes and mouths. Never below 3, never above [full].
-     */
-    private fun side(full: Int, edge: Int): Int = (full * edge / MAX_WORKING_EDGE / 2 * 2 + 1).coerceIn(3, full)
-
-    /**
      * Layer count from the image's own colours (two to four: a flat two-colour logo makes two sheets, a
      * photograph four) and auto levels for opaque photographs, whose exposure is rarely right for paint.
-     * Edge smoothing and gap closing are scaled to the image's size.
      */
     fun forImage(image: RgbaImage): ImportPlan {
         val counts = IntArray(512)
@@ -68,9 +59,7 @@ internal object ImportDefaults {
             colours++
         }
         colours = colours.coerceAtLeast(1)
-        val edge = maxOf(image.width, image.height)
-        return ImportPlan(sheets = colours.coerceIn(2, 4), autoLevels = !transparent && colours > 4,
-            smoothing = side(TonalParams().smoothing, edge), closing = side(TonalParams().closing, edge))
+        return ImportPlan(sheets = colours.coerceIn(2, 4), autoLevels = !transparent && colours > 4)
     }
 }
 

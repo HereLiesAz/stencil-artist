@@ -754,3 +754,8 @@ gets everything but needs 7.5 GB.
 - [x] View, compare and mark choices are drop-down lists.
 - [x] Convey 0.8.16.
 - [x] A paint given as RGB alone stays opaque (the layer being coloured no longer vanishes).
+
+## 2026-12-27: undo the stencil pipeline changes
+- [x] Engine as it was before 2026-12-25's audit fixes (cut-out, light, separation, islands, brush, relief, vector).
+- [x] Kept: the opaque recolour and the user's own paint order (saved projects store it).
+- [ ] Known faults that came back with it: island planning can refuse a repair ("changed an unapproved detail").

@@ -189,15 +189,4 @@ class IslandAccumulatedShiftTest {
         }
     }
 
-    @Test
-    fun revealingTheSheetBelowIsJudgedAgainstWhatThePixelShowed() {
-        assertWithinShift(Separation.fromMasks(30, 30, listOf(grey(0x4E), grey(0x24), grey(0x32)),
-            listOf(BooleanArray(900) { true }, ring(9, 20, 'T', 17), ring(8, 21, 'R', 11))))
-    }
-
-    @Test
-    fun lendingOnIsJudgedAgainstWhatThePixelShowed() {
-        assertWithinShift(Separation.fromMasks(30, 30, listOf(grey(0x4E), grey(0x40), grey(0x24)),
-            listOf(ring(8, 21, 'R', 10), ring(9, 20, 'T', 11), ring(7, 22, 'R', 19))))
-    }
 }

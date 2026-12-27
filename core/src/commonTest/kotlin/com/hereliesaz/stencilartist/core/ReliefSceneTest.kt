@@ -1,6 +1,5 @@
 package com.hereliesaz.stencilartist.core
 
-import kotlin.test.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -73,20 +72,6 @@ class ReliefSceneTest {
         assertEquals(0x80800040.toInt(), scene.renderSource(light).pixels.single())
         assertEquals(0x80200040.toInt(), scene.renderSource(light.copy(lights = listOf(point.copy(distance = 4f), blue))).pixels.single())
         assertEquals(0x80000000.toInt(), scene.renderSource(light.copy(lights = emptyList())).pixels.single())
-    }
-
-    @Test
-    fun aTallReliefNeverPassesAPointOrSpotLight() {
-        val source = RgbaImage(8, 8, IntArray(64) { 0xFFFFFFFF.toInt() })
-        val depth = FloatArray(64) { if (it % 8 in 3..4) 1f else 0f }
-        for (kind in listOf(SceneLightKind.POINT, SceneLightKind.SPOT)) for (elevation in listOf(-90f, 0f, 50f, 90f))
-            for (distance in listOf(1.5f, 4f)) for ((strength, range) in listOf(7f to 3f, 10f to 20f)) for (reverse in listOf(false, true)) {
-                val light = frontal.copy(depthStrength = strength, reverseDepth = reverse, smoothing = 0f,
-                    lights = listOf(SceneLight(kind = kind, elevation = elevation, distance = distance, intensity = 4f))).withDepthRange(range)
-                val scene = ReliefScene.prepare(source, depth, light)
-                scene.renderSource(light)
-                scene.renderOrbit(light, 40f, 30f)
-            }
     }
 
     @Test
@@ -249,17 +234,5 @@ class ReliefSceneTest {
         val plain = ReliefScene.prepare(source, depth, raw.copy(detail = 0f)).renderSource(raw.copy(detail = 0f))
         val detailed = ReliefScene.prepare(source, depth, raw.copy(detail = 1f)).renderSource(raw.copy(detail = 1f))
         assertContentEquals(plain.pixels, detailed.pixels)
-    }
-
-    @Test
-    fun depthRangeKeepsWorkingAtStrongDepth() {
-        val n = 32
-        val image = RgbaImage(n, n, IntArray(n * n) { 0xFF8C8C8C.toInt() })
-        val dome = FloatArray(n * n) { val x = (it % n - 16) / 16f; val y = (it / n - 16) / 16f; maxOf(0f, 1f - x * x - y * y) }
-        fun render(range: Float): RgbaImage {
-            val light = LightingParams(enabled = true, depthStrength = 10f, elevation = 40f).withDepthRange(range)
-            return ReliefScene.prepare(image, dome, light).renderSource(light)
-        }
-        assertFalse(render(1f).pixels.contentEquals(render(3f).pixels), "range 3 is not the same solid as range 1")
     }
 }

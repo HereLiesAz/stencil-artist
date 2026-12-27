@@ -192,3 +192,7 @@ picture.
 - Do not change colours or anything else that was not asked for.
 - Use the newest published library release; check the version the app actually builds against before reading
   a newer copy of its source.
+
+## 2026-12-27: stencil pipeline reverted
+- Do not change how stencils are made unless that change was asked for, and show its effect on the artist's own
+  picture before shipping it. A day of unproven fixes left the stencil worse, and all of them were undone.

@@ -65,27 +65,6 @@ class StencilPipelineTest {
 
     private fun StencilState.settle() = runBlocking { withTimeout(60_000) { while (busy) delay(10) } }
 
-    @Test fun relightingKeepsThePicturesBlacks() {
-        val s = state(FakeModels())
-        val picture = RgbaImage(32, 32, IntArray(1024) { if (it % 32 < 16) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() })
-        val depth = FloatArray(1024) { (it % 32) / 31f }
-        val lit = DepthLighting.relight(picture, depth, s.flatLighting.copy(enabled = true))
-        assertTrue(lit.pixels.filterIndexed { i, _ -> i % 32 < 16 }.all { it == 0xFF000000.toInt() }, "black stays black")
-    }
-
-    @Test fun savedWorkWithTheOldMatteMixIsNotWashedOut() {
-        val s = state(FakeModels())
-        s.open(image)
-        s.settle()
-        val saved = assertNotNull(s.checkpoint())
-        s.restoreCheckpoint(saved.copy(flatLighting = saved.flatLighting.copy(flatMatteMix = .65f)))
-        s.settle()
-        assertEquals(0f, s.flatLighting.flatMatteMix)
-        s.restoreCheckpoint(saved.copy(flatLighting = saved.flatLighting.copy(flatMatteMix = .4f)))
-        s.settle()
-        assertEquals(.4f, s.flatLighting.flatMatteMix, "a chosen mix is kept")
-    }
-
     @Test fun aFailedDownloadIsTriedAgainOnlyWhenAsked() {
         val models = FakeModels()
         val s = state(models)
@@ -194,23 +173,6 @@ class StencilPipelineTest {
         val saved = WorkspaceSnapshot(assertNotNull(s.checkpoint()), StudioUi().checkpoint())
         val read = WorkspaceCodec.decode(WorkspaceCodec.encode(saved, "k"), WorkspaceCodec.encodeSource(image))
         assertTrue(read.stencil.colorParams.keepColorOrder)
-    }
-
-    @Test fun brushStylingLeavesProtectedDetailAsItWasCut() {
-        val strokes = listOf(MaskStroke(listOf(MaskPoint(16f, 16f), MaskPoint(48f, 48f)), 10f, restore = true))
-        fun made(brush: Boolean): com.hereliesaz.stencilartist.core.Separation {
-            val s = state(FakeModels())
-            s.open(image)
-            s.useStrokeBased(brush)
-            s.updateProtect(strokes)
-            s.settle()
-            return assertNotNull(s.separation)
-        }
-        val solid = made(false)
-        val styled = made(true)
-        val guard = assertNotNull(ProtectedAreas.mask(image, strokes))
-        assertEquals(solid.index.size, styled.index.size)
-        for (i in guard.indices) if (guard[i]) assertEquals(solid.index[i], styled.index[i], "pixel $i")
     }
 
     @Test fun strokesStillSettlingAreAppliedBeforeUndoRecords() {

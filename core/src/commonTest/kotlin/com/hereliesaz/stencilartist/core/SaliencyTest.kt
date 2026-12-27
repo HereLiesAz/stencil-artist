@@ -52,19 +52,6 @@ class SaliencyTest {
         assertEquals((0f - 0.406f) / 0.225f, tensor[2 * plane], 1e-4f)
     }
 
-    @Test
-    fun theNetworkInputIsScaledByTheImagesOwnBrightestValue() {
-        // A picture with no pure white must reach the network at full range, not underexposed.
-        val dim = RgbaImage(4, 4, IntArray(16) { 0xFF804020.toInt() })
-        val tensor = Saliency.input(dim)
-        val plane = Saliency.INPUT * Saliency.INPUT
-        assertEquals((1f - 0.485f) / 0.229f, tensor[0], 1e-4f)
-        assertEquals((0.5f - 0.456f) / 0.224f, tensor[plane], 1e-4f)
-        assertEquals((0.25f - 0.406f) / 0.225f, tensor[2 * plane], 1e-4f)
-        val black = Saliency.input(RgbaImage(4, 4, IntArray(16) { 0xFF000000.toInt() }))
-        assertEquals((0f - 0.485f) / 0.229f, black[0], 1e-4f)
-    }
-
     private fun map(inside: (x: Int, y: Int) -> Boolean) =
         FloatArray(Saliency.INPUT * Saliency.INPUT) { if (inside(it % Saliency.INPUT, it / Saliency.INPUT)) 7f else -3f }
 

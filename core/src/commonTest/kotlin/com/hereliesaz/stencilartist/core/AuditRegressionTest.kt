@@ -38,67 +38,6 @@ class AuditRegressionTest {
 
     /** Inputs that made the planner refuse its own result, losing the whole stencil. */
     @Test
-    fun adaptationsNeverAddUpToAChangeThePlannerRejects() {
-        for (seed in listOf(698765, 1346015)) {
-            val r = Random(seed)
-            val w = 8 + r.nextInt(10); val h = 8 + r.nextInt(10); val s = 2 + r.nextInt(4)
-            val step = 20 + r.nextInt(30)
-            fun grey() = (r.nextInt(5) * step).let { 0xFF000000.toInt() or (it shl 16) or (it shl 8) or it }
-            val sheets = List(s) { Sheet(grey()) }
-            val masks = List(s) {
-                val m = BooleanArray(w * h) { r.nextInt(12) == 0 }
-                repeat(1 + r.nextInt(5)) {
-                    val x0 = r.nextInt(w); val y0 = r.nextInt(h); val x1 = x0 + r.nextInt(w - x0); val y1 = y0 + r.nextInt(h - y0)
-                    val ring = r.nextBoolean()
-                    for (y in y0..y1) for (x in x0..x1) if (!ring || x == x0 || x == x1 || y == y0 || y == y1) m[y * w + x] = true
-                }
-                m
-            }
-            val source = if (r.nextBoolean()) {
-                val g = IntArray(3) { grey() }
-                RgbaImage(w, h, IntArray(w * h) { g[r.nextInt(3)] })
-            } else null
-            val plan = IslandPlanner.repair(Separation.fromMasks(w, h, sheets, masks), source,
-                minimumBridgePixels = 1 + r.nextInt(3), physicalWidthMm = 10.0 + r.nextInt(400))
-            assertEquals(w * h, plan.separation.index.size)
-        }
-    }
-
-    @Test
-    fun aCorrectionNeverRepaintsProtectedDetail() {
-        val w = 9
-        val ring = BooleanArray(w * w)
-        val partial = BooleanArray(w * w)
-        for (y in 2..6) for (x in 2..6) if (x == 2 || x == 6 || y == 2 || y == 6) ring[y * w + x] = true
-        for (y in 3..5) for (x in 3..5) if (x != 4 || y != 4) partial[y * w + x] = true
-        val image = RgbaImage(w, w, IntArray(w * w) { if (it % w in 3..5 && it / w in 3..5) white.color else black.color })
-        val original = Separation.fromMasks(w, w, listOf(black, white), listOf(ring, partial))
-        assertEquals(1, IslandPlanner.repair(original, source = image).sourceGuidedIslands)
-        val protect = BooleanArray(w * w) { it == 4 * w + 4 }
-        val plan = IslandPlanner.repair(original, source = image, protect = protect)
-        assertEquals(0, plan.sourceGuidedIslands)
-        assertEquals(2, plan.unresolved, "both sheets' islands are left and reported")
-        assertContentEquals(original.render(), plan.separation.render())
-    }
-
-    @Test
-    fun theCutOutKeepsThePicturesOwnTransparency() {
-        val image = RgbaImage(3, 1, intArrayOf(0x80112233.toInt(), 0x00445566, 0xFF778899.toInt()))
-        val cut = Saliency.cutOut(image, floatArrayOf(1f, 1f, 1f))!!
-        assertContentEquals(image.pixels, cut.pixels)
-    }
-
-    @Test
-    fun theLastToneAlwaysHasALevel() {
-        val histogram = IntArray(256).also { it[255] = 500 }
-        for (count in listOf(2, 3, 8, 256)) {
-            val t = Tones.thresholds(histogram, count)!!
-            assertTrue(t.last() <= 254, "$count tones: ${t.toList().takeLast(3)}")
-            for (i in 1 until t.size) assertTrue(t[i - 1] < t[i])
-        }
-    }
-
-    @Test
     fun aBentSlitIsAFineCutHoweverLargeItsBoundingBox() {
         val w = 20
         val slit = BooleanArray(w * w) { val x = it % w; val y = it / w; (x == 4 && y in 4..15) || (y == 15 && x in 4..15) }

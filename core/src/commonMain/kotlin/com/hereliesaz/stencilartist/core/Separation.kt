@@ -150,19 +150,12 @@ class Separation(
     }
 
     /** Recolour an existing sheet, preserving all cuts, paint order, ranks, provenance and gradient guidance.
-     * A duplicate paint is valid here: the cut geometry has already been made. Paint is opaque: a colour given as
-     * RGB alone (a hex field, a can) must not turn the sheet into a hole. */
+     * A duplicate paint is valid here: the cut geometry has already been made. */
     fun withSheetColor(sheet: Int, color: Int): Separation {
         require(sheet in sheets.indices)
         return Separation(width, height, sheets.mapIndexed { i, old -> if (i == sheet) Sheet(color or 0xFF000000.toInt()) else old },
             index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance)
     }
-
-    /**
-     * The same cuts with the base painted black: what a stencil starts as until the user says otherwise.
-     * The separators keep the picture's own colours, so that paint matching can still measure them.
-     */
-    fun withBlackBase(): Separation = withSheetColor(0, 0xFF000000.toInt())
 
     /** Explicit user-erased background must not be filled by the automatic silhouette closure. */
     fun excluding(excluded: BooleanArray): Separation {
