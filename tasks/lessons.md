@@ -183,3 +183,4 @@ picture.
 
 - Reproduce a user's screenshots in the current build, at their screen size, before saying what is wrong or fixed.
 - The stencil starts with a BLACK full-silhouette base. Never derive the base colour from the picture unless the user asks.
+- Never put the untouched or adjusted photo on the canvas in place of the layers; the original is only behind "1".

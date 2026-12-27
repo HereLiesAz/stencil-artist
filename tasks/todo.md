@@ -741,3 +741,10 @@ gets everything but needs 7.5 GB.
 - [x] Auto (colour and tone) starts with a black base silhouette; only the user's own colours, order or Light base change it.
 - [x] "Pick for me" asks for a black can at the base. "My cans" is left as chosen.
 - [ ] Cut-out loses most of the second figure on the user's photo, so the silhouette is incomplete.
+
+## Studio redesign: what the user has said (2026-12-27, not built)
+- [ ] The canvas always shows the resulting stencil layers. The original image appears only when the user selects "1".
+- [ ] Relighting and colour act only on the original image, together; their effect is seen in the resulting layers.
+- [ ] The stencil (cut-out, black base, layers, edges, bridges) is made all at once from that image.
+- [ ] Paint colour shown on a layer is preview only; it never changes the layer.
+- [ ] The result must not look or work like the current UI.
