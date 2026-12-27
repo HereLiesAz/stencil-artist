@@ -112,7 +112,8 @@ internal fun NewProjectScreen(
                 Hint(if (colours.isEmpty()) "None chosen: taken from the picture." else "Tap a colour to drop it.")
                 val typed = PaletteColor.parseHex(hex)
                 ColourChoices(
-                    state, fromPicture, typed ?: 0xFF000000.toInt(), hex, { hex = it },
+                    // Nothing is selected until a colour is typed: no can is this one.
+                    state, fromPicture, typed ?: 0, hex, { hex = it },
                     taken = { rgb -> colours.any { it and 0xFFFFFF == rgb and 0xFFFFFF } },
                     onPreview = {},
                     onPick = { rgb -> add(rgb); true },

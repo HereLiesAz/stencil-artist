@@ -1,6 +1,7 @@
 package com.hereliesaz.stencilartist.app
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -9,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -48,22 +50,25 @@ internal fun SplitPreview(state: StencilState, settings: PrintSettings, widthMm:
     val says = if (boards == null) "Split into $pages per sheet" else "Split into ${boards.cols} by ${boards.rows} poster boards and $pages per sheet"
     val pageInk = MaterialTheme.colorScheme.onSurfaceVariant
     val boardInk = MaterialTheme.colorScheme.onSurface
-    Canvas(
-        Modifier.fillMaxWidth().heightIn(max = 240.dp).aspectRatio((totalW / totalH).toFloat())
-            .semantics { contentDescription = says },
-    ) {
-        val scale = minOf(size.width / totalW, size.height / totalH).toFloat()
-        drawImage(art, dstOffset = IntOffset.Zero,
-            dstSize = IntSize((widthMm * scale).roundToInt(), (heightMm * scale).roundToInt()))
-        for (tile in made.grid.tiles) drawRect(
-            pageInk, Offset(tile.clip.x0.toFloat() * scale, tile.clip.y0.toFloat() * scale),
-            Size(pageW.toFloat() * scale, pageH.toFloat() * scale), style = Stroke(1.dp.toPx()),
-        )
-        boards?.cells?.forEach { cell ->
-            drawRect(
-                boardInk, Offset(cell.cut.x0.toFloat() * scale, cell.cut.y0.toFloat() * scale),
-                Size(boards.cutWidthMm.toFloat() * scale, boards.cutHeightMm.toFloat() * scale), style = Stroke(3.dp.toPx()),
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Canvas(
+            // Height first, so a tall piece is made narrower and never outgrows the panel.
+            Modifier.heightIn(max = 240.dp).aspectRatio((totalW / totalH).toFloat(), matchHeightConstraintsFirst = true)
+                .semantics { contentDescription = says },
+        ) {
+            val scale = minOf(size.width / totalW, size.height / totalH).toFloat()
+            drawImage(art, dstOffset = IntOffset.Zero,
+                dstSize = IntSize((widthMm * scale).roundToInt(), (heightMm * scale).roundToInt()))
+            for (tile in made.grid.tiles) drawRect(
+                pageInk, Offset(tile.clip.x0.toFloat() * scale, tile.clip.y0.toFloat() * scale),
+                Size(pageW.toFloat() * scale, pageH.toFloat() * scale), style = Stroke(1.dp.toPx()),
             )
+            boards?.cells?.forEach { cell ->
+                drawRect(
+                    boardInk, Offset(cell.cut.x0.toFloat() * scale, cell.cut.y0.toFloat() * scale),
+                    Size(boards.cutWidthMm.toFloat() * scale, boards.cutHeightMm.toFloat() * scale), style = Stroke(3.dp.toPx()),
+                )
+            }
         }
     }
     Hint(says + ".")

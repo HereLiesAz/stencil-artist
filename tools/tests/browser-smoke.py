@@ -235,6 +235,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         # The chosen view must survive switching tools. Actual sheet progression
         # is reachable without going to Check and must retain a complete comparison.
         click(page, "Subject tool")
+        page.wait_for_timeout(800)  # the tool row is rebuilt; a click before it settles is lost
         click(page, "Show")
         choose(page, "View: Stencil", "Paint progression")
         # Paint progression chooses sheet 1 itself.

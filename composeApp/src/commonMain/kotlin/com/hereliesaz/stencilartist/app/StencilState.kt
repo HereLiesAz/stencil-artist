@@ -1786,10 +1786,10 @@ class StencilState(
                         notes += islands(bridgePlan.sourceGuidedIslands) + " rebuilt with matching paint marks. Check each layer before cutting."
                     }
                     if (wantedManualCuts.isEmpty() && bridgePlan.unresolved > 0) {
-                        notes += islands(bridgePlan.unresolved) + " still need a bridge. Check shows where."
+                        notes += islands(bridgePlan.unresolved) + " still need a bridge. See Checks."
                     }
                     if (bridgePlan.skipped) {
-                        notes += "Above 16 layers, islands are not repaired. Check shows cut risks."
+                        notes += "Above 16 layers, islands are not repaired. See Checks for cut risks."
                     }
                     if (wantedStrokes && output.sheets.size > 16) {
                         notes += "Brush styling stops above 16 layers. The plain cuts are kept."

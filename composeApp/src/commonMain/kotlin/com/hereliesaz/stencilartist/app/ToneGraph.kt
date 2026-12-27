@@ -52,6 +52,10 @@ internal fun ToneGraph(state: StencilState) {
     fun between(rank: Int, level: Int) = level.coerceIn(
         if (rank == 0) 0 else current[rank - 1] + 1, if (rank == current.lastIndex) 255 else current[rank + 1] - 1,
     )
+    // The graph spans the tones there are to share out, not the whole scale with most of it empty.
+    val low = minOf(histogram.indexOfFirst { it > 0 }.coerceAtLeast(0), placed.first())
+    val high = maxOf(histogram.indexOfLast { it > 0 }, placed.last(), low + 1)
+    fun levelAt(x: Float, width: Int) = (low + x / width * (high - low)).roundToInt().coerceIn(0, 255)
     Canvas(
         Modifier.fillMaxWidth().height(132.dp).padding(horizontal = Space.m)
             .semantics {
@@ -62,31 +66,31 @@ internal fun ToneGraph(state: StencilState) {
                     }
                 }
             }
-            .pointerInput(state) {
+            .pointerInput(state, low, high) {
                 detectTapGestures { at ->
-                    val level = (at.x / size.width * 255).roundToInt()
+                    val level = levelAt(at.x, size.width)
                     state.setTonePeak(nearest(level), level)
                 }
             }
-            .pointerInput(state) {
+            .pointerInput(state, low, high) {
                 var rank = 0
                 detectHorizontalDragGestures(
-                    onDragStart = { rank = nearest((it.x / size.width * 255).roundToInt()) },
+                    onDragStart = { rank = nearest(levelAt(it.x, size.width)) },
                     onDragEnd = { held?.let { state.setTonePeak(it.first, it.second) } },
                     onDragCancel = { held = null },
                 ) { change, _ ->
                     change.consume()
-                    held = rank to between(rank, (change.position.x / size.width * 255).roundToInt())
+                    held = rank to between(rank, levelAt(change.position.x, size.width))
                 }
             },
     ) {
         val floor = size.height - 40.dp.toPx()
-        fun x(level: Float) = level / 255f * size.width
+        fun x(level: Float) = (level - low) / (high - low) * size.width
         // Square-rooted, so a small but real tone is not flattened by a large one.
         val top = kotlin.math.sqrt((histogram.maxOrNull() ?: 1).coerceAtLeast(1).toFloat())
         val contour = Path().apply {
             moveTo(0f, floor)
-            for (v in 0..255) lineTo(x(v.toFloat()), floor - kotlin.math.sqrt(histogram[v].toFloat()) / top * floor)
+            for (v in low..high) lineTo(x(v.toFloat()), floor - kotlin.math.sqrt(histogram[v].toFloat()) / top * floor)
             lineTo(size.width, floor)
             close()
         }

@@ -88,11 +88,11 @@ class LayerHoldTest {
                 LayerSwatches(state, listOf(Sheet(-0x1000000), Sheet(-1)), null, {}, onHold = { opened = it })
             }
         }.use { screen ->
-            screen.hold("Sheet 2 of 2") { felt.isNotEmpty() }
+            screen.hold("2, edit layer 2 colour #FFFFFF") { felt.isNotEmpty() }
             assertEquals(listOf(HapticFeedbackType.LongPress), felt)
             assertEquals(1, opened)
             felt.clear()
-            screen.hold("Sheet 2 of 2", drag = -60f) { felt.isNotEmpty() }
+            screen.hold("2, edit layer 2 colour #FFFFFF", drag = -60f) { felt.isNotEmpty() }
         }
         assertEquals(listOf(HapticFeedbackType.LongPress, HapticFeedbackType.TextHandleMove), felt)
     }
