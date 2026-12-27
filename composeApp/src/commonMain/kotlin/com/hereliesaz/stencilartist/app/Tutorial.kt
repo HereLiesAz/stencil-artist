@@ -20,18 +20,18 @@ internal enum class TutorialScreen(val id: String, val title: String, val text: 
     PROJECTS("projects", "Projects",
         "Save this version keeps a copy you can return to. Tap a saved version to open it; rename or delete it from its row."),
     SUBJECT("subject", "Subject",
-        "Work in any tool, in any order. Views and the 2 button keep the combined stencil available. " +
+        "Work in any tool, in any order. All, at the top, always brings back the whole stencil. " +
             "Erase and Restore fix the subject edge; area brushes take a whole connected region at once."),
     COLOUR("colour", "Colour",
-        "Choose how many sheets to cut and how the colours are split. Tap a swatch in the top bar to change that layer's paint."),
+        "Choose how many sheets to cut and how the colours are split. Tap a swatch at the top to see that sheet, and tap it again to change its paint."),
     LIGHT("light", "Light",
         "Aim light moves the light on any frontal view. Paint depth or protect detail with their own gestures. " +
-            "Every change updates the combined stencil; compare it with a diagnostic through Views."),
+            "Every change updates the combined stencil; Show compares it with the original."),
     EDGES("edges", "Edges",
         "Cut solid shapes or brush marks. Under Advanced, smoothing and gap closing tidy ragged edges."),
     CHECK("check", "Check",
-        "Choose Sheets, Paint progression or Cut risks in Views, then pick a sheet. Progression shows the paint " +
-            "through that sheet; red cut risks indicate islands that may need a bridge. Compare against the whole piece."),
+        "Tap a swatch at the top to see its sheet with its cut risks; red marks islands that may need a bridge. " +
+            "Paint progression and comparisons are under Show, in Diagnostics."),
     EXPORT("export", "Export",
         "Choose a format, then save or share. PNG and PDF are for printing and tracing; cutter formats go to a cutting machine."),
 }

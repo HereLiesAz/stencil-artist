@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -979,6 +980,8 @@ internal fun LayerSwatches(
     modifier: Modifier = Modifier,
     size: androidx.compose.ui.unit.Dp = 48.dp,
     reorderable: Boolean = true,
+    onTap: ((Int) -> Unit)? = null,
+    locked: Set<Int> = emptySet(),
 ) {
     val scheme = MaterialTheme.colorScheme
     val stride = with(androidx.compose.ui.platform.LocalDensity.current) { (size + Space.xs).toPx() }
@@ -1000,6 +1003,7 @@ internal fun LayerSwatches(
                     .border(if (editing == index) 3.dp else 1.dp,
                         if (editing == index) scheme.primary else scheme.outline, MaterialTheme.shapes.small)
                     .clickable(enabled = !state.busy, role = Role.Button) {
+                        if (onTap != null) return@clickable onTap(index)
                         val next = if (editing == index) null else index
                         onEdit(next)
                         if (next != null) state.ensureCatalogue()
@@ -1026,7 +1030,8 @@ internal fun LayerSwatches(
                         }
                     }
                     .semantics {
-                        contentDescription = "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}"
+                        contentDescription = if (onTap == null) "${index + 1}, edit layer ${index + 1} colour ${PaletteColor.hex(rgb)}"
+                            else "Sheet ${index + 1} of ${sheets.size}" + if (index in locked) ", locked" else ""
                         selected = editing == index
                         if (reorderable) customActions = buildList {
                             add(CustomAccessibilityAction("Remove layer ${index + 1}") { remove(); true })
@@ -1039,6 +1044,9 @@ internal fun LayerSwatches(
                 Swatch(rgb, size - 4.dp)
                 Text("${index + 1}", style = MaterialTheme.typography.labelMedium,
                     color = if (Color(rgb).isLight()) Color.Black else Color.White)
+                if (index in locked) Text("L", style = MaterialTheme.typography.labelSmall,
+                    color = if (Color(rgb).isLight()) Color.Black else Color.White,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp).clearAndSetSemantics {})
             }
         }
     }

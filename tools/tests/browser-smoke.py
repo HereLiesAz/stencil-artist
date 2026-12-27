@@ -50,14 +50,24 @@ def click(page, name, timeout=30000, last=False):
             page.wait_for_timeout(500)
 
 
-def scroll_view_choices(page):
-    """Scroll Compose's custom verticalScroll view menu with a real wheel gesture."""
-    # Compose Web's verticalScroll container is not reliably scrolled by DOM
-    # scroll_into_view_if_needed(). Hover a visible chip inside that container,
-    # then send the same wheel input a user would use to reveal lower choices.
-    control(page, "View orbit", last=True).hover()
-    page.mouse.wheel(0, 900)
-    control(page, "View paint progression", last=True).wait_for(state="visible", timeout=10000)
+def scroll_panel_to(page, name, last=False):
+    """Scroll the Show panel with a real wheel gesture until [name] is on screen.
+
+    Compose Web's verticalScroll is not reliably scrolled by DOM scroll_into_view_if_needed(), and the canvas
+    is drawn over the accessibility nodes, so the mouse is moved to a spot in the panel rather than hovered."""
+    target = control(page, name, last=last)
+    target.wait_for(state="attached", timeout=10000)
+    # Just above the tool tabs is inside the panel on a phone; beside the canvas, the right-hand column is.
+    size = page.viewport_size
+    narrow = size["width"] < 720
+    page.mouse.move(size["width"] / 2 if narrow else size["width"] - 180, size["height"] - 120)
+    for step in [150] * 30 + [-150] * 40:
+        if target.is_visible():
+            break
+        page.mouse.wheel(0, step)
+        page.wait_for_timeout(200)
+    target.wait_for(state="visible", timeout=10000)
+    page.wait_for_timeout(800)  # a click during the scroll lands where the chip was
 
 
 def wait_ready(page, timeout=120000):
@@ -199,28 +209,32 @@ def smoke(browser, url, width, height, directory, profile=False):
             click(page, f"{tool} tool")
             page.wait_for_timeout(500)
             page.screenshot(path=directory / f"{label}-tool-{tool.lower()}.png")
-        # View selection is global and must survive switching tools. Actual sheet progression
+        # The chosen view must survive switching tools. Actual sheet progression
         # is reachable without going to Check and must retain a complete comparison.
         click(page, "Subject tool")
-        # On narrow layouts, the accessible tree exposes a tray wrapper and its
-        # nested toggle with the same name. Activate the actual inner toggle.
-        views = page.get_by_role("button", name="Views", exact=True)
-        views.last.wait_for(state="visible")
-        views.last.click(force=True)
-        scroll_view_choices(page)
+        click(page, "Show")
+        click(page, "Diagnostics")
+        scroll_panel_to(page, "View paint progression", last=True)
         click(page, "View paint progression", last=True)
-        click(page, "Sheet 1 of 2")
+        # Paint progression chooses sheet 1 itself.
+        scroll_panel_to(page, "Compare views")
         click(page, "Compare views")
         click(page, "Light tool")
         expect(page.get_by_label("Combined stencil", exact=True).first).to_be_visible(timeout=10000)
         expect(page.get_by_label("Painted through sheet 1", exact=True).first).to_be_visible(timeout=10000)
         page.screenshot(path=directory / f"{label}-progression.png")
+        click(page, "Show")
+        scroll_panel_to(page, "Compare against fine source")
         click(page, "Compare against fine source")
         expect(page.get_by_label(re.compile(r"Source fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
+        scroll_panel_to(page, "Compare against fine evaluated")
         click(page, "Compare against fine evaluated")
         expect(page.get_by_label(re.compile(r"Evaluated fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
         page.screenshot(path=directory / f"{label}-fine-evidence.png")
-        click(page, "2, Stencil")
+        click(page, "Show")
+        click(page, "Show")
+        scroll_panel_to(page, "Stencil")
+        click(page, "Stencil")
         output = directory / f"{label}-composite.png"
         export_png(page).save_as(output)
         with Image.open(output) as decoded:

@@ -560,9 +560,8 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
     val stencil = state.separation
     val shown = view
     ChipRow {
-        Choice("Sheets", shown == WorkspaceView.LAYERS) { selectView(WorkspaceView.LAYERS) }
         Choice("Cut risks", shown == WorkspaceView.CUT_RISKS) {
-            selectView(WorkspaceView.CUT_RISKS)
+            selectView(if (shown == WorkspaceView.CUT_RISKS) WorkspaceView.PREVIEW else WorkspaceView.CUT_RISKS)
             if (state.shownSheet == null && stencil != null) state.show(0)
         }
     }
@@ -599,8 +598,7 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
         Hint("$prefix: mean Oklab difference ${rounded(q.meanDeltaE)}, " +
             "max ${rounded(q.maxDeltaE)}, ${q.alphaMismatch} alpha mismatches. Estimate, not a safety result.")
     }
-    // The global strip supplies sheet selection in all sheet-specific views.
-    if (!shown.usesSheet) SheetStrip(stencil.sheets, state.shownSheet, state::show, locked = state.lockedSheets)
+    // The swatches at the top choose the sheet.
     val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices }
     if (sheet != null) {
         ToggleRow("Show sheet ${sheet + 1} in combined preview", sheet !in hiddenSheets) {

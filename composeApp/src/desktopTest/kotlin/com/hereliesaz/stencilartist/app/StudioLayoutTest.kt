@@ -1,0 +1,91 @@
+package com.hereliesaz.stencilartist.app
+
+import com.hereliesaz.stencilartist.core.RgbaImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** What is on screen follows what the person is doing. */
+class StudioLayoutTest {
+    private object NoModels : ModelLoader {
+        override suspend fun load(fileName: String): Inference = error("no models in unit tests")
+    }
+
+    private object NoCatalogue : CatalogueLoader {
+        override suspend fun readBytes(fileName: String): ByteArray = error("no catalogue in unit tests")
+    }
+
+    private val job = Job()
+
+    @AfterTest
+    fun stop() = job.cancel()
+
+    private fun opened(): StencilState {
+        val colours = intArrayOf(0xFF101010.toInt(), 0xFFD02020.toInt(), 0xFF2040C0.toInt(), 0xFFF0F0F0.toInt())
+        val image = RgbaImage(64, 64, IntArray(64 * 64) { colours[(it % 64) / 32 + 2 * (it / 64 / 32)] })
+        val state = StencilState(CoroutineScope(job), SubjectIsolator(NoModels), DepthEstimator(NoModels), NoCatalogue)
+        state.open(image)
+        runBlocking { withTimeout(60_000) { while (state.busy) delay(10) } }
+        return state
+    }
+
+    @Test fun aSwatchShowsItsSheetAllShowsTheStencilAndASecondTapEditsTheColour() {
+        val s = opened()
+        val ui = StudioUi()
+        ui.tapSheet(s, 1)
+        assertEquals(WorkspaceView.LAYERS, ui.view)
+        assertEquals(1, s.shownSheet)
+        assertNull(ui.editingLayer, "showing a sheet must not arm the colour picker")
+        ui.tapSheet(s, 1)
+        assertEquals(1, ui.editingLayer)
+        assertEquals(StudioTool.COLOUR, ui.tool)
+        ui.tapSheet(s, 1)
+        assertNull(ui.editingLayer)
+        ui.tapSheet(s, null)
+        assertEquals(WorkspaceView.PREVIEW, ui.view)
+        assertNull(s.shownSheet)
+    }
+
+    @Test fun aSwatchKeepsASheetViewThatIsAlreadyOpen() {
+        val s = opened()
+        val ui = StudioUi().apply { selectView(WorkspaceView.PROGRESSION) }
+        ui.tapSheet(s, 2)
+        assertEquals(WorkspaceView.PROGRESSION, ui.view)
+        assertEquals(2, s.shownSheet)
+    }
+
+    @Test fun marksFollowTheTool() {
+        val ui = StudioUi()
+        ui.openTool(StudioTool.SUBJECT)
+        assertTrue(ui.removedShown)
+        assertFalse(ui.risksShown)
+        ui.openTool(StudioTool.CHECK)
+        assertFalse(ui.removedShown)
+        assertTrue(ui.risksShown)
+        ui.showOpen = true
+        assertFalse(ui.risksShown, "Show has only the marks chosen there")
+    }
+
+    @Test fun showHoldsTheEverydayChoicesAndFoldsAwayTheRest() {
+        val s = opened()
+        val ui = StudioUi().apply { showOpen = true }
+        Screen { BottomSheet(s, ui, androidx.compose.ui.Modifier) }.use { screen ->
+            for (name in listOf("Original", "Stencil", "Split", "Cut lines", "Bridges", "Risks")) assertTrue(screen.shows(name), name)
+            assertFalse(screen.shows("View depth"))
+            screen.press("Diagnostics")
+            assertTrue(screen.shows("View depth"))
+            screen.press("Cut lines")
+            assertEquals(0, s.shownSheet, "cut lines belong to a sheet, so one is chosen")
+        }
+        ui.openTool(StudioTool.LIGHT)
+        assertFalse(ui.showOpen, "choosing a tool shows its controls")
+    }
+}

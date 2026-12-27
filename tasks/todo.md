@@ -706,3 +706,19 @@ The user: in its current state it does not work at all. New images start on Orig
 - [ ] Diagnose why relight flattens the picture: inspect the real depth map, normals and per-pixel gain on a photograph in the running app.
 - [ ] Fix relighting of the original image, with a regression test.
 - [ ] Make Depth relight the default for new images again (`StencilState.open`).
+
+## Studio layout: controls follow what the person is doing (2026-12-27)
+
+- [x] One top bar: menu, undo, redo, Show. Sheet swatches stay at the top, one row, with All.
+- [x] Tap a swatch: that sheet. All: the stencil. Tap the shown swatch again: its colour. Remove the second strip.
+- [x] Show panel (in the tool tray's place) replaces Views, Overlays, 1 / 2 / 1/2 and Compare; specialist items under Diagnostics.
+- [x] Marks follow the tool: removed areas in Subject, light arrow in Light, cut risks in Check.
+- [x] The bottom sheet folds away on a phone.
+- [x] Tests, browser smoke, tutorial and README match.
+
+## Colours from the original (asked 2026-12-27, design not yet agreed)
+
+- [ ] Simplify the original's colours (subject only, perceptually merged) and propose the layer count from them.
+      Today `ImportDefaults.forImage` counts coarse RGB bins of the whole image, background included, and caps at 4.
+- [ ] Use those colours as the basis for paint selection.
+- [ ] Try a different colour on a layer as a preview only: cuts and layers unchanged.

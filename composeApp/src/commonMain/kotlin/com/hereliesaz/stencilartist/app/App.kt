@@ -509,23 +509,24 @@ private fun Studio(
         val trayMax = maxHeight * .42f
         Column(Modifier.fillMaxSize()) {
             TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
-            GlobalViewBar(state, ui, this@BoxWithConstraints.maxHeight * .28f)
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
                     Column(Modifier.width(360.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
                         ToolBar(ui)
-                        ToolTray(state, ui, Modifier.weight(1f).fillMaxWidth())
+                        BottomSheet(state, ui, Modifier.weight(1f).fillMaxWidth())
                     }
                 }
             } else {
                 CanvasHost(state, ui, zoomControls = false, Modifier.weight(1f).fillMaxWidth())
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                    ToolTray(state, ui, Modifier.fillMaxWidth().heightIn(max = trayMax))
+                    TrayHandle(ui)
+                    if (!ui.trayCollapsed) BottomSheet(state, ui, Modifier.fillMaxWidth().heightIn(max = trayMax))
                     ToolBar(ui)
                 }
             }
         }
+        if (ui.showOpen) PlatformBackHandler { ui.showOpen = false }
         if (menuOpen) {
             PlatformBackHandler { menuOpen = false }
             MenuSheet(
@@ -562,17 +563,13 @@ private fun TopBar(
     val sheets = state.separation?.sheets?.takeIf { state.snapped } ?: state.editablePalette.map(::Sheet)
     val gap = Arrangement.spacedBy(Space.xs)
     @Composable fun RowScope.Menu() = MenuButton(onMenu)
-    @Composable fun RowScope.Swatches() = LayerSwatches(
-        state, sheets, ui.editingLayer, { ui.openLayer(state, it) },
-        Modifier.weight(1f), size = TOUCH_MIN_DP.dp, reorderable = !state.snapped,
-    )
-    @Composable fun RowScope.Previews() {
-        val artwork = ui.view == WorkspaceView.PREVIEW
-        PreviewButton("1", "Original picture", artwork && !ui.compareCombined && ui.wipe >= 1f) { ui.selectView(WorkspaceView.PREVIEW, 1f) }
-        PreviewButton("2", "Stencil", artwork && !ui.compareCombined && ui.wipe <= 0f) { ui.showCompleteArtwork() }
-        PreviewButton("1/2", "Original and stencil side by side", artwork && !ui.compareCombined && !ui.wipeComparison && ui.wipe > 0f && ui.wipe < 1f) {
-            ui.selectView(WorkspaceView.PREVIEW, .5f)
-        }
+    @Composable fun RowScope.Swatches() {
+        val alone = state.shownSheet.takeIf { ui.view.usesSheet }
+        Choice("All", alone == null) { ui.tapSheet(state, null) }
+        LayerSwatches(
+            state, sheets, alone, {}, Modifier.weight(1f), size = TOUCH_MIN_DP.dp, reorderable = !state.snapped,
+            onTap = { ui.tapSheet(state, it) }, locked = state.lockedSheets,
+        )
     }
     @Composable fun RowScope.Status() = Text(saved, modifier = Modifier.semantics { contentDescription = saved },
         style = MaterialTheme.typography.labelSmall, maxLines = 1,
@@ -583,11 +580,12 @@ private fun TopBar(
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            // Undo and redo sit at the far right of the top row, beside the 1 / 2 / 1/2 buttons, at every width.
+            // Undo, redo and Show sit at the far right of the top row, at every width.
             Menu()
             // On a narrow screen the buttons leave the swatches no room here, so they get a row of their own.
             if (wide) { Swatches(); Status() } else Spacer(Modifier.weight(1f))
-            Previews(); Actions()
+            Actions()
+            Choice("Show", ui.showOpen) { ui.showOpen = !ui.showOpen; ui.trayCollapsed = false }
         }
         if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
             Swatches(); Status()
@@ -647,22 +645,6 @@ private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () 
         }
     }
     HeroAudit("Menu")
-}
-
-/**
- * Explicit global view selection. The numbered buttons never change the tool or selected sheet.
- */
-@Composable
-private fun RowScope.PreviewButton(number: String, name: String, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)
-            .border(if (selected) 2.dp else 1.dp, if (selected) scheme.primary else scheme.outline, CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "$number, $name"; this.selected = selected },
-        contentAlignment = Alignment.Center,
-    ) { Text(number, color = if (selected) scheme.primary else scheme.onSurface, maxLines = 1,
-        style = if (number.length > 1) MaterialTheme.typography.labelSmall else LocalTextStyle.current) }
 }
 
 /** Undo or redo as a curved arrow; its accessible name is the word. */
@@ -756,131 +738,13 @@ private const val MESSAGE_SHOWN_MS = 4_500L
 /** How long the same generation note stays quiet after it has been shown. */
 private const val MESSAGE_COOLDOWN_MS = 120_000L
 
-/**
- * Global display controls: reachable with every tool, with actual-sheet selection independent
- * of the palette editor. A diagnostic may be compared against the combined paint at any time.
- */
-@Composable
-private fun GlobalViewBar(state: StencilState, ui: StudioUi, expandedMaxHeight: androidx.compose.ui.unit.Dp) {
-    var expanded by remember { mutableStateOf(false) }
-    var overlaysExpanded by remember { mutableStateOf(false) }
-    val stencil = state.separation
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            Choice("Views", expanded) { expanded = !expanded }
-            Choice("Overlays", overlaysExpanded) { overlaysExpanded = !overlaysExpanded }
-            Text(ui.view.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            if (ui.view.frontal) {
-                Choice("Compare views", ui.compareCombined) {
-                    ui.compareCombined = !ui.compareCombined
-                    ui.comparisonView = if (ui.view == WorkspaceView.PREVIEW) WorkspaceView.ORIGINAL else WorkspaceView.PREVIEW
-                    ui.wipe = if (ui.compareCombined) .5f else 0f
-                    ui.wipeComparison = false
-                    if (ui.compareCombined) expanded = true
-                }
-            }
-        }
-        // More diagnostic choices must not consume the working canvas on small screens.
-        if (expanded || overlaysExpanded) Column(
-            Modifier.heightIn(max = expandedMaxHeight).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
-            if (expanded) {
-                if (ui.view.frontal && (ui.compareCombined || ui.wipeComparison || ui.wipe in 0.001f..0.999f)) {
-                    ChipRow {
-                        Choice("Side by side", !ui.wipeComparison) { ui.wipeComparison = false; ui.wipe = .5f }
-                        Choice("Wipe comparison", ui.wipeComparison) { ui.wipeComparison = true; ui.wipe = .5f }
-                    }
-                }
-                if (ui.compareCombined) ChipRow {
-                    for (option in WorkspaceView.entries.filter { it.frontal && it != ui.view && (!it.virtualEvidence || state.progressive) }) {
-                        Choice("Compare against " + option.label.lowercase(), ui.comparisonView == option) {
-                            ui.comparisonView = option
-                            if (option.usesSheet && state.shownSheet == null && stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
-                        }
-                    }
-                }
-                ChipRow {
-                    for (option in WorkspaceView.entries.filter { !it.virtualEvidence || state.progressive }) {
-                        Choice("View " + option.label.lowercase(), ui.view == option) {
-                            ui.selectView(option)
-                            if (option.usesSheet && state.shownSheet == null &&
-                                stencil != null && stencil.sheets.isNotEmpty()) state.show(0)
-                            expanded = false
-                        }
-                    }
-                }
-            }
-            if (overlaysExpanded) {
-                ChipRow {
-                    Choice("Cut boundaries", ui.cutOverlay) { ui.cutOverlay = !ui.cutOverlay }
-                    Choice("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay }
-                    Choice("Removed subject", ui.removedOverlay) { ui.removedOverlay = !ui.removedOverlay }
-                    Choice("Cut risk overlay", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay }
-                    Choice("Crop", ui.cropOverlay) { ui.cropOverlay = !ui.cropOverlay }
-                    Choice("Depth contours", ui.depthOverlay) { ui.depthOverlay = !ui.depthOverlay }
-                    // With the original lighting there is no light whose direction could be shown.
-                    if (guidedLight(state.flatLighting, state.lighting) != null) {
-                        Choice("Light direction", ui.lightOverlay) { ui.lightOverlay = !ui.lightOverlay }
-                    }
-                    Choice("Bridges", ui.bridgeOverlay) { ui.bridgeOverlay = !ui.bridgeOverlay }
-                    Choice("Gradient guidance", ui.gradientOverlay) { ui.gradientOverlay = !ui.gradientOverlay }
-                    Choice("Candidate difference", ui.differenceOverlay) { ui.differenceOverlay = !ui.differenceOverlay }
-                    Choice("Assess all sheets", ui.assessAllSheets) { ui.assessAllSheets = !ui.assessAllSheets }
-                }
-                if (ui.cutOverlay) ScrubField("Cut boundary opacity", "${(ui.overlayOpacity * 100).roundToInt()}%", ui.overlayOpacity, 0f..1f) { ui.overlayOpacity = it }
-                if (ui.protectOverlay) ScrubField("Protection opacity", "${(ui.protectOpacity * 100).roundToInt()}%", ui.protectOpacity, 0f..1f) { ui.protectOpacity = it }
-                if (ui.removedOverlay) ScrubField("Removed subject opacity", "${(ui.removedOpacity * 100).roundToInt()}%", ui.removedOpacity, 0f..1f) { ui.removedOpacity = it }
-                if (ui.cropOverlay) ScrubField("Crop overlay opacity", "${(ui.cropOpacity * 100).roundToInt()}%", ui.cropOpacity, 0f..1f) { ui.cropOpacity = it }
-                if (ui.depthOverlay) ScrubField("Depth contour opacity", "${(ui.depthOpacity * 100).roundToInt()}%", ui.depthOpacity, 0f..1f) { ui.depthOpacity = it }
-                if (ui.lightOverlay && guidedLight(state.flatLighting, state.lighting) != null) ScrubField("Light guide opacity", "${(ui.lightOpacity * 100).roundToInt()}%", ui.lightOpacity, 0f..1f) { ui.lightOpacity = it }
-                if (ui.bridgeOverlay) ScrubField("Bridge overlay opacity", "${(ui.bridgeOpacity * 100).roundToInt()}%", ui.bridgeOpacity, 0f..1f) { ui.bridgeOpacity = it }
-                if (ui.gradientOverlay) ScrubField("Gradient overlay opacity", "${(ui.gradientOpacity * 100).roundToInt()}%", ui.gradientOpacity, 0f..1f) { ui.gradientOpacity = it }
-                if (ui.differenceOverlay) ScrubField("Difference overlay opacity", "${(ui.differenceOpacity * 100).roundToInt()}%", ui.differenceOpacity, 0f..1f) { ui.differenceOpacity = it }
-                if (ui.riskOverlay) {
-                    ScrubField("Cut risk opacity", "${(ui.riskOpacity * 100).roundToInt()}%", ui.riskOpacity, 0f..1f) { ui.riskOpacity = it }
-                    val assessment = ui.currentInspection(ui.inspectionRequest(state))
-                    Text(when {
-                        state.shownSheet == null -> "Choose a sheet for risk assessment."
-                        assessment == null -> "Selected sheet risks not yet assessed."
-                        assessment.isFailure -> "Selected sheet risk assessment failed."
-                        else -> "Selected sheet: yellow caution, red danger."
-                    }, style = MaterialTheme.typography.labelSmall)
-                }
-                if (ui.assessAllSheets) {
-                    val all = ui.currentAggregateInspection(ui.aggregateInspectionRequest(state))
-                    Text(when {
-                        all == null -> "All-sheet risks not yet assessed."
-                        all.isFailure -> "All-sheet risk assessment failed."
-                        else -> {
-                            val summary = all.getOrThrow()
-                            "All sheets: ${summary.looseIslands} loose islands, ${summary.weakIslands} weakly held, " +
-                                "${summary.fineCuts} fine openings, ${summary.narrowStockPixels} narrow-stock pixels. Estimates only."
-                        }
-                    }, style = MaterialTheme.typography.labelSmall)
-                }
-                if (ui.bridgeOverlay) Text("Bridges: blue concealed, orange exposed, red weak. Estimates, not material guarantees.",
-                    style = MaterialTheme.typography.labelSmall)
-                if (ui.gradientOverlay) Text("Gradient arrows point towards the unpainted tail; guidance only, never a cut.",
-                    style = MaterialTheme.typography.labelSmall)
-                if (ui.differenceOverlay) Text("Difference: transparent where candidate and reference agree; tint marks divergence.",
-                    style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        if (stencil != null && (ui.view.usesSheet || (ui.compareCombined && ui.comparisonView.usesSheet) || ui.cutOverlay || ui.riskOverlay)) {
-            SheetStrip(stencil.sheets, state.shownSheet, state::show, alwaysScroll = true, locked = state.lockedSheets)
-        }
-    }
-}
-
 /** The five tools as a row of tabs. */
 @Composable
 private fun ToolBar(ui: StudioUi) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         for (tool in StudioTool.entries) {
-            val chosen = ui.tool == tool
+            val chosen = ui.tool == tool && !ui.showOpen
             Box(
                 Modifier.weight(1f).touchTarget().clip(MaterialTheme.shapes.small)
                     .background(if (chosen) scheme.primary else Color.Transparent)
@@ -1229,8 +1093,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             argbToImageBitmap(IntArray(mask.size) { if (mask[it]) 0xFFFFD070.toInt() else 0 }, source.width, source.height)
         } else null
     }
-    val removedOverlay = remember(source, state.automaticMask, ui.maskDraft, state.removeBackground, ui.removedOverlay) {
-        if (ui.removedOverlay && state.removeBackground) state.automaticMask?.let { automatic ->
+    val removedOverlay = remember(source, state.automaticMask, ui.maskDraft, state.removeBackground, ui.removedShown) {
+        if (ui.removedShown && state.removeBackground) state.automaticMask?.let { automatic ->
             val corrected = MaskCorrections.apply(source, automatic, ui.maskDraft).image
             argbToImageBitmap(IntArray(source.pixels.size) { i ->
                 if (source.pixels[i] ushr 24 > 0 && corrected.pixels[i] ushr 24 == 0) 0xFFFF1830.toInt() else 0
@@ -1251,8 +1115,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         }
     }
     val riskImage = ui.currentInspection(inspectionRequest)?.getOrNull()?.image
-    val riskOverlay = remember(source, riskImage, frame, ui.riskOverlay) {
-        if (ui.riskOverlay && riskImage != null) {
+    val riskOverlay = remember(source, riskImage, frame, ui.risksShown) {
+        if (ui.risksShown && riskImage != null) {
             val transparent = RgbaImage(riskImage.width, riskImage.height, IntArray(riskImage.pixels.size) { i ->
                 val color = riskImage.pixels[i]
                 if (color == StencilInspection.OPENING || color == StencilInspection.SAFE) 0 else color
@@ -1318,7 +1182,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     LaunchedEffect(ui.lightPoke) { if (ui.lightPoke > 0) { adjusting = true; delay(900); adjusting = false } }
     val guided = guidedLight(state.flatLighting, state.lighting)
     // The guide can also be a persistent, view-only overlay, independent of the light gesture.
-    val guideOn = frontal && guided != null && (ui.lightOverlay ||
+    val guideOn = frontal && guided != null && (ui.lightOverlay || ui.tool == StudioTool.LIGHT ||
         (gesture is CanvasGesture.PlaceLight && lightGuideVisible(adjusting, state.updating)))
     val guideAlpha by animateFloatAsState(if (guideOn) ui.lightOpacity else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
     // Each image opens where it was last left: its whole picture the first time.
@@ -1383,21 +1247,6 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 Modifier.matchParentSize(), guideAlpha, guided.beamWidth, guided.beamHeight, width, height, ui.activeCanvasView,
                 clipLeftFraction = if (before != null) fraction else 0f)
         }
-        if ((!compare || before == null || ui.comparisonView != WorkspaceView.PREVIEW || ui.wipeComparison) && (shown != WorkspaceView.PREVIEW || compare || ui.wipe >= 1f || activeDraft != null || hidden.isNotEmpty() || overlays.isNotEmpty())) {
-            // Keep the complete artwork present without replacing the selected diagnostic or tool.
-            if (reference != null) Column(
-                Modifier.align(Alignment.BottomStart).padding(Space.xs).width(112.dp)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = .95f), MaterialTheme.shapes.small)
-                    .clickable(role = Role.Button) { ui.selectView(WorkspaceView.PREVIEW) }
-                    .semantics { contentDescription = "Show combined stencil" }
-                    .padding(Space.xs),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Image(reference, contentDescription = null, modifier = Modifier.fillMaxWidth().height(80.dp), contentScale = ContentScale.Fit)
-                Text(referenceLabel, style = MaterialTheme.typography.labelSmall)
-            }
-        }
-
         if (restoreOverlay != null) PaneLabel("Faint source · restoration reference", Modifier.align(Alignment.BottomCenter))
         CanvasStatus(state, ui, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, resultBounds, Modifier.align(Alignment.BottomEnd).padding(Space.s))
@@ -1615,7 +1464,15 @@ internal class StudioUi {
     /** Null inspects points; true opens cuts; false retains stock. */
     var cutBrushOpen: Boolean? by mutableStateOf(null)
     var cutRadius by mutableStateOf(3f)
-    var removedOverlay by mutableStateOf(false)
+    var removedOverlay by mutableStateOf(true)
+    /** The Show panel stands where the tool's controls do. */
+    var showOpen by mutableStateOf(false)
+    var diagnosticsOpen by mutableStateOf(false)
+    /** The bottom sheet folded away, to give the picture its room. */
+    var trayCollapsed by mutableStateOf(false)
+    /** Marks follow the task: removed areas while choosing the subject, cut risks while checking. */
+    val removedShown: Boolean get() = removedOverlay && tool == StudioTool.SUBJECT && !showOpen
+    val risksShown: Boolean get() = riskOverlay || (tool == StudioTool.CHECK && !showOpen)
     var riskOverlay by mutableStateOf(false)
     var protectOverlay by mutableStateOf(false)
     /** Additional aligned, read-only diagnostics. Each has its own visibility and opacity. */
@@ -1627,7 +1484,7 @@ internal class StudioUi {
     var differenceOverlay by mutableStateOf(false)
     var overlayOpacity by mutableStateOf(.7f)
     var protectOpacity by mutableStateOf(.7f)
-    var removedOpacity by mutableStateOf(.7f)
+    var removedOpacity by mutableStateOf(.35f)
     var riskOpacity by mutableStateOf(.7f)
     var cropOpacity by mutableStateOf(.7f)
     var depthOpacity by mutableStateOf(.7f)
@@ -1671,7 +1528,7 @@ internal class StudioUi {
 
     /** Nothing is assessed while an authored change is pending; a stale heatmap is not a safety result. */
     fun inspectionRequest(state: StencilState): InspectionRequest? {
-        if ((view != WorkspaceView.CUT_RISKS && !(compareCombined && comparisonView == WorkspaceView.CUT_RISKS) && !riskOverlay) || state.busy || pendingArtDrafts(state)) return null
+        if ((view != WorkspaceView.CUT_RISKS && !(compareCombined && comparisonView == WorkspaceView.CUT_RISKS) && !risksShown) || state.busy || pendingArtDrafts(state)) return null
         val stencil = state.separation ?: return null
         val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices } ?: return null
         return InspectionRequest(stencil, sheet, printWidthMm, safeBridgeWidthMm)
@@ -1729,8 +1586,25 @@ internal class StudioUi {
         if (state.snapped) state.show(layer)
     }
 
+    /**
+     * A tap on the top row. A sheet's swatch shows that sheet, All shows the stencil, and a tap on the swatch
+     * already shown opens its colour (a second one closes it).
+     */
+    fun tapSheet(state: StencilState, sheet: Int?) {
+        if (sheet != null && view.usesSheet && state.shownSheet == sheet) {
+            openLayer(state, if (editingLayer == sheet) null else sheet)
+            if (editingLayer != null) state.ensureCatalogue()
+            return
+        }
+        editingLayer = null
+        state.show(sheet)
+        if (sheet == null) showCompleteArtwork() else if (!view.usesSheet) selectView(WorkspaceView.LAYERS)
+    }
+
     /** Changing tools never changes the selected picture, layer, comparison or zoom. */
     fun openTool(next: StudioTool) {
+        showOpen = false
+        trayCollapsed = false
         step = next.step
         paletteDraft = null
     }
@@ -1749,7 +1623,8 @@ internal class StudioUi {
         maskDraft = emptyList(); depthDraft = DepthEdits(); protectDraft = emptyList(); protecting = false; protectErase = false
         depthEditing = false; cropping = false; editingLayer = null; paletteDraft = null
         hiddenSheets = emptySet(); inspectedPoint = null
-        cutBrushOpen = null; removedOverlay = false; riskOverlay = false
+        cutBrushOpen = null; removedOverlay = true; riskOverlay = false
+        showOpen = false; trayCollapsed = false
         resetDiagnosticOverlays()
         protectRadius = protectBrushFor(image)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
@@ -1786,7 +1661,8 @@ internal class StudioUi {
         depthEditing = tool == StudioTool.LIGHT && saved.view in DEPTH_VIEWS
         protecting = false; cropping = false; editingLayer = null; paletteDraft = null
         hiddenSheets = emptySet(); inspectedPoint = null
-        cutBrushOpen = null; removedOverlay = false; riskOverlay = false
+        cutBrushOpen = null; removedOverlay = true; riskOverlay = false
+        showOpen = false; trayCollapsed = false
         resetDiagnosticOverlays()
         maskDraft = saved.maskDraft
         depthDraft = saved.depthDraft
