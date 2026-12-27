@@ -72,8 +72,9 @@ import org.jetbrains.compose.resources.Font
  * the grammar, the violation policy, the font and the act/gate vocabulary each live in one place.
  *
  * Hierarchy per screen (the registry is per surface):
- *   Hero    exactly one: "Export" in the studio's menu (audited while the menu is open); "Open image" on the
- *           empty screen and in the projects gallery. It is the only control drawn in the accent colour.
+ *   Hero    exactly one: the predicted next move in the studio (see predictNext), above the dabs or, with the
+ *           ring open, on it; "Open image" on the empty screen and in the projects gallery. It is the only
+ *           control drawn in the accent colour.
  *   Primary at most two (ConveySystem is given maxPrimaryWeight = 2): the export sheet's Save.
  *   Everything else is Secondary (SecondaryAction, TextAction) and is left undeclared; chips are ConveyChip.
  * Undoable destruction (deleting a saved version, removing a can) goes through ConveyReversal, and an

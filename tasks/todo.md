@@ -748,3 +748,14 @@ gets everything but needs 7.5 GB.
 - [ ] The stencil (cut-out, black base, layers, edges, bridges) is made all at once from that image.
 - [ ] Paint colour shown on a layer is preview only; it never changes the layer.
 - [ ] The result must not look or work like the current UI.
+
+## Ring studio, 2026-12-27 (built)
+
+- [x] Stencil fills the screen; "1" shows the original; round layer dabs
+- [x] Hold the picture or Menu: ring in fixed order; what needs a stencil is absent until there is one
+- [x] Predicted next move is the one Hero, above the dabs and in the ring (`NextStep.kt`)
+- [x] Controls open beside the picture; with none open a drag only moves it
+- [x] Convey notices replace the tutorial dialog and toasts; Undo, Redo, All are absent until they apply
+- [x] Unit, desktop, Wasm, Android build and lint; browser smoke at 1280x900 and 390x844
+- [ ] Tried on a physical phone
+- [ ] Gestures from the mockup (drag for light, two-finger detail, two-finger undo), finish rail, in-place erase undo, shown-once gesture demos
