@@ -49,7 +49,8 @@ class PaintPlanTest {
         val layers = PaintPlan.layersFor(PaintMode.PICK_FOR_ME, catalogue, image, 4, emptySet(), emptyList())
         assertEquals(4, layers.size)
         assertEquals(4, layers.map { it.color }.toSet().size, "no two layers are the same colour")
-        assertTrue(layers.all { it.distance < 0.1 }, "each of the image's four colours has a near can")
+        assertEquals(listOf(catalogue.named("Black")), layers.first().cans, "the base is black, whatever the picture")
+        assertTrue(layers.drop(1).all { it.distance < 0.1 }, "the other three colours each have a near can")
 
         // Only Loop Colors: Montana's pink and moss are not allowed, so the layers are Loop's cans.
         val loop = PaintPlan.layersFor(PaintMode.PICK_FOR_ME, catalogue, image, 3, setOf("Loop Colors"), emptyList())
