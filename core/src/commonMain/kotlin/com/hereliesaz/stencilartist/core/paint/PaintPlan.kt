@@ -72,12 +72,7 @@ object PaintPlan {
         PaintMode.FREE -> emptyList()
         PaintMode.PICK_FOR_ME ->
             if (image == null) emptyList()
-            else {
-                // The base is black whatever the picture's darkest colour is; the other cans match the picture.
-                val found = ColorSeparator.separate(image, ColorParams(sheets = pickCount.coerceIn(1, ColorParams.MAX_SHEETS)))
-                val targets = found?.separation?.withBlackBase()?.sheets?.map { it.color }.orEmpty()
-                catalogue.bestCans(targets, allowed)
-            }
+            else catalogue.pickFor(image, pickCount.coerceIn(1, ColorParams.MAX_SHEETS), allowed)
         PaintMode.MY_CANS -> Selection(chosen).distinctColours().take(ColorParams.MAX_SHEETS)
     }
 
@@ -87,8 +82,7 @@ object PaintPlan {
      */
     fun paramsFor(base: ColorParams, layers: List<PaintLayer>): ColorParams {
         require(layers.isNotEmpty()) { "a stencil needs at least one layer" }
-        // Cans are matched, not placed by hand, so the chosen paint order applies to them.
-        return base.copy(sheets = layers.size, colors = layers.map { it.color }, keepColorOrder = false)
+        return base.copy(sheets = layers.size, colors = layers.map { it.color })
     }
 
     /**

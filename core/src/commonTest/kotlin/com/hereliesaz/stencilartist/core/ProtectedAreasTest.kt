@@ -79,15 +79,6 @@ class ProtectedAreasTest {
         assertTrue(spared.index[centre] != spared.index[0], "protected, the block keeps its own sheet")
     }
 
-    @Test fun oneStrayDepthValueDoesNotHideARealEdge() {
-        val n = 20
-        val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })
-        val depth = FloatArray(n * n) { if (it % n < 10) .3f else .44f }
-        depth[0] = 0f; depth[n * n - 1] = 1f
-        val edge = assertNotNull(ProtectedAreas.depthEdges(image, depth))
-        assertTrue(edge[5 * n + 9] && edge[5 * n + 10], "the step is measured against the subject's spread, not the outliers'")
-    }
-
     @Test fun aDepthJumpIsAnEdgeTheLayersKeep() {
         val n = 20
         val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })
@@ -97,18 +88,5 @@ class ProtectedAreasTest {
         assertFalse(edge[0] || edge[n - 1], "far from the jump nothing is kept")
         assertNull(ProtectedAreas.depthEdges(image, FloatArray(n * n) { (it % n) / 400f }), "a gentle slope has no edge")
         assertNull(ProtectedAreas.depthEdges(image, FloatArray(n * n) { .5f }), "flat has none")
-    }
-
-    @Test
-    fun aNearObjectUnderTwoPercentOfTheSubjectStillHasEdges() {
-        val n = 40
-        val image = RgbaImage(n, n, IntArray(n * n) { 0xFF808080.toInt() })
-        // 25 pixels of 1600.
-        val depth = FloatArray(n * n) { if (it % n in 10..14 && it / n in 10..14) .9f else .2f }
-        val edge = assertNotNull(ProtectedAreas.depthEdges(image, depth))
-        assertTrue(edge[12 * n + 9] && edge[12 * n + 10] && edge[9 * n + 12] && edge[10 * n + 12])
-        assertFalse(edge[0] || edge[12 * n + 12])
-        val stray = FloatArray(n * n) { if (it == 12 * n + 12) .9f else .2f }
-        assertNull(ProtectedAreas.depthEdges(image, stray), "one stray value is not an edge")
     }
 }

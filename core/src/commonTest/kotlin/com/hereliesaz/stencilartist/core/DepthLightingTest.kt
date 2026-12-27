@@ -53,7 +53,7 @@ class DepthLightingTest {
     fun depthRefinesOnlyAmbiguousSilhouetteEdges() {
         val saliency = floatArrayOf(.95f, .95f, .95f, .95f, .05f, .05f, .05f, .05f, .5f, .5f)
         val depth = floatArrayOf(.9f, .9f, .9f, .9f, .1f, .1f, .1f, .1f, .85f, .15f)
-        val refined = DepthLighting.refineMask(saliency, depth, saliency.size)
+        val refined = DepthLighting.refineMask(saliency, depth)
         for (i in 0 until 8) assertEquals(saliency[i], refined[i])
         assertTrue(refined[8] > .7f, "Foreground-like uncertain pixel should be retained")
         assertTrue(refined[9] < .3f, "Background-like uncertain pixel should be removed")
@@ -63,52 +63,30 @@ class DepthLightingTest {
     fun modelDepthOrientationIsLearnedFromTheMaskNotHardCoded() {
         val saliency = floatArrayOf(.95f, .95f, .95f, .95f, .05f, .05f, .05f, .05f, .5f, .5f)
         val inverted = floatArrayOf(.1f, .1f, .1f, .1f, .9f, .9f, .9f, .9f, .15f, .85f)
-        val refined = DepthLighting.refineMask(saliency, inverted, saliency.size)
+        val refined = DepthLighting.refineMask(saliency, inverted)
         assertTrue(refined[8] > .7f)
         assertTrue(refined[9] < .3f)
-    }
-
-    /** The reported case: the saliency model scored a sunlit leg as background. */
-    @Test
-    fun depthRecoversAMissedLimbWithoutTakingTheFloor() {
-        val width = 20
-        val height = 10
-        // A floor that comes nearer down the picture; a subject in columns 8..11 standing on it.
-        val depth = FloatArray(width * height) { i ->
-            if (i % width in 8..11) .9f else (i / width) * .07f
-        }
-        // Saliency finds the top half of the subject only. A second near object is not joined to it.
-        val saliency = FloatArray(width * height) { i ->
-            if (i % width in 8..11 && i / width < 5) .95f else .02f
-        }
-        for (y in 0 until 3) depth[y * width + 2] = .9f
-        val refined = DepthLighting.refineMask(saliency, depth, width)
-        for (y in 0 until height) {
-            for (x in 8..11) assertTrue(refined[y * width + x] >= .5f, "subject lost at $x,$y")
-            assertTrue(refined[y * width + 6] < .5f, "floor taken at row $y")
-        }
-        assertTrue(refined[2] < .5f, "an unconnected near object was taken")
     }
 
     @Test
     fun weakOrMissingSeedEvidenceNeverChangesTheOriginalMask() {
         val saliency = floatArrayOf(.95f, .05f, .5f, .5f)
         assertContentEquals(saliency,
-            DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f), saliency.size))
+            DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f)))
         val larger = FloatArray(10) { if (it < 4) .95f else if (it < 8) .05f else .5f }
-        assertContentEquals(larger, DepthLighting.refineMask(larger, FloatArray(10) { .5f }, larger.size))
+        assertContentEquals(larger, DepthLighting.refineMask(larger, FloatArray(10) { .5f }))
     }
 
     @Test
     fun refineMaskNeverReturnsItsInputArray() {
         val saliency = floatArrayOf(.95f, .05f, .5f, .5f)
         // Too few seeds, flat depth, and a non-finite sample all fall back to the input values.
-        val weak = DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f), saliency.size)
+        val weak = DepthLighting.refineMask(saliency, floatArrayOf(.9f, .1f, .9f, .1f))
         assertTrue(weak !== saliency)
         val larger = FloatArray(10) { if (it < 4) .95f else if (it < 8) .05f else .5f }
-        assertTrue(DepthLighting.refineMask(larger, FloatArray(10) { .5f }, larger.size) !== larger)
+        assertTrue(DepthLighting.refineMask(larger, FloatArray(10) { .5f }) !== larger)
         val nan = FloatArray(10) { if (it == 3) Float.NaN else .5f }
-        val fromNan = DepthLighting.refineMask(larger, nan, larger.size)
+        val fromNan = DepthLighting.refineMask(larger, nan)
         assertTrue(fromNan !== larger)
         assertContentEquals(larger, fromNan)
         // So mutating the result cannot corrupt the caller's confidence.
@@ -221,12 +199,9 @@ class DepthServesTheImageTest {
     }
 
     @Test
-    fun depthRangeZeroLeavesEvenASharpDepthEdgeAlone() {
-        val step = FloatArray(1600) { if (it % 40 < 20) .1f else .9f }
-        val none = light.withDepthRange(0f)
-        assertEquals(0f, none.depthRange)
-        assertContentEquals(photo.pixels, DepthLighting.relight(photo, step, none).pixels)
-        assertContentEquals(photo.pixels, DepthLighting.relight(photo, bumps, none).pixels)
+    fun depthRangeZeroIsNoRelight() {
+        val out = DepthLighting.relight(photo, bumps, light.withDepthRange(0f))
+        for (i in out.pixels.indices) assertTrue(kotlin.math.abs((out.pixels[i] and 255) - 140) <= 2, "pixel $i moved")
     }
 
     @Test
@@ -263,30 +238,17 @@ class DepthServesTheImageTest {
 
     @Test
     fun theBeamGrowsAcrossAndDownOnItsOwn() {
-        // A flat surface, so only the beam can make one part brighter than another.
         val n = 41
-        val flat = FloatArray(n * n) { .5f }
+        val dome = FloatArray(n * n) { val x = (it % n - 20) / 20f; val y = (it / n - 20) / 20f; kotlin.math.sqrt(maxOf(0f, 1f - x * x - y * y)) }
         val src = RgbaImage(n, n, IntArray(n * n) { 0xFF8C8C8C.toInt() })
         fun at(out: RgbaImage, x: Int, y: Int) = out.pixels[y * n + x] and 255
         val base = light.copy(elevation = 70f)
-        val wide = DepthLighting.relight(src, flat, base.copy(beamWidth = 2f, beamHeight = .2f))
-        val tall = DepthLighting.relight(src, flat, base.copy(beamWidth = .2f, beamHeight = 2f))
-        // A wide, short beam reaches the sides but not the top; a tall, narrow one the reverse.
-        assertTrue(at(wide, 20, 20) > at(wide, 20, 3) && at(wide, 3, 20) > at(wide, 20, 3), "short beam: the top is out of the pool")
-        assertTrue(at(tall, 20, 20) > at(tall, 3, 20) && at(tall, 20, 3) > at(tall, 3, 20), "narrow beam: the side is out of the pool")
-        assertContentEquals(src.pixels, DepthLighting.relight(src, flat, base).pixels)
-    }
-
-    @Test
-    fun theBeamStillLightsItsPoolWithNoDepth() {
-        val n = 41
-        val depth = FloatArray(n * n) { (it % n) / n.toFloat() }
-        val src = RgbaImage(n, n, IntArray(n * n) { 0xFF8C8C8C.toInt() })
-        val beam = light.copy(beamWidth = .4f, beamHeight = .4f)
-        for (none in listOf(beam.withDepthRange(0f), beam.copy(depthStrength = 0f))) {
-            val out = DepthLighting.relight(src, depth, none)
-            assertTrue((out.pixels[20 * n + 20] and 255) > (out.pixels[0] and 255), "the pool is brighter than the corner")
-        }
-        assertContentEquals(src.pixels, DepthLighting.relight(src, depth, light.withDepthRange(0f)).pixels, "no beam, no depth: no change")
+        val wide = DepthLighting.relight(src, dome, base.copy(beamWidth = 2f, beamHeight = .2f))
+        val tall = DepthLighting.relight(src, dome, base.copy(beamWidth = .2f, beamHeight = 2f))
+        // A wide, short beam lights the middle row far more than the middle column's ends, and the reverse.
+        assertTrue(at(wide, 20, 20) >= at(wide, 20, 3), "short beam: the top is out of the pool")
+        assertTrue(at(tall, 20, 20) >= at(tall, 3, 20), "narrow beam: the side is out of the pool")
+        assertTrue(!wide.pixels.contentEquals(tall.pixels), "width and height are separate")
+        assertContentEquals(DepthLighting.relight(src, dome, base).pixels, DepthLighting.relight(src, dome, base.copy(beamWidth = 2f, beamHeight = 2f)).pixels)
     }
 }

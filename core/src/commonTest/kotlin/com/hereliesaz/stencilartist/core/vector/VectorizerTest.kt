@@ -93,7 +93,7 @@ class VectorizerTest {
     }
 
     @Test
-    fun specksBelowMinAreaAreGoneAndDefaultsKeepCorners() {
+    fun specksBelowMinAreaAreGoneAndDefaultsGiveCurves() {
         val w = 30
         val h = 20
         val index = IntArray(w * h) { Separation.NONE }
@@ -103,20 +103,7 @@ class VectorizerTest {
         assertEquals(2, Vectorizer.vectorize(s, options = exact).sheets[0].shapes.size)
         val d = Vectorizer.vectorize(s)
         assertEquals(1, d.sheets[0].shapes.size)
-        assertEquals(
-            setOf(Point(5.0, 5.0), Point(21.0, 5.0), Point(21.0, 15.0), Point(5.0, 15.0)),
-            d.sheets[0].shapes[0].outer.points.toSet(), "a rectangle keeps its four corners",
-        )
-    }
-
-    @Test
-    fun theDefaultCutOfARectangleAgainstTheFrameIsTheRectangle() {
-        val w = 20
-        val h = 20
-        val index = IntArray(w * h) { if (it % w < 10 && it / w < 10) 0 else Separation.NONE }
-        val s = Separation(w, h, listOf(Sheet(0xFF336699.toInt())), index)
-        val d = Vectorizer.vectorize(s)
-        assertContentEquals(s.mask(0), rasterize(d.sheets[0].shapes, w, h))
+        assertEquals(8, d.sheets[0].shapes[0].outer.points.size, "a rectangle with its four corners cut")
     }
 
     @Test

@@ -2,7 +2,7 @@ package com.hereliesaz.stencilartist.core
 
 /** Which end of the tonal range is the base sheet, the one covering the whole subject. */
 enum class Base {
-    /** A black base whatever the picture: the same as [DARK]. Only [LIGHT] changes that. */
+    /** Decide from the image ([Tones.isDarkByArea]). */
     AUTO,
 
     /** Black base; lighter tones are laid over it. */
@@ -63,8 +63,8 @@ class TonalResult(val separation: Separation, val dark: Boolean, val evidence: V
  * its limit of three sheets.
  *
  * The brightness of the image (V of HSV) is simplified with a median filter and split into as many
- * tones as there are sheets ([Tones.thresholds]). The base is black unless [Base.LIGHT] is chosen;
- * it is the sheet that covers the whole subject. Every
+ * tones as there are sheets ([Tones.thresholds]). The image is judged dark or light
+ * ([Tones.isDarkByArea]), which picks the base: the sheet that covers the whole subject. Every
  * further sheet covers its own tone and everything beyond it, and has its edge closed so it can be
  * cut. The sheets are meant to be sprayed in order, each over the last ([Coverage.OVERPAINT]).
  *
@@ -111,7 +111,7 @@ object TonalSeparator {
         for (i in thresholds.indices) thresholds[i] = (thresholds[i] + params.bias).coerceIn(0, 255)
 
         val dark = when (params.base) {
-            Base.AUTO -> true
+            Base.AUTO -> Tones.isDarkByArea(Subject.lumaHistogram(image))
             Base.DARK -> true
             Base.LIGHT -> false
         }

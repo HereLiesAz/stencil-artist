@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import com.hereliesaz.stencilartist.core.ColorOrder
 import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.ColorSeparator
 import com.hereliesaz.stencilartist.core.CropRect
@@ -64,8 +63,6 @@ enum class SeparationMode { TONE, COLOUR }
 
 /** Nominal retained-stock connection requested from the island planner, in working pixels. */
 internal const val NOMINAL_BRIDGE_PIXELS = 2
-
-private const val OLD_DEFAULT_MATTE_MIX = .65f
 
 /**
  * Everything the screen shows, and the one place it changes. The stencil is re-made whenever the
@@ -196,9 +193,6 @@ class StencilState(
         private set
     private var pictureColoursSource: RgbaImage? = null
 
-    /** A newly opened picture's colours decide its layer count, until someone asks for a count. */
-    private var countFromPicture = false
-
     /** Whether a tried colour has been kept on the made sheets, which the palette slots do not show. */
     val hasKeptColours: Boolean get() = lateColours.isNotEmpty()
 
@@ -323,7 +317,6 @@ class StencilState(
     fun choosePickCount(count: Int) {
         val next = count.coerceIn(1, pickMax)
         if (next == pickCount) return
-        countFromPicture = false
         if (snapped && paintMode == PaintMode.PICK_FOR_ME && refuseRepaint()) return
         pickCount = next
         store.put(KEY_PICK, next.toString())
@@ -502,12 +495,9 @@ class StencilState(
     var lighting: LightingParams by mutableStateOf(LightingParams())
         private set
 
-    /**
-     * Separate flat-mode settings retain their own defaults and do not overwrite scene lights. Matte mix starts at 0:
-     * the light falls on the picture's own pixels. Mixing them toward white first erases blacks and features.
-     */
+    /** Separate flat-mode settings retain their own defaults and do not overwrite scene lights. */
     var flatLighting: LightingParams by mutableStateOf(LightingParams(elevation = 35f, intensity = 1f,
-        ambient = .18f))
+        ambient = .18f, flatMatteMix = .65f))
         private set
 
     /** One assumed photographic light, shared by both textured lighting modes. */
@@ -814,7 +804,6 @@ class StencilState(
 
     /** Restore validated authoring state before starting exactly one new generation. */
     internal fun restoreCheckpoint(saved: StencilSnapshot, widthMm: Double = printWidthMm) {
-        countFromPicture = false
         require(widthMm.isFinite() && widthMm > 0.0)
         printWidthMm = widthMm
         if (source !== saved.source) {
@@ -841,8 +830,7 @@ class StencilState(
         removeBackground = saved.removeBackground
         depthAssistedBackground = saved.depthAssistedBackground
         lighting = saved.lighting
-        // Work saved under the old default carries its 65% matte mix; nobody chose it, and it washes the picture out.
-        flatLighting = saved.flatLighting.let { if (it.flatMatteMix == OLD_DEFAULT_MATTE_MIX) it.copy(flatMatteMix = 0f) else it }
+        flatLighting = saved.flatLighting
         originalLightCompensation = saved.originalLightCompensation
         sourceAdjustments = saved.sourceAdjustments
         preparedAdjustments = saved.preparedAdjustments
@@ -931,7 +919,6 @@ class StencilState(
         val next = look.applyTo(lookSettings)
         if (next.sheets < sheetCount && dropsLocked(next.sheets)) return
         if (next.mode != mode && refuseRepaint()) return
-        countFromPicture = false
         mode = next.mode
         val colors = customPalette?.let { PaletteColor.resize(it, next.sheets) }
         when (next.mode) {
@@ -976,7 +963,6 @@ class StencilState(
         cacheStats.reset()
         source = image
         progressive = true
-        countFromPicture = customPalette == null
         pictureColours = emptyList()
         pictureColoursSource = null
         regionPaintConstraints = emptyList()
@@ -999,10 +985,9 @@ class StencilState(
         viewProcessedImage = false
         shownSheet = null
         message = null
-        // STOPGAP: depth relight does not work yet, so a newly opened image keeps its own light and relight
-        // is opt-in under Light. Restore relight as the default once it works (tasks/todo.md).
+        // A newly opened image defaults to depth relight (flat mode); Original stays selectable.
         // Restored workspaces go through restoreCheckpoint and keep exactly what was saved.
-        flatLighting = flatLighting.copy(enabled = false)
+        flatLighting = flatLighting.copy(enabled = true)
         lighting = lighting.copy(enabled = false)
         // Sensible defaults from the image itself: as many layers as a flat image has colours (up to four)
         // and auto levels for a photograph. A locked palette or cans keep their own count.
@@ -1011,9 +996,9 @@ class StencilState(
             SeparationMode.TONE -> toneParams = toneParams.copy(sheets = plan.sheets)
             SeparationMode.COLOUR -> colorParams = colorParams.copy(sheets = plan.sheets)
         }
-        // Filter sizes follow each new image's size, in both modes, so switching mode keeps the detail.
-        toneParams = toneParams.copy(smoothing = plan.smoothing, closing = plan.closing)
-        colorParams = colorParams.copy(smoothing = plan.smoothing, closing = plan.closing)
+        // Cleanup starts at full strength, so sizes saved with an earlier picture do not carry over.
+        toneParams = toneParams.copy(smoothing = TonalParams().smoothing, closing = TonalParams().closing)
+        colorParams = colorParams.copy(smoothing = ColorParams().smoothing, closing = ColorParams().closing)
         sourceAdjustments = ImageAdjustments(autoLevels = plan.autoLevels)
         preparedAdjustments = ImageAdjustments()
         remake(settle = false, blocking = true)
@@ -1036,7 +1021,6 @@ class StencilState(
 
     fun update(next: TonalParams) {
         if (next == toneParams) return
-        if (next.sheets != toneParams.sheets) countFromPicture = false
         if (next.sheets < toneParams.sheets && dropsLocked(next.sheets)) return
         val repaints = next.base != toneParams.base || (toneParams.colors != null && next.colors == null)
         if (repaints && refuseRepaint()) return
@@ -1046,7 +1030,6 @@ class StencilState(
 
     fun update(next: ColorParams) {
         if (next == colorParams) return
-        if (next.sheets != colorParams.sheets) countFromPicture = false
         if (next.sheets < colorParams.sheets && !snapped && dropsLocked(next.sheets)) return
         val repaints = next.order != colorParams.order || (colorParams.keepColorOrder && !next.keepColorOrder) ||
             (colorParams.colors != null && next.colors == null)
@@ -1320,8 +1303,8 @@ class StencilState(
         val wantedProgressive = progressive
         val wantedRegionPaint = regionPaintConstraints
         val wantedManualCuts = manualCuts
-        var wantedTone = toneParams
-        var wantedColor = colorParams
+        val wantedTone = toneParams
+        val wantedColor = colorParams
         val wantedLighting = lighting
         val wantedFlatLighting = flatLighting
         val wantedCompensation = originalLightCompensation
@@ -1585,19 +1568,6 @@ class StencilState(
                     pictureColours = found
                     pictureColoursSource = subject
                 }
-                if (countFromPicture && pictureColours.isNotEmpty()) {
-                    countFromPicture = false
-                    val sheets = pictureColours.size.coerceAtLeast(2)
-                    if (wantedMode == SeparationMode.TONE) {
-                        wantedTone = wantedTone.copy(sheets = sheets)
-                        toneParams = toneParams.copy(sheets = sheets)
-                    } else {
-                        wantedColor = wantedColor.copy(sheets = sheets)
-                        colorParams = colorParams.copy(sheets = sheets)
-                    }
-                    // Before the catalogue is loaded there is no limit yet; loading it applies one.
-                    pickCount = if (catalogue != null) sheets.coerceAtMost(pickMax) else sheets
-                }
                 // The filtered prepared image feeds every separator, paint plan, island and export.
                 // Neither the original image nor an orbit/diagnostic view enters this pipeline.
                 val fineSmoothing = if (wantedMode == SeparationMode.TONE) wantedTone.smoothing else wantedColor.smoothing
@@ -1674,8 +1644,7 @@ class StencilState(
                         result = withContext(Dispatchers.Default) {
                             when (wantedMode) {
                                 SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive, evidence = fine)?.separation
-                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)
-                                    ?.separation?.startingBlack(wantedColor)
+                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)?.separation
                             }
                         }
                     }
@@ -1718,15 +1687,15 @@ class StencilState(
                         val composed = if (wantedStrokes && finished.sheets.size <= 16 && wantedEngine != StrokeEngine.PROCEDURAL) {
                             try {
                                 val marks = requireNotNull(strokeModels).predictMarks(lit, wantedEngine)
-                                com.hereliesaz.stencilartist.core.NeuralStrokeMask.apply(constrained, List(constrained.sheets.size) { marks }, protect = protect)
+                                com.hereliesaz.stencilartist.core.NeuralStrokeMask.apply(constrained, List(constrained.sheets.size) { marks })
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Throwable) {
                                 notes += "${wantedEngine.label} unavailable: ${error.message}. Used procedural brush marks."
-                                StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth, protect = protect)
+                                StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth)
                             }
                         } else if (wantedStrokes) {
-                            StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth, protect = protect)
+                            StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth)
                         } else constrained
                         val correctedCuts = if (excluded == null) composed else composed.excluding(excluded)
                         val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth, protect = protect)
@@ -1867,8 +1836,7 @@ class StencilState(
                 if (layers.isNotEmpty()) PaintPlan.separate(input, colour.copy(smoothing = 1, closing = 1), layers, evidence = rawEvidence)?.separation
                 else null
             }
-            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true, evidence = rawEvidence)
-                ?.separation?.startingBlack(colour)
+            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true, evidence = rawEvidence)?.separation
         } ?: return null
         val excluded = Framing.outside(input.width, input.height, box)
         val result = if (excluded == null) candidate else candidate.excluding(excluded)
@@ -1985,8 +1953,3 @@ internal fun describeFailure(error: Throwable): String {
 
 /** "1 loose island" or "3 loose islands", for notes about cuts. */
 private fun islands(count: Int): String = if (count == 1) "1 loose island" else "$count loose islands"
-
-/** Black base, unless the user has set the colours or the paint order themselves. */
-internal fun Separation.startingBlack(params: ColorParams): Separation =
-    if (params.colors == null && params.order == ColorOrder.AUTO) withBlackBase() else this
-
