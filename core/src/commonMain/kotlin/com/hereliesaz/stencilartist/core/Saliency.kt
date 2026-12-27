@@ -6,8 +6,8 @@ package com.hereliesaz.stencilartist.core
  * itself left to the platform (see the app's `Inference`), so both targets prepare and read the
  * model identically.
  *
- * The model is `u2netp` (see `models/u2netp.LICENSE.txt`): input `[1, 3, 320, 320]`, RGB,
- * ImageNet-normalised; its first output is the fused saliency map, `320 * 320` values.
+ * The model is `u2netp` (see `models/u2netp.LICENSE.txt`): input `[1, 3, 320, 320]`, RGB, scaled
+ * by the image's own brightest value and then ImageNet-normalised; its first output is the fused saliency map, `320 * 320` values.
  */
 object Saliency {
 
@@ -31,17 +31,28 @@ object Saliency {
 
     /**
      * [image] as the network takes it: shrunk to [INPUT] x [INPUT] (aspect ratio not kept, as the
-     * network was trained), colour only, scaled to 0..1 and ImageNet-normalised, one plane per
-     * channel in R, G, B order.
+     * network was trained), colour only, ImageNet-normalised, one plane per channel in R, G, B order.
+     *
+     * Values are divided by the brightest channel value in the shrunk image, not by 255, as U²-Net's
+     * reference inference does. Dividing by 255 hands the network a picture without pure white as an
+     * underexposed one, and it then loses parts of the subject (heads and chests, in a real case).
      */
     fun input(image: RgbaImage): FloatArray {
         val size = image.width * image.height
         val tensor = FloatArray(3 * INPUT * INPUT)
+        var brightest = 0f
         for (channel in 0 until 3) {
             val shift = 16 - channel * 8
-            val plane = FloatArray(size) { ((image.pixels[it] shr shift) and 0xFF) / 255f }
+            val plane = FloatArray(size) { ((image.pixels[it] shr shift) and 0xFF).toFloat() }
             val small = Resample.area(plane, image.width, image.height, INPUT, INPUT)
-            for (i in small.indices) tensor[channel * INPUT * INPUT + i] = (small[i] - MEAN[channel]) / STD[channel]
+            for (value in small) if (value > brightest) brightest = value
+            small.copyInto(tensor, channel * INPUT * INPUT)
+        }
+        // An all-black image has nothing to scale by.
+        val scale = if (brightest > 0f) brightest else 1f
+        for (i in tensor.indices) {
+            val channel = i / (INPUT * INPUT)
+            tensor[i] = (tensor[i] / scale - MEAN[channel]) / STD[channel]
         }
         return tensor
     }
