@@ -38,20 +38,6 @@ internal fun BottomSheet(state: StencilState, ui: StudioUi, modifier: Modifier) 
     }
 }
 
-/** Folds the bottom sheet away and brings it back: a tap, or a drag down or up. */
-@Composable
-internal fun TrayHandle(ui: StudioUi) {
-    val name = if (ui.trayCollapsed) "Open controls" else "Fold controls away"
-    Box(
-        Modifier.fillMaxWidth().height(20.dp)
-            .draggable(rememberDraggableState { if (it > 4f) ui.trayCollapsed = true else if (it < -4f) ui.trayCollapsed = false },
-                Orientation.Vertical)
-            .clickable(role = Role.Button) { ui.trayCollapsed = !ui.trayCollapsed }
-            .semantics { contentDescription = name },
-        contentAlignment = Alignment.Center,
-    ) { Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline)) }
-}
-
 /**
  * Everything about what is looked at, in one place, as drop-down lists: the picture, what it is compared with,
  * and the marks and diagnostics over it.
@@ -97,19 +83,11 @@ internal fun ShowPanel(state: StencilState, ui: StudioUi, modifier: Modifier) {
 
 private fun ticked(marks: List<Boolean>): String = marks.count { it }.let { if (it == 0) "None" else "$it on" }
 
-/** The views that show depth, listed apart so that no list outgrows the screen. */
-private val DEPTH_FAMILY = listOf(WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED,
-    WorkspaceView.ORBIT, WorkspaceView.OCCLUSION)
-
 private fun viewName(view: WorkspaceView) = if (view == WorkspaceView.PREVIEW) "Stencil" else view.label
 
 /** What is looked at: the picture and its stages, the depth views, and the fine paint references. */
 @Composable
 private fun ViewDropdown(state: StencilState, ui: StudioUi, artwork: Boolean, chooseSheet: () -> Unit) {
-    fun item(view: WorkspaceView) = DropdownItem(view.label, ui.view == view) {
-        ui.selectView(view)
-        if (view.usesSheet) chooseSheet()
-    }
     val split = artwork && ui.wipe > 0f && ui.wipe < 1f
     val value = when {
         artwork && ui.wipe >= 1f -> "Original"
@@ -117,33 +95,36 @@ private fun ViewDropdown(state: StencilState, ui: StudioUi, artwork: Boolean, ch
         artwork -> "Stencil"
         else -> ui.view.label
     }
+    // Preview, the original and single sheets are the first three lines and the swatches.
+    val others = WorkspaceView.entries.filter {
+        it != WorkspaceView.PREVIEW && it != WorkspaceView.ORIGINAL && it != WorkspaceView.LAYERS &&
+            (!it.virtualEvidence || state.progressive)
+    }
     Dropdown("View", value, listOf(
         DropdownItem("Stencil", artwork && ui.wipe <= 0f) { ui.showCompleteArtwork() },
         DropdownItem("Original", artwork && ui.wipe >= 1f) { ui.selectView(WorkspaceView.PREVIEW, 1f) },
         DropdownItem("Split", split) { ui.selectView(WorkspaceView.PREVIEW, .5f) },
-    ) + listOf(WorkspaceView.PREPARED, WorkspaceView.MASKING, WorkspaceView.CUT_RISKS, WorkspaceView.PROGRESSION).map(::item))
-    Dropdown("Depth view", if (ui.view in DEPTH_FAMILY) ui.view.label else "None", DEPTH_FAMILY.map(::item))
-    if (state.progressive) Dropdown("Fine", if (ui.view.virtualEvidence) ui.view.label else "None",
-        listOf(item(WorkspaceView.FINE_SOURCE), item(WorkspaceView.FINE_PREPARED)))
+    ) + others.map { view ->
+        DropdownItem(view.label, ui.view == view) {
+            ui.selectView(view)
+            if (view.usesSheet) chooseSheet()
+        }
+    })
 }
 
 /** A second picture beside the first, and how the two are laid out. */
 @Composable
 private fun CompareDropdowns(state: StencilState, ui: StudioUi, chooseSheet: () -> Unit) {
     val others = WorkspaceView.entries.filter { it.frontal && it != ui.view && (!it.virtualEvidence || state.progressive) }
-    fun item(view: WorkspaceView) = DropdownItem(viewName(view), ui.compareCombined && ui.comparisonView == view) {
-        if (!ui.compareCombined) { ui.compareCombined = true; ui.wipe = .5f; ui.wipeComparison = false }
-        ui.comparisonView = view
-        if (view.usesSheet) chooseSheet()
-    }
-    fun value(family: List<WorkspaceView>) =
-        if (ui.compareCombined && ui.comparisonView in family) viewName(ui.comparisonView) else "Nothing"
-    val plain = others.filter { it !in DEPTH_FAMILY }
-    val extra = others - plain.toSet()
-    Dropdown("Compare", value(plain), listOf(
+    Dropdown("Compare", if (ui.compareCombined) viewName(ui.comparisonView) else "Nothing", listOf(
         DropdownItem("Nothing", !ui.compareCombined) { ui.compareCombined = false; ui.wipe = 0f; ui.wipeComparison = false },
-    ) + plain.map(::item))
-    Dropdown("Compare depth", value(extra), extra.map(::item))
+    ) + others.map { view ->
+        DropdownItem(viewName(view), ui.compareCombined && ui.comparisonView == view) {
+            if (!ui.compareCombined) { ui.compareCombined = true; ui.wipe = .5f; ui.wipeComparison = false }
+            ui.comparisonView = view
+            if (view.usesSheet) chooseSheet()
+        }
+    })
     if (ui.compareCombined) Dropdown("Layout", if (ui.wipeComparison) "Wipe" else "Side by side", listOf(
         DropdownItem("Side by side", !ui.wipeComparison) { ui.wipeComparison = false; ui.wipe = .5f },
         DropdownItem("Wipe", ui.wipeComparison) { ui.wipeComparison = true; ui.wipe = .5f },

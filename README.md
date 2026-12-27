@@ -21,18 +21,17 @@ with `-PpaintsLicenceCleared=false`.
   settings. Android uses an app-private atomic file; the web app uses IndexedDB, not a server.
   Derived output is regenerated before exports become available. A storage failure
   is reported; browser eviction or app-data clearing can remove local work.
-- **Canvas-first studio.** One canvas fills the screen; five tools sit beside it (wide screens) or
-  under it (phones): **Subject**, **Colour**, **Light**, **Edges** and **Check**. The tray under the
-  tools holds only the active tool's controls; rarely used ones (depth, 3D relief, smoothing, paint
-  order) sit under **Advanced**. New artwork opens on the full combined stencil. The sheet colours
+- **Canvas-first studio.** One canvas fills the screen. The nav bar at the bottom (at the side on wide
+  screens) has five categories: **Subject**, **Colour**, **Light**, **Edges** and **Check**. Each shows its
+  tools as a row of icons above the bar. Choosing a tool shows that one adjustment alone, ended with an **X**
+  (put it back as it was) or an **O** (keep it). New artwork opens on the full combined stencil. The sheet colours
   run along the top: a swatch shows that sheet, **All** shows the stencil, and a second tap on a
   swatch opens its colour. Holding a swatch tries another colour on that layer: only the picture changes
   until **Keep**, which repaints the layer without re-cutting it (re-cutting drops it). A new picture
   starts with 2 to 6 layers, one per distinct colour of its cut-out subject; those colours are offered
-  wherever paint is chosen. Marks follow the tool (removed areas in Subject, the light arrow in
-  Light, cut risks in Check). **Show** holds the rest: Original, Stencil or Split, cut lines, bridges
-  and risks, with paint progression, other views, comparisons and overlays under **Diagnostics**.
-  On a phone the controls fold away for a larger picture. Frontal
+  wherever paint is chosen. Marks follow the category (removed areas in Subject, cut risks in
+  Check). **Show** holds what is looked at, as drop-down lists: view, comparison, marks and
+  diagnostics. **Save** opens Export. Frontal
   views share source coordinates (the actual printed/exported sheets remain framed).
   **Fine source** and **Fine evaluated** show the virtual paint references before physical
   consolidation, with independently measured appearance and alpha error. Source atoms retain their
@@ -120,7 +119,7 @@ with `-PpaintsLicenceCleared=false`.
   [Spray Planet's MTN 94 selection](https://www.sprayplanet.com/collections/mtn-94)) are approximate
   references, not licensed source artwork or automatically imported colour measurements.
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
-- Tools: **Subject** (automatic isolation and the four brushes, crop, auto-trim), **Light** (Original or Depth relight; intensity, Depth range, Detail, protected areas, image adjustments; the 3D scene and the Show previews for depth map, false colour, shaded relief, orbit and occlusion sit under Advanced), **Colour** (looks, by colour or by tone, layer count, paint: free colours, matched spray cans, or only cans you have), **Edges** (openings, stroke engines; smoothing, gap closing and tonal bias under Advanced) and **Check** (each sheet, cut risks, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Check without changing cuts.
+- Tools: **Subject** (automatic isolation and the four brushes, crop, auto-trim), **Light** (Original or Depth relight; intensity, Depth range, Detail, protected areas, image adjustments; the 3D scene and the depth views (depth map, false colour, shaded relief, orbit, occlusion) are tools of their own), **Colour** (looks, by colour or by tone, layer count, paint: free colours, matched spray cans, or only cans you have), **Edges** (openings, stroke engines; smoothing, gap closing and tonal bias) and **Check** (each sheet, cut risks, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Check without changing cuts.
 - Processing never blocks the studio: progress shows in place on the canvas as a percentage, and Export waits (with the reason shown) until the stencil is ready.
 - Before and after share one canvas and one view transform (`StudioCanvas.kt`), so the wipe always lines up. Visual and touch behaviour still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own

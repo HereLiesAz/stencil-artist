@@ -74,19 +74,46 @@ class StudioLayoutTest {
         assertFalse(ui.risksShown, "Show has only the marks chosen there")
     }
 
-    @Test fun showHoldsTheEverydayChoicesAndFoldsAwayTheRest() {
+    @Test fun whatIsLookedAtIsChosenFromDropDownLists() {
         val s = opened()
         val ui = StudioUi().apply { showOpen = true }
         Screen { BottomSheet(s, ui, androidx.compose.ui.Modifier) }.use { screen ->
-            for (name in listOf("Original", "Stencil", "Split", "Cut lines", "Bridges", "Risks")) assertTrue(screen.shows(name), name)
-            assertFalse(screen.shows("View depth"))
-            screen.press("Diagnostics")
-            assertTrue(screen.shows("View depth"))
+            for (name in listOf("View: Stencil", "Compare: Nothing", "Marks: None", "Diagnostics: None")) {
+                assertTrue(screen.shows(name), name)
+            }
+            assertFalse(screen.shows("Cut lines"), "a list shows its lines only when opened")
+            screen.press("Marks: None")
             screen.press("Cut lines")
             assertEquals(0, s.shownSheet, "cut lines belong to a sheet, so one is chosen")
         }
         ui.openTool(StudioTool.LIGHT)
         assertFalse(ui.showOpen, "choosing a tool shows its controls")
+    }
+
+    @Test fun oneToolIsOpenAtATimeAndChoosingACategoryClosesIt() {
+        val s = opened()
+        val ui = StudioUi().apply { openTool(StudioTool.SUBJECT) }
+        assertTrue(editOptions(s, ui).any { it.label == "Crop" })
+        ui.openOption(s, "Crop")
+        assertTrue(ui.cropping, "the crop tool draws at once")
+        ui.openTool(StudioTool.EDGES)
+        assertNull(ui.option)
+        assertFalse(ui.cropping)
+    }
+
+    @Test fun theXPutsBackWhatTheToolChanged() {
+        val s = opened()
+        val ui = StudioUi().apply { openTool(StudioTool.EDGES) }
+        val before = s.closing
+        ui.openOption(s, "Gap closing")
+        s.setClosing(before + 4)
+        ui.closeOption(s, keep = false)
+        assertNull(ui.option)
+        assertEquals(before, s.closing)
+        ui.openOption(s, "Gap closing")
+        s.setClosing(before + 4)
+        ui.closeOption(s, keep = true)
+        assertEquals(before + 4, s.closing)
     }
 
     @Test fun aNewPictureStartsWithAsManySheetsAsItHasColours() {

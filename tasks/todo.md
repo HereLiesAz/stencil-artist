@@ -748,3 +748,9 @@ gets everything but needs 7.5 GB.
 - [ ] The stencil (cut-out, black base, layers, edges, bridges) is made all at once from that image.
 - [ ] Paint colour shown on a layer is preview only; it never changes the layer.
 - [ ] The result must not look or work like the current UI.
+
+## Editor layout, 2026-12-27
+- [x] Nav bar, icon tool row, one adjustment at a time with X and O.
+- [x] View, compare and mark choices are drop-down lists.
+- [x] Convey 0.8.16.
+- [x] A paint given as RGB alone stays opaque (the layer being coloured no longer vanishes).

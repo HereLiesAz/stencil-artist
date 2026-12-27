@@ -506,26 +506,26 @@ private fun Studio(
         },
     ) {
         val wide = maxWidth >= WIDE_LAYOUT
-        val trayMax = maxHeight * .36f
+        val trayMax = maxHeight * .34f
         Column(Modifier.fillMaxSize()) {
             TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
                     Column(Modifier.width(360.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
-                        ToolBar(ui)
                         BottomSheet(state, ui, Modifier.weight(1f).fillMaxWidth())
+                        EditorFoot(state, ui)
                     }
                 }
             } else {
                 CanvasHost(state, ui, zoomControls = false, Modifier.weight(1f).fillMaxWidth())
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                    TrayHandle(ui)
-                    if (!ui.trayCollapsed) BottomSheet(state, ui, Modifier.fillMaxWidth().heightIn(max = trayMax))
-                    ToolBar(ui)
+                    BottomSheet(state, ui, Modifier.fillMaxWidth().heightIn(max = trayMax))
+                    EditorFoot(state, ui)
                 }
             }
         }
+        if (ui.option != null) PlatformBackHandler { ui.closeOption(state, keep = false) }
         if (ui.showOpen) PlatformBackHandler { ui.showOpen = false }
         if (ui.tryingLayer != null) PlatformBackHandler { ui.stopTrying() }
         if (menuOpen) {
@@ -587,7 +587,9 @@ private fun TopBar(
             // On a narrow screen the buttons leave the swatches no room here, so they get a row of their own.
             if (wide) { Swatches(); Status() } else Spacer(Modifier.weight(1f))
             Actions()
-            Choice("Show", ui.showOpen) { ui.stopTrying(); ui.showOpen = !ui.showOpen; ui.trayCollapsed = false }
+            Choice("Show", ui.showOpen) { ui.stopTrying(); ui.showOpen = !ui.showOpen }
+            ConveyAction(onClick = { ui.stopTrying(); ui.exportOpen = true }, weight = ConveyWeight.Primary,
+                purpose = "Opens the export sheet", produces = ConveyOutcome.StateChange("the export sheet opens")) { Text("Save") }
         }
         if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
             Swatches(); Status()
@@ -747,25 +749,13 @@ private const val MESSAGE_SHOWN_MS = 4_500L
 /** How long the same generation note stays quiet after it has been shown. */
 private const val MESSAGE_COOLDOWN_MS = 120_000L
 
-/** The five tools as a row of tabs. */
+/** Under the picture: Cancel and Done while an adjustment is open, else the category's options and the categories. */
 @Composable
-private fun ToolBar(ui: StudioUi) {
-    val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        for (tool in StudioTool.entries) {
-            val chosen = ui.tool == tool && !ui.showOpen && ui.tryingLayer == null
-            Box(
-                Modifier.weight(1f).touchTarget().clip(MaterialTheme.shapes.small)
-                    .background(if (chosen) scheme.primary else Color.Transparent)
-                    .clickable(role = Role.Tab) { ui.openTool(tool) }
-                    // The name starts with the visible word; "tool" keeps it apart from chips that share the word.
-                    .semantics { contentDescription = "${tool.label} tool"; selected = chosen },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(tool.label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                    color = if (chosen) scheme.onPrimary else scheme.onSurfaceVariant)
-            }
-        }
+private fun EditorFoot(state: StencilState, ui: StudioUi) {
+    if (ui.option != null) OptionActions(state, ui)
+    else {
+        if (!ui.showOpen && ui.tryingLayer == null) OptionRow(state, ui)
+        CategoryBar(ui)
     }
 }
 
@@ -1476,7 +1466,7 @@ internal class StudioUi {
         paletteDraft = null
         tryingLayer = layer
         showOpen = false
-        trayCollapsed = false
+        option = null
         if (!view.usesSheet) showCompleteArtwork()
     }
 
@@ -1494,8 +1484,38 @@ internal class StudioUi {
     var removedOverlay by mutableStateOf(true)
     /** The Show panel stands where the tool's controls do. */
     var showOpen by mutableStateOf(false)
-    /** The bottom sheet folded away, to give the picture its room. */
-    var trayCollapsed by mutableStateOf(false)
+    /** The one adjustment whose controls are open (an [EditOption] label), or null. */
+    var option: String? by mutableStateOf(null)
+        private set
+    /** The work as it stood when [option] opened: what Cancel goes back to. */
+    private var optionEntry: StencilSnapshot? = null
+
+    /** Opens one adjustment, with the drawing mode it is for already on. */
+    fun openOption(state: StencilState, label: String) {
+        if (option != label) optionEntry = state.checkpoint()?.authored()
+        endGestureModes()
+        option = label
+        showOpen = false
+        cropping = label == "Crop"
+        protecting = label == "Protect"
+    }
+
+    /** Ends the open adjustment. Without [keep] the work goes back to how it was when the adjustment opened. */
+    fun closeOption(state: StencilState, keep: Boolean) {
+        val before = optionEntry
+        if (!keep && before != null) {
+            if (state.checkpoint()?.authored() != before) state.applyEdit(before)
+            maskDraft = before.maskStrokes
+            protectDraft = before.protectStrokes
+            depthDraft = before.depthEdits
+        }
+        endGestureModes()
+        editingLayer = null
+        optionEntry = null
+        option = null
+    }
+
+    private fun endGestureModes() { cropping = false; protecting = false; depthEditing = false }
     /** Marks follow the task: removed areas while choosing the subject, cut risks while checking. */
     val removedShown: Boolean get() = removedOverlay && tool == StudioTool.SUBJECT && !showOpen && tryingLayer == null
     val risksShown: Boolean get() = riskOverlay || (tool == StudioTool.CHECK && !showOpen && tryingLayer == null)
@@ -1610,6 +1630,7 @@ internal class StudioUi {
         editingLayer = layer
         if (layer == null) return
         openTool(StudioTool.COLOUR)
+        openOption(state, "Paint")
         if (state.snapped) state.show(layer)
     }
 
@@ -1632,7 +1653,8 @@ internal class StudioUi {
     /** Changing tools never changes the selected picture, layer, comparison or zoom. */
     fun openTool(next: StudioTool) {
         showOpen = false
-        trayCollapsed = false
+        endGestureModes()
+        option = null
         step = next.step
         stopTrying()
     }
@@ -1652,7 +1674,7 @@ internal class StudioUi {
         depthEditing = false; cropping = false; editingLayer = null; stopTrying()
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = true; riskOverlay = false
-        showOpen = false; trayCollapsed = false
+        showOpen = false; option = null
         resetDiagnosticOverlays()
         protectRadius = protectBrushFor(image)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
@@ -1690,7 +1712,7 @@ internal class StudioUi {
         protecting = false; cropping = false; editingLayer = null; stopTrying()
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = true; riskOverlay = false
-        showOpen = false; trayCollapsed = false
+        showOpen = false; option = null
         resetDiagnosticOverlays()
         maskDraft = saved.maskDraft
         depthDraft = saved.depthDraft

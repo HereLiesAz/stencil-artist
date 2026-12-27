@@ -180,31 +180,50 @@ internal enum class LightMode(val label: String) {
 }
 
 /** The active tool's controls, and nothing else. Rare controls fold under Advanced. */
+/**
+ * One thing that can be adjusted, named on the row above the tabs. Its [content] is all of its controls; the editor
+ * shows one at a time, over Cancel and Done.
+ */
+internal class EditOption(val label: String, val content: @Composable () -> Unit)
+
+/** The open option's controls; nothing until one is chosen. */
 @Composable
 internal fun ToolTray(state: StencilState, ui: StudioUi, modifier: Modifier) {
     val scroll = rememberScrollState()
-    LaunchedEffect(ui.tool) { scroll.scrollTo(0) }
+    LaunchedEffect(ui.tool, ui.option) { scroll.scrollTo(0) }
+    val option = editOptions(state, ui).firstOrNull { it.label == ui.option }
+    // With nothing open the tray takes its room and draws nothing, so the nav bar stays at the bottom.
+    if (option == null) return Spacer(modifier)
     Column(
         modifier.verticalScroll(scroll).padding(Space.l),
         verticalArrangement = Arrangement.spacedBy(Space.l),
-    ) {
-        if (state.source == null) return@Column
-        when (ui.tool) {
-            StudioTool.SUBJECT -> SubjectTray(state, ui)
-            StudioTool.COLOUR -> ColourTray(state, ui)
-            StudioTool.LIGHT -> LightTray(state, ui)
-            StudioTool.EDGES -> EdgesTray(state, ui)
-            StudioTool.CHECK -> CheckTray(state, ui)
-        }
+    ) { option.content() }
+}
+
+/** What the open tab can adjust, as things stand: what cannot apply is absent. */
+internal fun editOptions(state: StencilState, ui: StudioUi): List<EditOption> = if (state.source == null) emptyList() else
+    when (ui.tool) {
+        StudioTool.SUBJECT -> subjectOptions(state, ui)
+        StudioTool.COLOUR -> colourOptions(state, ui)
+        StudioTool.LIGHT -> lightOptions(state, ui)
+        StudioTool.EDGES -> edgeOptions(state, ui)
+        StudioTool.CHECK -> checkOptions(state, ui)
     }
+
+private fun subjectOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {
+    add(EditOption("Cut out") {
+        ToggleRow("Cut out subject", state.removeBackground) { state.removeBackground(it) }
+        ChipRow { Choice("Subject mask", ui.view == WorkspaceView.MASKING) { ui.selectView(WorkspaceView.MASKING) } }
+        if (state.removeBackground) ToggleRow("Use depth to find edges", state.depthAssistedBackground) { state.depthAssistedBackground(it) }
+    })
+    if (state.removeBackground) add(EditOption("Brush") { BrushControls(state, ui) })
+    add(EditOption("Crop") { CropControls(state, ui) })
 }
 
 @Composable
-private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
-    ToggleRow("Cut out subject", state.removeBackground) { state.removeBackground(it) }
-    ChipRow { Choice("Subject mask", view == WorkspaceView.MASKING) { selectView(WorkspaceView.MASKING) } }
+private fun BrushControls(state: StencilState, ui: StudioUi) = with(ui) {
     val source = state.source
-    if (state.removeBackground && source != null && !cropping) {
+    if (state.removeBackground && source != null) {
         if (state.automaticMask == null) Hint("Finding the subject…")
         else {
             Label("Brush")
@@ -222,6 +241,11 @@ private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
                 modifier = Modifier.touchTarget()) { Text("Reset mask") }
         }
     }
+}
+
+@Composable
+private fun CropControls(state: StencilState, ui: StudioUi) = with(ui) {
+    val source = state.source
     Section("Crop") {
         ToggleRow("Draw crop box", cropping) { cropping = it }
         Hint(if (cropping) "Drag on the picture to draw the box. Everything outside it is removed."
@@ -242,29 +266,28 @@ private fun SubjectTray(state: StencilState, ui: StudioUi) = with(ui) {
         SecondaryAction(onClick = { state.updateCrop(null) }, enabled = state.crop != null && !state.busy,
             modifier = Modifier.touchTarget()) { Text("Reset crop") }
     }
-    Advanced(StudioTool.SUBJECT in advanced, { advanced = if (it) advanced + StudioTool.SUBJECT else advanced - StudioTool.SUBJECT }) {
-        if (state.removeBackground) ToggleRow("Use depth to find edges", state.depthAssistedBackground) { state.depthAssistedBackground(it) }
-        else Hint("Nothing more here while the whole frame is kept.")
-    }
 }
 
+private fun colourOptions(state: StencilState, ui: StudioUi): List<EditOption> = listOf(
+    EditOption("Looks") {
+        val current = Look.matching(state.lookSettings)
+        ChipRow { for (look in Look.entries) Choice(look.label, current == look) { ui.editingLayer = null; state.applyLook(look) } }
+    },
+    EditOption("Layers") {
+        ChipRow {
+            Choice("By colour", state.mode == SeparationMode.COLOUR) { ui.editingLayer = null; state.selectMode(SeparationMode.COLOUR) }
+            Choice("By tone", state.mode == SeparationMode.TONE) { ui.editingLayer = null; state.selectMode(SeparationMode.TONE) }
+        }
+        if (!state.snapped) Stepper(state.sheetCount, 1..state.maxSheets, "layers") { ui.editingLayer = null; state.setSheetCount(it) }
+    },
+    EditOption("Paint") { PaintSection(state, ui.editingLayer, { ui.editingLayer = it }, ui::setPaletteDraft) },
+    EditOption("Order") { OrderControls(state) },
+)
+
 @Composable
-private fun ColourTray(state: StencilState, ui: StudioUi) = with(ui) {
+private fun OrderControls(state: StencilState) {
     val tone = state.toneParams
     val colour = state.colorParams
-    Section("Looks") {
-        val current = Look.matching(state.lookSettings)
-        ChipRow { for (look in Look.entries) Choice(look.label, current == look) { editingLayer = null; state.applyLook(look) } }
-    }
-    Section("Layers") {
-        ChipRow {
-            Choice("By colour", state.mode == SeparationMode.COLOUR) { editingLayer = null; state.selectMode(SeparationMode.COLOUR) }
-            Choice("By tone", state.mode == SeparationMode.TONE) { editingLayer = null; state.selectMode(SeparationMode.TONE) }
-        }
-        if (!state.snapped) Stepper(state.sheetCount, 1..state.maxSheets, "layers") { editingLayer = null; state.setSheetCount(it) }
-    }
-    PaintSection(state, editingLayer, { editingLayer = it }, ui::setPaletteDraft)
-    Advanced(StudioTool.COLOUR in advanced, { advanced = if (it) advanced + StudioTool.COLOUR else advanced - StudioTool.COLOUR }) {
         if (state.mode == SeparationMode.TONE) Section("First coat") {
             ChipRow {
                 for ((base, name) in listOf(Base.AUTO to "Auto", Base.DARK to "Dark", Base.LIGHT to "Light")) {
@@ -282,17 +305,60 @@ private fun ColourTray(state: StencilState, ui: StudioUi) = with(ui) {
             }
             if (colour.keepColorOrder) Hint("Sprayed in your own order. Choose one above to sort again.")
         }
+}
+
+private fun lightOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {
+    val light = state.lighting
+    val flat = state.flatLighting
+    add(EditOption("Mode") { LightModes(state, ui) })
+    if (flat.enabled) {
+        add(EditOption("Intensity") {
+            Hint("Drag on the picture to aim the light.")
+            ScrubField("Intensity", oneDecimal(state.flatLighting.intensity), state.flatLighting.intensity, 0f..2f) {
+                ui.lightPoke++; state.updateFlatLighting(state.flatLighting.copy(intensity = it))
+            }
+        })
+        add(EditOption("Depth range") {
+            ScrubField("Depth range", oneDecimal(state.flatLighting.depthRange), state.flatLighting.depthRange, 0f..3f) {
+                ui.lightPoke++; state.updateFlatLighting(state.flatLighting.withDepthRange(it))
+            }
+        })
+        add(EditOption("Beam") { BeamControls(state, ui) })
     }
+    if (flat.enabled || light.enabled) add(EditOption("Detail") {
+        val f = state.flatLighting
+        val l = state.lighting
+        val detail = if (f.enabled) f.detail else l.detail
+        ScrubField("Detail", (detail * 100).roundToInt().toString() + "%", detail, 0f..1f) {
+            if (f.enabled) state.updateFlatLighting(f.copy(detail = it)) else state.updateLighting(l.copy(detail = it))
+        }
+    })
+    add(EditOption("Protect") { ProtectControls(state, ui) })
+    add(EditOption("Adjust") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) })
+    if (flat.enabled) add(EditOption("Fine tuning") { FineLight(state, ui) })
+    if (flat.enabled || light.enabled) add(EditOption("Depth") { DepthControls(state, ui) })
+    if (light.enabled) add(EditOption("3D scene") { ReliefControls(state, ui) })
+    if (flat.enabled || (light.enabled && light.useSourceTexture)) add(EditOption("Original light") { OriginalLightControls(state) })
+    add(EditOption("After light") { ImageAdjustmentEditor(state.preparedAdjustments, state::updatePreparedAdjustments) })
+    add(EditOption("Depth views") {
+        val views = lightViews(state)
+        fun name(view: WorkspaceView) = when (view) {
+            WorkspaceView.PREPARED -> "Image"
+            WorkspaceView.DEPTH -> "Depth map"
+            else -> view.label
+        }
+        Dropdown("Show", if (ui.view in views) name(ui.view) else "Stencil",
+            views.map { view -> DropdownItem(name(view), ui.view == view) { ui.selectView(view) } })
+    })
 }
 
 @Composable
-private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
+private fun LightModes(state: StencilState, ui: StudioUi) = with(ui) {
     val light = state.lighting
     val flat = state.flatLighting
     val mode = LightMode.of(light, flat)
     ChipRow {
-        // Depth is part of the picture's light, not a place to go: the 3D scene and the depth views live under Advanced.
-        for (option in LightMode.entries.filter { it != LightMode.SCENE_3D || StudioTool.LIGHT in advanced || mode == it }) Choice(option.label, mode == option) {
+        for (option in LightMode.entries) Choice(option.label, mode == option) {
             when (option) {
                 LightMode.ORIGINAL -> {
                     depthEditing = false // There is no depth to paint without a light to use it.
@@ -313,20 +379,11 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
     if (flat.enabled || light.enabled) {
         ChipRow { Choice("Aim light", !depthEditing && !protecting) { depthEditing = false; protecting = false } }
     }
-    if (flat.enabled) {
-        // What the light does, in the order a person reaches for it: how strong, how deep, how fine, how wide a beam.
-        Section("Light") {
-            Hint("Drag on the picture to aim the light.")
-            ScrubField("Intensity", oneDecimal(flat.intensity), flat.intensity, 0f..2f) {
-                lightPoke++; state.updateFlatLighting(flat.copy(intensity = it))
-            }
-            ScrubField("Depth range", oneDecimal(flat.depthRange), flat.depthRange, 0f..3f) {
-                lightPoke++; state.updateFlatLighting(flat.withDepthRange(it))
-            }
-            ScrubField("Detail", (flat.detail * 100).roundToInt().toString() + "%", flat.detail, 0f..1f) {
-                state.updateFlatLighting(flat.copy(detail = it))
-            }
-        }
+}
+
+@Composable
+private fun BeamControls(state: StencilState, ui: StudioUi) = with(ui) {
+    val flat = state.flatLighting
         Section("Beam") {
             BeamPad(flat.beamWidth, flat.beamHeight, { width, height ->
                 lightPoke++; state.updateFlatLighting(flat.copy(beamWidth = width, beamHeight = height))
@@ -342,15 +399,12 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
             }
             Hint(if (flat.beamed) "Drag the corner. Across and down are set apart." else "Drag inside the pad to narrow the beam. Across and down are set apart.")
         }
-    }
-    if (light.enabled) {
-        Hint("3D relief is on. Drag on the picture to move its main light.")
-        ScrubField("Detail", (light.detail * 100).roundToInt().toString() + "%", light.detail, 0f..1f) {
-            state.updateLighting(light.copy(detail = it))
-        }
-    }
+}
+
+@Composable
+private fun ProtectControls(state: StencilState, ui: StudioUi) = with(ui) {
     val image = state.source
-    if (image != null) Group("Protect detail", startOpen = protecting) {
+    if (image != null) Section("Protect detail") {
         ToggleRow("Paint protected areas", protecting) {
             protecting = it
             if (it) depthEditing = false
@@ -368,8 +422,12 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         SecondaryAction(onClick = { protectDraft = emptyList() }, enabled = protectDraft.isNotEmpty() && !state.busy,
             modifier = Modifier.touchTarget()) { Text("Clear protected areas") }
     }
-    Group("Adjust image") { ImageAdjustmentEditor(state.sourceAdjustments, state::updateSourceAdjustments) }
-    if (flat.enabled) Group("Fine tuning") {
+}
+
+@Composable
+private fun FineLight(state: StencilState, ui: StudioUi) = with(ui) {
+    val flat = state.flatLighting
+    run {
         ScrubField("Ambient", oneDecimal(flat.ambient), flat.ambient, 0f..1f) { state.updateFlatLighting(flat.copy(ambient = it)) }
         ScrubField("Light azimuth", flat.azimuth.roundToInt().toString() + "°", flat.azimuth, -180f..180f) {
             lightPoke++; state.updateFlatLighting(flat.copy(azimuth = it))
@@ -382,21 +440,6 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
         }
         Hint("Matte mix swaps image colour for white so the new light shows in dark areas.")
         ToggleRow("Reverse depth", flat.reverseDepth) { state.updateFlatLighting(flat.copy(reverseDepth = it)) }
-    }
-    if (light.enabled || flat.enabled) Group("Depth editor") { DepthControls(state, ui) }
-
-    Advanced(StudioTool.LIGHT in advanced, { advanced = if (it) advanced + StudioTool.LIGHT else advanced - StudioTool.LIGHT }) {
-        val views = lightViews(state)
-        fun name(option: WorkspaceView) = when (option) {
-            WorkspaceView.PREPARED -> "Image"
-            WorkspaceView.DEPTH -> "Depth map"
-            else -> option.label
-        }
-        Dropdown("Show", if (view in views) name(view) else "Stencil",
-            views.map { option -> DropdownItem(name(option), view == option) { selectView(option) } })
-        if (light.enabled) Section("3D scene") { ReliefControls(state, ui) }
-        if (flat.enabled || (light.enabled && light.useSourceTexture)) OriginalLightControls(state)
-        Section("After lighting") { ImageAdjustmentEditor(state.preparedAdjustments, state::updatePreparedAdjustments) }
     }
 }
 
@@ -510,9 +553,25 @@ private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
     }
 }
 
+private fun edgeOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {
+    add(EditOption("Openings") { OpeningControls(state) })
+    add(EditOption("Smoothing") {
+        // Smoothing is a median filter and must be odd: the field shows and takes the real kernel size, in steps of two.
+        ScrubField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
+            state.setSmoothing(it.roundToInt().let { n -> if (n % 2 == 0) n + 1 else n })
+        }
+    })
+    add(EditOption("Gap closing") {
+        ScrubField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
+    })
+    if (state.mode == SeparationMode.TONE) add(EditOption("Tonal bias") {
+        val tone = state.toneParams
+        ScrubField("Tonal bias", "${tone.bias}", tone.bias.toFloat(), -100f..100f) { state.update(tone.copy(bias = it.roundToInt())) }
+    })
+}
+
 @Composable
-private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
-    val tone = state.toneParams
+private fun OpeningControls(state: StencilState) {
     Section("Openings") {
         ChipRow {
             Choice("Solid shapes", !state.strokeBased) { state.useStrokeBased(false) }
@@ -536,22 +595,21 @@ private fun EdgesTray(state: StencilState, ui: StudioUi) = with(ui) {
             Hint("Areas narrower than the brush stay solid.")
         }
     }
-    Advanced(StudioTool.EDGES in advanced, { advanced = if (it) advanced + StudioTool.EDGES else advanced - StudioTool.EDGES }) {
-        // Smoothing is a median filter and must be odd: the field shows and takes the real kernel size, in steps of two.
-        ScrubField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
-            state.setSmoothing(it.roundToInt().let { n -> if (n % 2 == 0) n + 1 else n })
-        }
-        ScrubField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
-        if (state.mode == SeparationMode.TONE) {
-            ScrubField("Tonal bias", "${tone.bias}", tone.bias.toFloat(), -100f..100f) {
-                state.update(tone.copy(bias = it.roundToInt()))
-            }
-        }
-    }
+}
+
+private fun checkOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {
+    add(EditOption("Risks") { RiskControls(state, ui) })
+    if (state.separation != null) add(EditOption("Sheet") { SheetControls(state, ui) })
+    add(EditOption("Region") { RegionInspectorSection(state, ui) })
+    if (state.separation != null) add(EditOption("Paint list") {
+        if (state.snapped) PaintListSection(state)
+        else Section("Paint colours") { FreePaletteEditor(state, existing = true, onDraftColor = ui::setPaletteDraft) }
+    })
+    if (state.separation != null) add(EditOption("Summary") { SummaryNotes(state, ui) })
 }
 
 @Composable
-private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
+private fun RiskControls(state: StencilState, ui: StudioUi) = with(ui) {
     val stencil = state.separation
     val shown = view
     ChipRow {
@@ -560,38 +618,25 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
             if (state.shownSheet == null && stencil != null) state.show(0)
         }
     }
+    if (stencil == null) Hint(state.failure ?: if (state.busy) "Making the stencil…" else "No completed stencil yet.")
+    if (shown == WorkspaceView.CUT_RISKS) {
+        if (state.shownSheet == null) Hint("Choose a sheet to check.")
+        ScrubField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
+        ScrubField("Inspection minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
+        val checked = currentInspection(inspectionRequest(state))
+        if (checked == null && state.shownSheet != null) Hint("Cut risks not yet assessed for these cuts and dimensions.")
+        checked?.getOrNull()?.let { CutLegend(it) }
+            ?: checked?.exceptionOrNull()?.let { Text("Couldn't check this sheet. ${it.message.orEmpty()}", color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+private fun SheetControls(state: StencilState, ui: StudioUi) = with(ui) {
+    val stencil = state.separation ?: return@with
     if (state.manualCuts.isNotEmpty()) {
         Hint("${state.manualCuts.size} manual cut strokes")
         SecondaryAction(onClick = state::removeLastManualCut) { Text("Remove last manual cut") }
         SecondaryAction(onClick = state::clearManualCuts) { Text("Clear manual cuts") }
-    }
-    if (stencil == null) {
-        RegionInspectorSection(state, ui)
-        Hint(state.failure ?: if (state.busy) "Making the stencil…" else "No completed stencil yet.")
-        return@with
-    }
-    stencil.provenance?.let { p ->
-        Hint(
-            "Consolidated ${p.virtualLayers} fine paint group${if (p.virtualLayers == 1) "" else "s"} " +
-                "(${p.spatialRegions} region${if (p.spatialRegions == 1) "" else "s"}) " +
-                "into ${p.achievedSheets} of ${p.requestedSheets} requested sheet${if (p.requestedSheets == 1) "" else "s"}.",
-        )
-    }
-    // Read-only appearance measurements are keyed to the exact committed target and cuts.
-    val target = state.prepared
-    val quality by key(target, stencil) {
-        produceState<com.hereliesaz.stencilartist.core.QualityStats?>(null) {
-            if (target == null || target.width != stencil.width || target.height != stencil.height) return@produceState
-            try { value = withContext(Dispatchers.Default) { ConsolidationQuality.reconstructionError(target, stencil) } }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Throwable) { /* A failed diagnostic cannot invalidate the artwork. */ }
-        }
-    }
-    quality?.let { q ->
-        fun rounded(v: Double) = (v * 1000.0).toLong() / 1000.0
-        val prefix = if (state.busy || ui.pendingArtDrafts(state)) "Last committed appearance vs target" else "Appearance vs target"
-        Hint("$prefix: mean Oklab difference ${rounded(q.meanDeltaE)}, " +
-            "max ${rounded(q.maxDeltaE)}, ${q.alphaMismatch} alpha mismatches. Estimate, not a safety result.")
     }
     // The swatches at the top choose the sheet.
     val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices }
@@ -621,18 +666,34 @@ private fun CheckTray(state: StencilState, ui: StudioUi) = with(ui) {
             Text("Show all sheets")
         }
     }
-    if (shown == WorkspaceView.CUT_RISKS) {
-        if (state.shownSheet == null) Hint("Choose a sheet to check.")
-        ScrubField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
-        ScrubField("Inspection minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
-        val checked = currentInspection(inspectionRequest(state))
-        if (checked == null && state.shownSheet != null) Hint("Cut risks not yet assessed for these cuts and dimensions.")
-        checked?.getOrNull()?.let { CutLegend(it) }
-            ?: checked?.exceptionOrNull()?.let { Text("Couldn't check this sheet. ${it.message.orEmpty()}", color = MaterialTheme.colorScheme.error) }
+}
+
+@Composable
+private fun SummaryNotes(state: StencilState, ui: StudioUi) {
+    val stencil = state.separation ?: return
+    stencil.provenance?.let { p ->
+        Hint(
+            "Consolidated ${p.virtualLayers} fine paint group${if (p.virtualLayers == 1) "" else "s"} " +
+                "(${p.spatialRegions} region${if (p.spatialRegions == 1) "" else "s"}) " +
+                "into ${p.achievedSheets} of ${p.requestedSheets} requested sheet${if (p.requestedSheets == 1) "" else "s"}.",
+        )
     }
-    RegionInspectorSection(state, ui)
-    if (state.snapped) PaintListSection(state)
-    else Section("Paint colours") { FreePaletteEditor(state, existing = true, onDraftColor = ui::setPaletteDraft) }
+    // Read-only appearance measurements are keyed to the exact committed target and cuts.
+    val target = state.prepared
+    val quality by key(target, stencil) {
+        produceState<com.hereliesaz.stencilartist.core.QualityStats?>(null) {
+            if (target == null || target.width != stencil.width || target.height != stencil.height) return@produceState
+            try { value = withContext(Dispatchers.Default) { ConsolidationQuality.reconstructionError(target, stencil) } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Throwable) { /* A failed diagnostic cannot invalidate the artwork. */ }
+        }
+    }
+    quality?.let { q ->
+        fun rounded(v: Double) = (v * 1000.0).toLong() / 1000.0
+        val prefix = if (state.busy || ui.pendingArtDrafts(state)) "Last committed appearance vs target" else "Appearance vs target"
+        Hint("$prefix: mean Oklab difference ${rounded(q.meanDeltaE)}, " +
+            "max ${rounded(q.maxDeltaE)}, ${q.alphaMismatch} alpha mismatches. Estimate, not a safety result.")
+    }
 }
 
 @Composable

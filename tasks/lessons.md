@@ -184,3 +184,11 @@ picture.
 - Reproduce a user's screenshots in the current build, at their screen size, before saying what is wrong or fixed.
 - The stencil starts with a BLACK full-silhouette base. Never derive the base colour from the picture unless the user asks.
 - Never put the untouched or adjusted photo on the canvas in place of the layers; the original is only behind "1".
+
+## Editor layout, 2026-12-27
+- A list of choices is a drop-down list, never rows of pills.
+- A photo editor here means: nav bar at the bottom; its tools as a row of icons above it, reachable only through
+  it; the chosen tool's control alone, ended with an X or an O.
+- Do not change colours or anything else that was not asked for.
+- Use the newest published library release; check the version the app actually builds against before reading
+  a newer copy of its source.

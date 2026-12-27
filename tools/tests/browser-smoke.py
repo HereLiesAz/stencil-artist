@@ -71,10 +71,11 @@ def scroll_panel_to(page, name, last=False):
 
 
 def choose(page, menu, item):
-    """Open the drop-down whose button reads [menu] and take [item] from its list."""
+    """Open the drop-down whose field reads [menu] and take [item] from its list."""
     scroll_panel_to(page, menu)
     click(page, menu)
-    page.wait_for_timeout(800)  # the list unfolds item by item
+    page.wait_for_timeout(500)  # the lines open under the field
+    scroll_panel_to(page, item, last=True)
     click(page, item, last=True)
     page.wait_for_timeout(800)
 
@@ -197,6 +198,7 @@ def smoke(browser, url, width, height, directory, profile=False):
 
         # One global history: a change in one tool is undone and redone from the top bar.
         click(page, "Colour tool")
+        click(page, "Layers")
         layers(page, 2)
         click(page, "More layers")
         layers(page, 3)
@@ -212,6 +214,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         click(page, "Undo")
         layers(page, 2)
         wait_ready(page)
+        click(page, "Done")
         print(f"HISTORY {label}: undo and redo restored the layer count", flush=True)
 
         for tool in ("Subject", "Colour", "Light", "Edges", "Check"):

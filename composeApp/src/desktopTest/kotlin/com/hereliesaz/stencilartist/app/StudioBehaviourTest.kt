@@ -208,7 +208,7 @@ class StudioBehaviourTest {
 
     @Test fun choosingOriginalLightStopsDepthPainting() {
         val s = opened()
-        val ui = StudioUi().apply { openTool(StudioTool.LIGHT); depthEditing = true }
+        val ui = StudioUi().apply { openTool(StudioTool.LIGHT); openOption(s, "Mode"); depthEditing = true }
         Screen { ToolTray(s, ui, androidx.compose.ui.Modifier) }.use {
             it.press(LightMode.ORIGINAL.label)
             assertFalse(ui.depthEditing)
