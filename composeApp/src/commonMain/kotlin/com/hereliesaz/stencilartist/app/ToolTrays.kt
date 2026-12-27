@@ -184,7 +184,7 @@ internal enum class LightMode(val label: String) {
  * One thing that can be adjusted, named on the row above the tabs. Its [content] is all of its controls; the editor
  * shows one at a time, over Cancel and Done.
  */
-internal class EditOption(val label: String, val content: @Composable () -> Unit)
+internal class EditOption(val label: String, val group: String? = null, val content: @Composable () -> Unit)
 
 /** The open option's controls; nothing until one is chosen. */
 @Composable
@@ -206,7 +206,6 @@ internal fun editOptions(state: StencilState, ui: StudioUi): List<EditOption> = 
         StudioTool.SUBJECT -> subjectOptions(state, ui)
         StudioTool.COLOUR -> colourOptions(state, ui)
         StudioTool.LIGHT -> lightOptions(state, ui)
-        StudioTool.EDGES -> edgeOptions(state, ui)
         StudioTool.CHECK -> checkOptions(state, ui)
     }
 
@@ -268,21 +267,24 @@ private fun CropControls(state: StencilState, ui: StudioUi) = with(ui) {
     }
 }
 
-private fun colourOptions(state: StencilState, ui: StudioUi): List<EditOption> = listOf(
-    EditOption("Looks") {
+private fun colourOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {
+    add(EditOption("Looks") {
         val current = Look.matching(state.lookSettings)
         ChipRow { for (look in Look.entries) Choice(look.label, current == look) { ui.editingLayer = null; state.applyLook(look) } }
-    },
-    EditOption("Layers") {
+    })
+    add(EditOption("Count") {
         ChipRow {
-            Choice("By colour", state.mode == SeparationMode.COLOUR) { ui.editingLayer = null; state.selectMode(SeparationMode.COLOUR) }
             Choice("By tone", state.mode == SeparationMode.TONE) { ui.editingLayer = null; state.selectMode(SeparationMode.TONE) }
+            Choice("By colour", state.mode == SeparationMode.COLOUR) { ui.editingLayer = null; state.selectMode(SeparationMode.COLOUR) }
         }
         if (!state.snapped) Stepper(state.sheetCount, 1..state.maxSheets, "layers") { ui.editingLayer = null; state.setSheetCount(it) }
-    },
-    EditOption("Paint") { PaintSection(state, ui.editingLayer, { ui.editingLayer = it }, ui::setPaletteDraft) },
-    EditOption("Order") { OrderControls(state) },
-)
+    })
+    if (state.mode == SeparationMode.TONE) add(EditOption("Tones") { ToneGraph(state) })
+    add(EditOption("Paint") { PaintSection(state, ui.editingLayer, { ui.editingLayer = it }, ui::setPaletteDraft) })
+    add(EditOption("Order") { OrderControls(state) })
+    if (state.separation != null) add(EditOption("Sheet") { SheetControls(state, ui) })
+    addAll(edgeOptions(state))
+}
 
 @Composable
 private fun OrderControls(state: StencilState) {
@@ -553,18 +555,19 @@ private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
     }
 }
 
-private fun edgeOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {
-    add(EditOption("Openings") { OpeningControls(state) })
-    add(EditOption("Smoothing") {
+/** The layers' edges: a subsection of Layers. */
+private fun edgeOptions(state: StencilState): List<EditOption> = buildList {
+    add(EditOption("Openings", "Edges") { OpeningControls(state) })
+    add(EditOption("Smoothing", "Edges") {
         // Smoothing is a median filter and must be odd: the field shows and takes the real kernel size, in steps of two.
         SliderField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
             state.setSmoothing(it.roundToInt().let { n -> if (n % 2 == 0) n + 1 else n })
         }
     })
-    add(EditOption("Gap closing") {
+    add(EditOption("Gap closing", "Edges") {
         SliderField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
     })
-    if (state.mode == SeparationMode.TONE) add(EditOption("Tonal bias") {
+    if (state.mode == SeparationMode.TONE) add(EditOption("Tonal bias", "Edges") {
         val tone = state.toneParams
         SliderField("Tonal bias", "${tone.bias}", tone.bias.toFloat(), -100f..100f) { state.update(tone.copy(bias = it.roundToInt())) }
     })
@@ -599,7 +602,9 @@ private fun OpeningControls(state: StencilState) {
 
 private fun checkOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {
     add(EditOption("Risks") { RiskControls(state, ui) })
-    if (state.separation != null) add(EditOption("Sheet") { SheetControls(state, ui) })
+    add(EditOption("Size") { SizeSection(state, ui) })
+    add(EditOption("Print") { PrintSetup(state, ui) })
+    add(EditOption("Cutter") { CutterSettings(state, ui) })
     add(EditOption("Region") { RegionInspectorSection(state, ui) })
     if (state.separation != null) add(EditOption("Paint list") {
         if (state.snapped) PaintListSection(state)

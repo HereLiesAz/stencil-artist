@@ -79,7 +79,7 @@ class ConveyConventionTest {
     /** A screen is audited only if its audit call runs in code and the same screen declares exactly one Hero. */
     @Test fun everyScreenIsAuditedForItsOneHero() {
         val sources = studioSources().map { it to code(it) }
-        for (screen in listOf("Start", "Projects", "Menu")) {
+        for (screen in listOf("Start", "Projects")) {
             val call = "HeroAudit(\"$screen\")"
             val (file, src) = sources.firstOrNull { call in it.second } ?: error("no HeroAudit for $screen in executable code")
             val at = src.indexOf(call)

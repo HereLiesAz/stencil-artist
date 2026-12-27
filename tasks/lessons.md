@@ -196,3 +196,6 @@ picture.
 ## 2026-12-27: stencil pipeline reverted
 - Do not change how stencils are made unless that change was asked for, and show its effect on the artist's own
   picture before shipping it. A day of unproven fixes left the stencil worse, and all of them were undone.
+- Smoothing starts at 3 px, on request (2026-12-27): heavier made the stencil differ too much from the first preview. Do not raise it unasked.
+- A tool's view, overlay or gesture belongs to that tool being open; closing or leaving it removes it.
+- Choosing a paint colour, anywhere (project creation included), changes only that layer's colour; it never feeds the cutting (2026-12-27).

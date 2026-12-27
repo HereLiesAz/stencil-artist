@@ -22,18 +22,17 @@ internal enum class TutorialScreen(val id: String, val title: String, val text: 
     SUBJECT("subject", "Subject",
         "Work in any tool, in any order. All, at the top, always brings back the whole stencil. " +
             "Erase and Restore fix the subject edge; area brushes take a whole connected region at once."),
-    COLOUR("colour", "Colour",
-        "Choose how many sheets to cut and how the colours are split. Tap a swatch at the top to see that sheet, tap it again to change its paint, or hold it to try another colour first."),
+    COLOUR("colour", "Layers",
+        "Choose how many stencils to cut and how colours split. Tap a swatch at the top to see that sheet, tap it again " +
+            "to change its paint, or hold it to try another colour. Edges shapes and tidies the openings."),
     LIGHT("light", "Light",
         "Aim light moves the light on any frontal view. Paint depth or protect detail with their own gestures. " +
             "Every change updates the combined stencil; Show compares it with the original."),
-    EDGES("edges", "Edges",
-        "Cut solid shapes or brush marks. Under Advanced, smoothing and gap closing tidy ragged edges."),
-    CHECK("check", "Check",
-        "Tap a swatch at the top to see its sheet with its cut risks; red marks islands that may need a bridge. " +
-            "Paint progression and comparisons are under Show, in Diagnostics."),
+    CHECK("check", "Checks",
+        "Look for cut risks, set the size, and see how the stencil splits into pages and poster boards. " +
+            "Export is at the top."),
     EXPORT("export", "Export",
-        "Choose a format, then save or share. PNG and PDF are for printing and tracing; cutter formats go to a cutting machine."),
+        "Choose a format, then export or share. PNG and PDF are for printing and tracing; cutter formats go to a cutting machine."),
 }
 
 /**
@@ -89,7 +88,6 @@ internal fun tutorialScreenFor(ready: Boolean, gallery: Boolean, hasWork: Boolea
         StudioTool.SUBJECT -> TutorialScreen.SUBJECT
         StudioTool.COLOUR -> TutorialScreen.COLOUR
         StudioTool.LIGHT -> TutorialScreen.LIGHT
-        StudioTool.EDGES -> TutorialScreen.EDGES
         StudioTool.CHECK -> TutorialScreen.CHECK
     }
 }

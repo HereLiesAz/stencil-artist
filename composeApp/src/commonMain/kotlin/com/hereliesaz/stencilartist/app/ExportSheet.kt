@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/** What the export sheet can make. Each is one format; the Save button names it. */
+/** What the export sheet can make. Each is one format; the Export button names it. */
 internal enum class ExportFormat(val label: String) {
     FUX("Graffux"), PNG("PNG"), ZIP("ZIP"), PACK("StencilPack"), PRINT("Print PDF"), CUTTER("Cutter"),
 }
@@ -198,24 +198,12 @@ internal fun ExportWaiting(reason: String?) {
 }
 
 /**
- * The one place exports happen: pick a format, adjust only what that format needs, then one Save.
+ * The one place exports happen: pick a format, then one Export. Sizes and layout are set under Checks.
  * It slides over the studio; the canvas stays where it was underneath.
  */
 @Composable
 internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportController, onClose: () -> Unit) = with(ui) {
     val scheme = MaterialTheme.colorScheme
-    // A temporarily blank or malformed number must not silently export its previous value.
-    val recordDraft: (String, String, Boolean) -> Unit = { field, raw, whole ->
-        val number = raw.replace(',', '.').toDoubleOrNull()
-        val valid = number != null && number.isFinite() &&
-            (!whole || (number in 1.0..1000.0 && number == number.toInt().toDouble()))
-        exportInvalidDrafts = if (valid) exportInvalidDrafts - field else exportInvalidDrafts + field
-    }
-    val recordPrintDraft: (String, String) -> Unit = { field, raw ->
-        val value = raw.replace(',', '.').toDoubleOrNull()
-        val valid = value != null && value.isFinite() && value > 0.0
-        exportInvalidDrafts = if (valid) exportInvalidDrafts - field else exportInvalidDrafts + field
-    }
     Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = .6f))
         .clickable(role = Role.Button, onClickLabel = "Close export", onClick = onClose)
         .semantics { contentDescription = "Close export" })
@@ -269,15 +257,8 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     ExportFormat.ZIP -> Hint("Every sheet as its own PNG, plus the whole design, in one ZIP.")
                     ExportFormat.PACK -> Hint("A StencilPack holds every layer in paint order, for Graffux. GraffitiXR takes the Graffux project instead.")
                     ExportFormat.FUX -> Hint("A Graffux project (.fux), one layer per sheet in paint order. It is the way into GraffitiXR too, as a new project.")
-                    ExportFormat.PRINT -> {
-                        SizeSection(state, ui)
-                        PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) },
-                            onDraft = recordPrintDraft, only = only)
-                    }
-                    ExportFormat.CUTTER -> {
-                        SizeSection(state, ui)
-                        CutterSettings(state, ui, exportInvalidDrafts, recordDraft)
-                    }
+                    ExportFormat.PRINT -> Hint("A PDF at true size. Set it up under Checks, in Size and Print.")
+                    ExportFormat.CUTTER -> Hint("${cutterFormat.label} cutter file. Set it up under Checks, in Size and Cutter.")
                 }
 
                 // What Save does, and whether it can yet.
@@ -331,9 +312,9 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     },
                     gate = conveyGateOf(EXPORT_GATE, ready), fillWidth = true,
                     weight = ConveyWeight.Primary,
-                    purpose = "Save the stencil in the chosen format",
+                    purpose = "Export the stencil in the chosen format",
                     produces = ConveyOutcome.ExternalAction("a $noun file is saved"),
-                ) { Text(if (exports.exporting != null) "Exporting…" else "Save $noun") }
+                ) { Text(if (exports.exporting != null) "Exporting…" else "Export $noun") }
                 if (exportFormat == ExportFormat.PACK) ConveyAction(
                     onClick = { exports.shareStencilPack() },
                     gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
@@ -350,9 +331,14 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
 
 /** Print and cutter size: one width for both, and what it means for bridges. */
 @Composable
-private fun SizeSection(state: StencilState, ui: StudioUi) = with(ui) {
+internal fun SizeSection(state: StencilState, ui: StudioUi) = with(ui) {
     Section("Size") {
         SliderField("Width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
+        state.separation?.let { stencil ->
+            val aspect = stencil.height.toFloat() / stencil.width
+            SliderField("Height", (printWidthMm * aspect).roundToInt().toString() + " mm", printWidthMm * aspect,
+                50f * aspect..1000f * aspect) { setPrintWidth(state, it / aspect) }
+        }
         state.separation?.let { stencil ->
             val heightMm = printWidthMm * stencil.height / stencil.width
             Hint("${printWidthMm.roundToInt()} × ${heightMm.roundToInt()} mm · " +
@@ -415,7 +401,9 @@ private fun cutterPlan(state: StencilState, ui: StudioUi, invalid: Set<String>):
 }
 
 @Composable
-private fun CutterSettings(state: StencilState, ui: StudioUi, invalid: Set<String>, record: (String, String, Boolean) -> Unit) = with(ui) {
+internal fun CutterSettings(state: StencilState, ui: StudioUi) = with(ui) {
+    val invalid = exportInvalidDrafts
+    val record: (String, String, Boolean) -> Unit = ::recordDraft
     Section("Cutter file") {
         ChipRow { for (format in CutterFormat.entries) Choice(format.label, cutterFormat == format) { cutterFormat = format } }
         Label("Fit to")
@@ -479,4 +467,13 @@ private fun CutterSettings(state: StencilState, ui: StudioUi, invalid: Set<Strin
         }
         plan.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
+}
+
+/** The Print tool: how the stencil splits over pages and boards, then the paper and mounting that decide it. */
+@Composable
+internal fun PrintSetup(state: StencilState, ui: StudioUi) = with(ui) {
+    SplitPreview(state, print, printWidthMm.toDouble())
+    PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) },
+        onDraft = ::recordPrintDraft,
+        only = state.shownSheet?.takeIf { exportOneSheet })
 }

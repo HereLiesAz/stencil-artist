@@ -762,3 +762,16 @@ gets everything but needs 7.5 GB.
 
 ## 2026-12-27: sliders
 - [x] Every number is a Convey slider (brush size, light, edges, print settings, RGB channels).
+
+## 2026-12-27: six changes
+- [x] Smoothing starts at 3 px (gap closing stays 5).
+- [x] A tool's view and marks go when it is left (light guide, cut risks, depth and 3D views, cut overlay).
+- [x] Edges is a subsection of Layers, with the hand-cut Sheet tool; four tabs.
+- [x] New-project screen: stencil count, colours, width or height, paper, poster board, cut-out.
+- [x] Checks: Size, Print (with the page and board split), Cutter. Export button only there.
+- [x] Adjustments verified to reach the layers from the original picture.
+- [ ] Decide: "After light" adjusts the relit picture, not the original. Remove it?
+- [x] Layer colours are paint only; project creation offers the same choices as Layers.
+- [x] By tone: a tonal graph with one numbered arrowhead per layer, setting the tones each collects.
+- [x] By tone is the default.
+- [x] A long vibration when a layer is picked up by a long press; short ones as it is dragged.

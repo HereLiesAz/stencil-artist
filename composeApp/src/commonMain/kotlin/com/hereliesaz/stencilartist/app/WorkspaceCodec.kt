@@ -129,6 +129,8 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  * ([CorruptWorkspace]); the caller keeps an unreadable file as a backup rather than overwriting it.
  */
 internal object WorkspaceCodec {
+    /** Version 9's layout, then the placed tone peaks. */
+    private const val VERSION_10 = "stencil-workspace/10"
     private const val VERSION_9 = "stencil-workspace/9"
     private const val VERSION = "stencil-workspace/8"
     private const val VERSION_7 = "stencil-workspace/7"
@@ -178,27 +180,31 @@ internal object WorkspaceCodec {
     }
 
     fun encode(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
-        string(if (value.stencil.lockedSheets.isNotEmpty()) VERSION_9
+        val peaks = value.stencil.toneParams.peaks
+        val full = value.stencil.lockedSheets.isNotEmpty() || peaks != null
+        string(if (peaks != null) VERSION_10
+            else if (value.stencil.lockedSheets.isNotEmpty()) VERSION_9
             else if (value.stencil.manualCuts.isNotEmpty()) VERSION
             else if (value.stencil.regionPaintConstraints.isNotEmpty()) VERSION_6
             else if (value.stencil.progressive) VERSION_5 else VERSION_4)
         string(sourceKey)
         writeStencilSnapshot(value.stencil, includeSource = false)
         writeStudioUiSnapshot(value.ui)
-        if (value.stencil.regionPaintConstraints.isNotEmpty() || value.stencil.manualCuts.isNotEmpty() || value.stencil.lockedSheets.isNotEmpty()) {
+        if (value.stencil.regionPaintConstraints.isNotEmpty() || value.stencil.manualCuts.isNotEmpty() || full) {
             bool(value.stencil.progressive)
             list(value.stencil.regionPaintConstraints) { region -> int(region.x); int(region.y); int(region.color) }
         } else if (value.stencil.progressive) bool(true)
-        if (value.stencil.manualCuts.isNotEmpty() || value.stencil.lockedSheets.isNotEmpty()) list(value.stencil.manualCuts) { edit ->
+        if (value.stencil.manualCuts.isNotEmpty() || full) list(value.stencil.manualCuts) { edit ->
             int(edit.color); writeMaskStroke(edit.stroke)
             list(edit.expected) { int(it) }
         }
         val ordered = value.stencil.colorParams.keepColorOrder
-        writeOptionalTail(value.stencil, mandatory = value.stencil.lockedSheets.isNotEmpty() || ordered)
+        writeOptionalTail(value.stencil, mandatory = full || ordered)
         // v9 tail: authored locks only. View-only hidden sheets are deliberately not artwork state.
-        if (value.stencil.lockedSheets.isNotEmpty()) list(value.stencil.lockedSheets.sorted()) { int(it) }
+        if (full) list(value.stencil.lockedSheets.sorted()) { int(it) }
         // Last, and only when set, so every checkpoint without it reads and writes as before.
-        if (ordered) bool(true)
+        if (ordered || peaks != null) bool(ordered)
+        if (peaks != null) list(peaks) { int(it) }
     }.finish()
 
     /** The optional crop/protect/beam tail, shared so every version writes the identical structure. */
@@ -250,7 +256,7 @@ internal object WorkspaceCodec {
 
     /** The source blob key a v3 [encoded] checkpoint refers to; null for legacy (inline image) or unreadable input. */
     fun sourceKeyOf(encoded: String): String? = try {
-        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_9 || it == VERSION_7 || it == VERSION_6 || it == VERSION_5 || it == VERSION_4 || it == VERSION_3 }) string() else null }
+        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_10 || it == VERSION_9 || it == VERSION_7 || it == VERSION_6 || it == VERSION_5 || it == VERSION_4 || it == VERSION_3 }) string() else null }
     } catch (_: Exception) { null }
 
     /**
@@ -259,8 +265,8 @@ internal object WorkspaceCodec {
      */
     fun decode(encoded: String, sourceBlob: String? = null): WorkspaceSnapshot = Reader(encoded).run {
         val version = string()
-        if (version != VERSION && version != VERSION_9 && version != VERSION_7 && version != VERSION_6 && version != VERSION_5 && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
-        val modern = version == VERSION || version == VERSION_9
+        if (version != VERSION && version != VERSION_10 && version != VERSION_9 && version != VERSION_7 && version != VERSION_6 && version != VERSION_5 && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
+        val modern = version == VERSION || version == VERSION_9 || version == VERSION_10
         legacy = version == VERSION_1
         lightingExtras = modern || version == VERSION_7 || version == VERSION_6 || version == VERSION_5 || version == VERSION_4
         val source: RgbaImage
@@ -296,13 +302,15 @@ internal object WorkspaceCodec {
             protect = list { readMaskStroke() }.filterNotNull()
             if (!done()) beams = List(4) { float(LightingParams.BEAM_MIN, LightingParams.BEAM_OPEN, LightingParams.BEAM_OPEN) }
         }
-        val lockedSheets = if (version == VERSION_9) list { int() }
+        val lockedSheets = if (version == VERSION_9 || version == VERSION_10) list { int() }
             .filter { it >= 0 && it < ColorParams.MAX_SHEETS }.toSet() else emptySet()
         val keepColorOrder = !done() && bool()
+        val peaks = if (version == VERSION_10) list { int(0, 255) }.distinct().sorted() else null
         if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
         WorkspaceSnapshot(
             stencil.copy(
                 lockedSheets = lockedSheets,
+                toneParams = stencil.toneParams.copy(peaks = peaks),
                 colorParams = stencil.colorParams.copy(keepColorOrder = keepColorOrder),
                 crop = crop,
                 protectStrokes = protect,

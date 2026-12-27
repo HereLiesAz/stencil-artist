@@ -4,22 +4,22 @@ import com.hereliesaz.stencilartist.core.MaskPoint
 import com.hereliesaz.stencilartist.core.MaskStroke
 
 /**
- * The studio's five tools. The canvas always shows the work; the tray under (or beside) it holds only the
+ * The studio's four tools. The canvas always shows the work; the tray under (or beside) it holds only the
  * active tool's controls. [step] is what is saved with the workspace, so older saves (which recorded one of
  * ten stages) still open on the matching tool.
  */
 internal enum class StudioTool(val label: String, val step: Int) {
     // Declared in the order the tabs show: light before colour, because what colours are possible depends on the light.
     // The saved [step] numbers are identifiers and do not follow this order, so older saves open on the same tool.
-    SUBJECT("Subject", 1), LIGHT("Light", 3), COLOUR("Colour", 2), EDGES("Edges", 5), CHECK("Check", 6);
+    SUBJECT("Subject", 1), LIGHT("Light", 3), COLOUR("Layers", 2), CHECK("Checks", 6);
 
     companion object {
-        /** The tool a saved stage belongs to: Image and Subject open Subject, Adjust opens Light, Export to Cutter open Check. */
+        /** The tool a saved stage belongs to: Image and Subject open Subject, Adjust opens Light, Edges opens Layers,
+         * Export to Cutter open Checks. */
         fun ofStep(step: Int): StudioTool = when (step) {
             0, 1 -> SUBJECT
-            2 -> COLOUR
+            2, 5 -> COLOUR
             3, 4 -> LIGHT
-            5 -> EDGES
             else -> CHECK
         }
     }
@@ -62,7 +62,10 @@ internal fun resolveCanvasGesture(
         light -> GestureRoute.LIGHT
         else -> GestureRoute.PAN
     }
-    StudioTool.COLOUR -> if (colour) GestureRoute.COLOUR else GestureRoute.PAN
-    StudioTool.CHECK -> if (cut) GestureRoute.CUT else GestureRoute.INSPECT
-    StudioTool.EDGES -> GestureRoute.PAN
+    StudioTool.COLOUR -> when {
+        cut -> GestureRoute.CUT
+        colour -> GestureRoute.COLOUR
+        else -> GestureRoute.PAN
+    }
+    StudioTool.CHECK -> GestureRoute.INSPECT
 }

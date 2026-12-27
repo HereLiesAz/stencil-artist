@@ -27,14 +27,17 @@ enum class Base {
  * @property base which end is the base sheet.
  * @property colors the sheets' colours in paint order, or null for the grey ramp ([Tones.ramp]).
  *   If given, there must be exactly [sheets] of them.
+ * @property peaks the tone (0..255) each sheet collects around, darkest first: every pixel goes to the nearest.
+ *   Null, or a list that is not one per sheet, lets the picture decide.
  */
 data class TonalParams(
     val sheets: Int = 3,
-    val smoothing: Int = 9,
+    val smoothing: Int = 3,
     val closing: Int = 5,
     val bias: Int = 0,
     val base: Base = Base.AUTO,
     val colors: List<Int>? = null,
+    val peaks: List<Int>? = null,
 ) {
     init {
         require(sheets in 1..MAX_SHEETS) { "a tonal stencil has 1..$MAX_SHEETS sheets, not $sheets" }
@@ -44,6 +47,9 @@ data class TonalParams(
         require(closing in 1..Raster.MAX_KERNEL) { "closing must be 1..${Raster.MAX_KERNEL}, got $closing" }
         require(bias in -255..255) { "bias is in brightness levels, -255..255, got $bias" }
         require(colors == null || colors.size == sheets) { "expected $sheets colours, got ${colors?.size}" }
+        require(peaks == null || (peaks.all { it in 0..255 } && peaks.zipWithNext().all { (a, b) -> a < b })) {
+            "tone peaks are brightness levels, darkest first, got $peaks"
+        }
     }
 
     companion object {
@@ -88,6 +94,35 @@ object TonalSeparator {
         return VirtualPaintEvidence.tone(image, tone, protect, smoothing)
     }
 
+    /** How many pixels of [evidence], prepared by tone, have each level. */
+    fun histogram(evidence: VirtualPaintEvidence): IntArray = evidence.counts.copyOf()
+
+    /** Whether the darkest tone is the base sheet. */
+    fun isDark(image: RgbaImage, base: Base): Boolean = when (base) {
+        Base.AUTO -> Tones.isDarkByArea(Subject.lumaHistogram(image))
+        Base.DARK -> true
+        Base.LIGHT -> false
+    }
+
+    /**
+     * Where [sheets] tones of [histogram] sit when the picture decides: the mean of each split, darkest first.
+     * Always [sheets] strictly rising levels.
+     */
+    fun peaksOf(histogram: IntArray, sheets: Int): List<Int> {
+        val cuts = Tones.thresholds(histogram, sheets) ?: IntArray(0)
+        val edges = listOf(-1) + cuts.toList() + 255
+        val means = edges.zipWithNext().map { (from, to) ->
+            var sum = 0L
+            var n = 0L
+            for (v in from + 1..to) { sum += v.toLong() * histogram[v]; n += histogram[v] }
+            if (n == 0L) (from + to + 1) / 2 else (sum / n).toInt()
+        }
+        // Fewer splits than sheets were possible: share out the rest, then keep every peak apart.
+        val out = IntArray(sheets) { means.getOrNull(it) ?: 255 }
+        for (i in 0 until sheets) out[i] = out[i].coerceIn(if (i == 0) 0 else out[i - 1] + 1, 255 - (sheets - 1 - i))
+        return out.toList()
+    }
+
     /** Returns null for an empty/too-small image. [progressive] consolidates occupied value leaves
      * for automatic paints; explicit ramps and legacy projects retain their existing thresholds.
      * [evidence] may reuse exact tone features from the same immutable revision. */
@@ -104,17 +139,15 @@ object TonalSeparator {
             ?: prepareFine(image, params.smoothing, protect)
         val histogram = virtual.counts
         val protectedHistogram = if (protect != null) virtual.protectedCounts else null
-        val thresholds = (if (progressive && params.colors == null)
+        val placed = params.peaks?.takeIf { it.size == params.sheets }
+        val thresholds = (if (placed != null) IntArray(placed.size - 1) { (placed[it] + placed[it + 1]) / 2 }
+        else if (progressive && params.colors == null)
             Tones.progressiveThresholds(histogram, params.sheets, protectedHistogram)
         else Tones.thresholds(histogram, params.sheets)) ?: return null
         val actualSheets = thresholds.size + 1
         for (i in thresholds.indices) thresholds[i] = (thresholds[i] + params.bias).coerceIn(0, 255)
 
-        val dark = when (params.base) {
-            Base.AUTO -> Tones.isDarkByArea(Subject.lumaHistogram(image))
-            Base.DARK -> true
-            Base.LIGHT -> false
-        }
+        val dark = isDark(image, params.base)
 
         // The base is the complete silhouette: every pixel the cut-out kept, its gaps closed and its
         // enclosed holes filled.

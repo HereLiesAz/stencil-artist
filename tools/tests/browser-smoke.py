@@ -26,7 +26,7 @@ def control(page, name, last=False):
     # and stage navigation rebuild the accessibility tree asynchronously.
     # Some Compose trays expose both a wrapper and its nested button with the same
     # accessible name. In those cases the first match is the hidden wrapper.
-    # The five studio tools are tabs (Role.Tab), sheet swatches are radios, everything else a button.
+    # The four studio tools are tabs (Role.Tab), sheet swatches are radios, everything else a button.
     matches = (
         page.get_by_role("button", name=name, exact=True)
         .or_(page.get_by_role("tab", name=name, exact=True))
@@ -81,23 +81,22 @@ def choose(page, menu, item):
 
 
 def wait_ready(page, timeout=120000):
-    """Export is in the menu and always opens; the studio has settled once its progress notes are gone."""
+    """The studio has settled once its progress notes are gone."""
     control(page, "Menu").wait_for(state="visible", timeout=timeout)
     page.wait_for_timeout(1500)
     expect(page.get_by_label(re.compile("Making the stencil|Updating stencil|Working")).first).to_be_hidden(timeout=timeout)
 
 
 def open_export(page):
-    """Open the Export sheet from the menu."""
-    click(page, "Menu")
-    control(page, "Export").wait_for(state="visible", timeout=10000)
+    """Export is in the top bar, and only on the Checks tab."""
+    click(page, "Checks tool")
     page.wait_for_timeout(500)
     click(page, "Export")
     page.wait_for_timeout(500)
 
 
 def layers(page, count, timeout=60000):
-    """The Colour tool's layer stepper names its value, so an undo or redo is checked by what it shows."""
+    """The Layers tab's count stepper names its value, so an undo or redo is checked by what it shows."""
     page.get_by_label(f"{count} layers", exact=True).first.wait_for(state="visible", timeout=timeout)
 
 
@@ -130,7 +129,7 @@ def export_png(page):
     open_sheet(page)
     click(page, "PNG")
     for attempt in range(4):
-        target = control(page, "Save PNG")
+        target = control(page, "Export PNG")
         try:
             target.wait_for(state="visible", timeout=30000)
             expect(target).to_be_enabled(timeout=120000)
@@ -190,6 +189,18 @@ def smoke(browser, url, width, height, directory, profile=False):
             control(page, "Open image").click(force=True)
         chooser.value.set_files({"name": "smoke.png", "mimeType": "image/png",
                                  "buffer": buffer.getvalue()})
+        # The new project is set up first; every answer has a default.
+        control(page, "Create stencil").wait_for(state="attached")
+        page.screenshot(path=directory / f"{label}-new-project.png")
+        # The button is at the foot of a scrolling screen.
+        page.mouse.move(width / 2, height / 2)
+        for _ in range(60):
+            if control(page, "Create stencil").is_visible():
+                break
+            page.mouse.wheel(0, 200)
+            page.wait_for_timeout(150)
+        page.wait_for_timeout(800)
+        click(page, "Create stencil")
         # Processing shows its progress in place on the canvas; nothing blocks the studio and no dialog appears.
         control(page, "Subject tool").wait_for(state="visible")
         assert page.locator("dialog").count() == 0, "A modal dialog appeared during processing"
@@ -197,8 +208,8 @@ def smoke(browser, url, width, height, directory, profile=False):
         wait_ready(page)
 
         # One global history: a change in one tool is undone and redone from the top bar.
-        click(page, "Colour tool")
-        click(page, "Layers")
+        click(page, "Layers tool")
+        click(page, "Count")
         layers(page, 2)
         click(page, "More layers")
         layers(page, 3)
@@ -217,7 +228,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         click(page, "Done")
         print(f"HISTORY {label}: undo and redo restored the layer count", flush=True)
 
-        for tool in ("Subject", "Colour", "Light", "Edges", "Check"):
+        for tool in ("Subject", "Layers", "Light", "Checks"):
             click(page, f"{tool} tool")
             page.wait_for_timeout(500)
             page.screenshot(path=directory / f"{label}-tool-{tool.lower()}.png")
