@@ -257,4 +257,9 @@ class SeparationTest {
         assertFailsWith<IllegalArgumentException> { s.render(3) }
         assertFailsWith<IllegalArgumentException> { s.mask(-1) }
     }
+
+    @Test fun aPaintGivenAsRgbAloneStaysOpaque() {
+        val s = Separation(1, 1, listOf(Sheet(0xFF000000.toInt())), intArrayOf(0))
+        assertEquals(0xFF336699.toInt(), s.withSheetColor(0, 0x336699).render().single())
+    }
 }

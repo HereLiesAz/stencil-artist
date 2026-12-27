@@ -2,6 +2,9 @@ package com.hereliesaz.stencilartist.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,8 +39,8 @@ internal fun BottomSheet(state: StencilState, ui: StudioUi, modifier: Modifier) 
 }
 
 /**
- * Everything about what is looked at, in one place: which picture, the marks most often wanted over it, and,
- * folded under Diagnostics, the specialist views, comparisons and overlays.
+ * Everything about what is looked at, in one place, as drop-down lists: the picture, what it is compared with,
+ * and the marks and diagnostics over it.
  */
 @Composable
 internal fun ShowPanel(state: StencilState, ui: StudioUi, modifier: Modifier) {
@@ -46,20 +49,24 @@ internal fun ShowPanel(state: StencilState, ui: StudioUi, modifier: Modifier) {
     fun chooseSheet() { if (state.shownSheet == null && stencil != null && stencil.sheets.isNotEmpty()) state.show(0) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         val artwork = ui.view == WorkspaceView.PREVIEW && !ui.compareCombined
-        Section("Picture") {
-            ChipRow {
-                Choice("Original", artwork && ui.wipe >= 1f) { ui.selectView(WorkspaceView.PREVIEW, 1f) }
-                Choice("Stencil", artwork && ui.wipe <= 0f) { ui.showCompleteArtwork() }
-                Choice("Split", artwork && ui.wipe > 0f && ui.wipe < 1f) { ui.selectView(WorkspaceView.PREVIEW, .5f) }
-            }
-        }
-        Section("Marks") {
-            ChipRow {
-                Choice("Cut lines", ui.cutOverlay) { ui.cutOverlay = !ui.cutOverlay; if (ui.cutOverlay) chooseSheet() }
-                Choice("Bridges", ui.bridgeOverlay) { ui.bridgeOverlay = !ui.bridgeOverlay; if (ui.bridgeOverlay) chooseSheet() }
-                Choice("Risks", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay; if (ui.riskOverlay) chooseSheet() }
-            }
-        }
+        ViewDropdown(state, ui, artwork, ::chooseSheet)
+        if (ui.view.frontal) CompareDropdowns(state, ui, ::chooseSheet)
+        Dropdown("Marks", ticked(listOf(ui.cutOverlay, ui.bridgeOverlay, ui.riskOverlay, ui.protectOverlay, ui.cropOverlay)), listOf(
+            DropdownItem("Cut lines", ui.cutOverlay) { ui.cutOverlay = !ui.cutOverlay; if (ui.cutOverlay) chooseSheet() },
+            DropdownItem("Bridges", ui.bridgeOverlay) { ui.bridgeOverlay = !ui.bridgeOverlay; if (ui.bridgeOverlay) chooseSheet() },
+            DropdownItem("Risks", ui.riskOverlay) { ui.riskOverlay = !ui.riskOverlay; if (ui.riskOverlay) chooseSheet() },
+            DropdownItem("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay },
+            DropdownItem("Crop box", ui.cropOverlay) { ui.cropOverlay = !ui.cropOverlay },
+        ), keepOpen = true)
+        // With the original lighting there is no light whose direction could be shown.
+        val lit = guidedLight(state.flatLighting, state.lighting) != null
+        Dropdown("Diagnostics", ticked(listOf(ui.depthOverlay, lit && ui.lightOverlay, ui.gradientOverlay, ui.differenceOverlay, ui.assessAllSheets)), listOfNotNull(
+            DropdownItem("Depth contours", ui.depthOverlay) { ui.depthOverlay = !ui.depthOverlay },
+            if (lit) DropdownItem("Light direction", ui.lightOverlay) { ui.lightOverlay = !ui.lightOverlay } else null,
+            DropdownItem("Gradient guidance", ui.gradientOverlay) { ui.gradientOverlay = !ui.gradientOverlay; if (ui.gradientOverlay) chooseSheet() },
+            DropdownItem("Candidate difference", ui.differenceOverlay) { ui.differenceOverlay = !ui.differenceOverlay },
+            DropdownItem("Assess all sheets", ui.assessAllSheets) { ui.assessAllSheets = !ui.assessAllSheets },
+        ), keepOpen = true)
         if (ui.bridgeOverlay) Hint("Bridges: blue concealed, orange exposed, red weak. Estimates, not material guarantees.")
         if (ui.risksShown) {
             val assessment = ui.currentInspection(ui.inspectionRequest(state))
@@ -70,57 +77,63 @@ internal fun ShowPanel(state: StencilState, ui: StudioUi, modifier: Modifier) {
                 else -> "Selected sheet: yellow caution, red danger."
             })
         }
-        Choice("Diagnostics", ui.diagnosticsOpen) { ui.diagnosticsOpen = !ui.diagnosticsOpen }
-        if (ui.diagnosticsOpen) Diagnostics(state, ui, ::chooseSheet)
+        Diagnostics(state, ui)
     }
 }
 
+private fun ticked(marks: List<Boolean>): String = marks.count { it }.let { if (it == 0) "None" else "$it on" }
+
+private fun viewName(view: WorkspaceView) = if (view == WorkspaceView.PREVIEW) "Stencil" else view.label
+
+/** What is looked at: the picture and its stages, the depth views, and the fine paint references. */
 @Composable
-private fun Diagnostics(state: StencilState, ui: StudioUi, chooseSheet: () -> Unit) {
-    ChipRow {
-        for (option in WorkspaceView.entries.filter { !it.virtualEvidence || state.progressive }) {
-            // Preview, the original and single sheets are the Picture chips and the swatches.
-            if (option == WorkspaceView.PREVIEW || option == WorkspaceView.ORIGINAL || option == WorkspaceView.LAYERS) continue
-            Choice("View " + option.label.lowercase(), ui.view == option) {
-                ui.selectView(option)
-                if (option.usesSheet) chooseSheet()
-            }
-        }
+private fun ViewDropdown(state: StencilState, ui: StudioUi, artwork: Boolean, chooseSheet: () -> Unit) {
+    val split = artwork && ui.wipe > 0f && ui.wipe < 1f
+    val value = when {
+        artwork && ui.wipe >= 1f -> "Original"
+        split -> "Split"
+        artwork -> "Stencil"
+        else -> ui.view.label
     }
-    if (ui.view.frontal) {
-        ChipRow {
-            Choice("Compare views", ui.compareCombined) {
-                ui.compareCombined = !ui.compareCombined
-                ui.comparisonView = if (ui.view == WorkspaceView.PREVIEW) WorkspaceView.ORIGINAL else WorkspaceView.PREVIEW
-                ui.wipe = if (ui.compareCombined) .5f else 0f
-                ui.wipeComparison = false
-            }
-            if (ui.compareCombined || ui.wipeComparison || ui.wipe in 0.001f..0.999f) {
-                Choice("Side by side", !ui.wipeComparison) { ui.wipeComparison = false; ui.wipe = .5f }
-                Choice("Wipe comparison", ui.wipeComparison) { ui.wipeComparison = true; ui.wipe = .5f }
-            }
-        }
-        if (ui.compareCombined) ChipRow {
-            for (option in WorkspaceView.entries.filter { it.frontal && it != ui.view && (!it.virtualEvidence || state.progressive) }) {
-                Choice("Compare against " + option.label.lowercase(), ui.comparisonView == option) {
-                    ui.comparisonView = option
-                    if (option.usesSheet) chooseSheet()
-                }
-            }
-        }
+    // Preview, the original and single sheets are the first three lines and the swatches.
+    val others = WorkspaceView.entries.filter {
+        it != WorkspaceView.PREVIEW && it != WorkspaceView.ORIGINAL && it != WorkspaceView.LAYERS &&
+            (!it.virtualEvidence || state.progressive)
     }
-    ChipRow {
-        Choice("Protected areas", ui.protectOverlay) { ui.protectOverlay = !ui.protectOverlay }
-        Choice("Crop", ui.cropOverlay) { ui.cropOverlay = !ui.cropOverlay }
-        Choice("Depth contours", ui.depthOverlay) { ui.depthOverlay = !ui.depthOverlay }
-        // With the original lighting there is no light whose direction could be shown.
-        if (guidedLight(state.flatLighting, state.lighting) != null) {
-            Choice("Light direction", ui.lightOverlay) { ui.lightOverlay = !ui.lightOverlay }
+    Dropdown("View", value, listOf(
+        DropdownItem("Stencil", artwork && ui.wipe <= 0f) { ui.showCompleteArtwork() },
+        DropdownItem("Original", artwork && ui.wipe >= 1f) { ui.selectView(WorkspaceView.PREVIEW, 1f) },
+        DropdownItem("Split", split) { ui.selectView(WorkspaceView.PREVIEW, .5f) },
+    ) + others.map { view ->
+        DropdownItem(view.label, ui.view == view) {
+            ui.selectView(view)
+            if (view.usesSheet) chooseSheet()
         }
-        Choice("Gradient guidance", ui.gradientOverlay) { ui.gradientOverlay = !ui.gradientOverlay; if (ui.gradientOverlay) chooseSheet() }
-        Choice("Candidate difference", ui.differenceOverlay) { ui.differenceOverlay = !ui.differenceOverlay }
-        Choice("Assess all sheets", ui.assessAllSheets) { ui.assessAllSheets = !ui.assessAllSheets }
-    }
+    })
+}
+
+/** A second picture beside the first, and how the two are laid out. */
+@Composable
+private fun CompareDropdowns(state: StencilState, ui: StudioUi, chooseSheet: () -> Unit) {
+    val others = WorkspaceView.entries.filter { it.frontal && it != ui.view && (!it.virtualEvidence || state.progressive) }
+    Dropdown("Compare", if (ui.compareCombined) viewName(ui.comparisonView) else "Nothing", listOf(
+        DropdownItem("Nothing", !ui.compareCombined) { ui.compareCombined = false; ui.wipe = 0f; ui.wipeComparison = false },
+    ) + others.map { view ->
+        DropdownItem(viewName(view), ui.compareCombined && ui.comparisonView == view) {
+            if (!ui.compareCombined) { ui.compareCombined = true; ui.wipe = .5f; ui.wipeComparison = false }
+            ui.comparisonView = view
+            if (view.usesSheet) chooseSheet()
+        }
+    })
+    if (ui.compareCombined) Dropdown("Layout", if (ui.wipeComparison) "Wipe" else "Side by side", listOf(
+        DropdownItem("Side by side", !ui.wipeComparison) { ui.wipeComparison = false; ui.wipe = .5f },
+        DropdownItem("Wipe", ui.wipeComparison) { ui.wipeComparison = true; ui.wipe = .5f },
+    ))
+}
+
+/** The strength of each mark that is on, and what the diagnostics have to say. */
+@Composable
+private fun Diagnostics(state: StencilState, ui: StudioUi) {
     @Composable fun opacity(on: Boolean, name: String, value: Float, set: (Float) -> Unit) {
         if (on) ScrubField(name, "${(value * 100).roundToInt()}%", value, 0f..1f, onChange = set)
     }

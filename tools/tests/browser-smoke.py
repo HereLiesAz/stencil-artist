@@ -26,7 +26,7 @@ def control(page, name, last=False):
     # and stage navigation rebuild the accessibility tree asynchronously.
     # Some Compose trays expose both a wrapper and its nested button with the same
     # accessible name. In those cases the first match is the hidden wrapper.
-    # Chips may be tabs or radios; everything else is a button.
+    # The five studio tools are tabs (Role.Tab), sheet swatches are radios, everything else a button.
     matches = (
         page.get_by_role("button", name=name, exact=True)
         .or_(page.get_by_role("tab", name=name, exact=True))
@@ -50,15 +50,6 @@ def click(page, name, timeout=30000, last=False):
             page.wait_for_timeout(500)
 
 
-def choose(page, item):
-    """Open the ring from Menu and pick [item]; the ring is drawn last, so its entry is the last of that name."""
-    click(page, "Menu")
-    control(page, "Close menu").wait_for(state="attached", timeout=10000)
-    page.wait_for_timeout(500)  # the entries are still travelling to their places
-    click(page, item, last=True)
-    control(page, "Close menu").wait_for(state="detached", timeout=10000)
-
-
 def scroll_panel_to(page, name, last=False):
     """Scroll the Show panel with a real wheel gesture until [name] is on screen.
 
@@ -66,7 +57,7 @@ def scroll_panel_to(page, name, last=False):
     is drawn over the accessibility nodes, so the mouse is moved to a spot in the panel rather than hovered."""
     target = control(page, name, last=last)
     target.wait_for(state="attached", timeout=10000)
-    # The foot of the screen is inside the panel on a phone; beside the canvas, the right-hand column is.
+    # Just above the tool tabs is inside the panel on a phone; beside the canvas, the right-hand column is.
     size = page.viewport_size
     narrow = size["width"] < 720
     page.mouse.move(size["width"] / 2 if narrow else size["width"] - 180, size["height"] - 120)
@@ -79,16 +70,29 @@ def scroll_panel_to(page, name, last=False):
     page.wait_for_timeout(800)  # a click during the scroll lands where the chip was
 
 
+def choose(page, menu, item):
+    """Open the drop-down whose field reads [menu] and take [item] from its list."""
+    scroll_panel_to(page, menu)
+    click(page, menu)
+    page.wait_for_timeout(500)  # the lines open under the field
+    scroll_panel_to(page, item, last=True)
+    click(page, item, last=True)
+    page.wait_for_timeout(800)
+
+
 def wait_ready(page, timeout=120000):
-    """Menu is always there in the studio, which has settled once its progress notes are gone."""
+    """Export is in the menu and always opens; the studio has settled once its progress notes are gone."""
     control(page, "Menu").wait_for(state="visible", timeout=timeout)
     page.wait_for_timeout(1500)
     expect(page.get_by_label(re.compile("Making the stencil|Updating stencil|Working")).first).to_be_hidden(timeout=timeout)
 
 
 def open_export(page):
-    """Open the Export sheet from the ring."""
-    choose(page, "Export")
+    """Open the Export sheet from the menu."""
+    click(page, "Menu")
+    control(page, "Export").wait_for(state="visible", timeout=10000)
+    page.wait_for_timeout(500)
+    click(page, "Export")
     page.wait_for_timeout(500)
 
 
@@ -109,16 +113,13 @@ def open_sheet(page):
     from playwright.sync_api import Error as PlaywrightError
     for attempt in range(6):
         wait_ready(page)
+        open_export(page)
         try:
-            open_export(page)
             control(page, "Close export").wait_for(state="attached", timeout=30000)
             return
         except PlaywrightError:
             if attempt == 5:
                 raise
-            # Export is left out of the ring until there is a stencil: put the ring away and try again.
-            if control(page, "Close menu").count():
-                page.mouse.click(5, 5)
             page.wait_for_timeout(1000)
 
 
@@ -153,7 +154,7 @@ def smoke(browser, url, width, height, directory, profile=False):
     # flow under test starts with every step already marked seen.
     context.add_init_script(
         "try { localStorage.setItem('stencil-artist:tutorial.seen', "
-        "'start,projects,studio,subject,colour,light,edges,check,export'); } catch (e) {}")
+        "'start,projects,subject,colour,light,edges,check,export'); } catch (e) {}")
     page = context.new_page()
     errors = []
     records = []
@@ -190,13 +191,14 @@ def smoke(browser, url, width, height, directory, profile=False):
         chooser.value.set_files({"name": "smoke.png", "mimeType": "image/png",
                                  "buffer": buffer.getvalue()})
         # Processing shows its progress in place on the canvas; nothing blocks the studio and no dialog appears.
-        control(page, "Menu").wait_for(state="visible")
+        control(page, "Subject tool").wait_for(state="visible")
         assert page.locator("dialog").count() == 0, "A modal dialog appeared during processing"
-        page.screenshot(path=directory / f"{label}-studio.png")
+        page.screenshot(path=directory / f"{label}-subject.png")
         wait_ready(page)
 
-        # One global history: a change in one set of controls is undone and redone from the top.
-        choose(page, "Colour")
+        # One global history: a change in one tool is undone and redone from the top bar.
+        click(page, "Colour tool")
+        click(page, "Layers")
         layers(page, 2)
         click(page, "More layers")
         layers(page, 3)
@@ -212,51 +214,31 @@ def smoke(browser, url, width, height, directory, profile=False):
         click(page, "Undo")
         layers(page, 2)
         wait_ready(page)
+        click(page, "Done")
         print(f"HISTORY {label}: undo and redo restored the layer count", flush=True)
 
-        click(page, "Done")
-        click(page, "Menu")
-        page.wait_for_timeout(500)
-        page.screenshot(path=directory / f"{label}-ring.png")
-        page.mouse.click(5, 5)
-        control(page, "Close menu").wait_for(state="detached", timeout=10000)
-        # Holding the picture opens the same ring, once no controls are open over it.
-        page.mouse.move(width / 2, height * .3)
-        page.mouse.down()
-        page.wait_for_timeout(900)
-        page.mouse.up()
-        control(page, "Close menu").wait_for(state="attached", timeout=10000)
-        page.mouse.click(5, 5)
-        control(page, "Close menu").wait_for(state="detached", timeout=10000)
-        for tool in ("Cut out", "Colour", "Light", "Edges", "Check"):
-            choose(page, tool)
+        for tool in ("Subject", "Colour", "Light", "Edges", "Check"):
+            click(page, f"{tool} tool")
             page.wait_for_timeout(500)
-            page.screenshot(path=directory / f"{label}-tool-{tool.lower().replace(' ', '-')}.png")
+            page.screenshot(path=directory / f"{label}-tool-{tool.lower()}.png")
         # The chosen view must survive switching tools. Actual sheet progression
         # is reachable without going to Check and must retain a complete comparison.
-        choose(page, "Cut out")
-        choose(page, "Look")
-        click(page, "Diagnostics")
-        scroll_panel_to(page, "View paint progression", last=True)
-        click(page, "View paint progression", last=True)
+        click(page, "Subject tool")
+        click(page, "Show")
+        choose(page, "View: Stencil", "Paint progression")
         # Paint progression chooses sheet 1 itself.
-        scroll_panel_to(page, "Compare views")
-        click(page, "Compare views")
-        choose(page, "Light")
+        choose(page, "Compare: Nothing", "Stencil")
+        click(page, "Light tool")
         expect(page.get_by_label("Combined stencil", exact=True).first).to_be_visible(timeout=10000)
         expect(page.get_by_label("Painted through sheet 1", exact=True).first).to_be_visible(timeout=10000)
         page.screenshot(path=directory / f"{label}-progression.png")
-        choose(page, "Look")
-        scroll_panel_to(page, "Compare against fine source")
-        click(page, "Compare against fine source")
+        click(page, "Show")
+        choose(page, "Compare: Stencil", "Fine source")
         expect(page.get_by_label(re.compile(r"Source fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
-        scroll_panel_to(page, "Compare against fine evaluated")
-        click(page, "Compare against fine evaluated")
+        choose(page, "Compare: Fine source", "Fine evaluated")
         expect(page.get_by_label(re.compile(r"Evaluated fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
         page.screenshot(path=directory / f"{label}-fine-evidence.png")
-        choose(page, "Look")
-        scroll_panel_to(page, "Stencil")
-        click(page, "Stencil")
+        choose(page, "View: Paint progression", "Stencil")
         output = directory / f"{label}-composite.png"
         export_png(page).save_as(output)
         with Image.open(output) as decoded:
@@ -284,7 +266,8 @@ def smoke(browser, url, width, height, directory, profile=False):
             assert before.convert("RGBA").tobytes() == after.convert("RGBA").tobytes(), "Restored stencil changed"
 
         # Projects: save a named version, delete it, and take the delete back before it lands.
-        choose(page, "Projects")
+        click(page, "Menu")
+        click(page, "Projects")
         click(page, "Save this version")
         control(page, "Open Untitled").wait_for(state="visible", timeout=30000)
         page.screenshot(path=directory / f"{label}-projects.png")
