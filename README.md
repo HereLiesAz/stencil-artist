@@ -69,7 +69,9 @@ with `-PpaintsLicenceCleared=false`.
 - Any number of sheets (up to 256 by tone, `TonalSeparator.MAX_SHEETS`, one per 8-bit brightness level; up to 1024 by colour), each with its own colour: greys by default in Tone mode, the colours found
   in the image in Colour mode.
 - Depth-assisted background removal combines U²-Net saliency and relative depth around uncertain
-  subject edges, preserving confident segmentation and falling back if depth is unavailable.
+  subject edges, and adds back parts saliency missed (a sunlit leg) where depth shows them joined to the
+  subject and standing in front of that row's background. It never removes confident segmentation and
+  falls back if depth is unavailable.
 - Inspect each actual cut sheet at the selected physical width: unsupported-island and fine-opening markers, cut boundaries, and narrow-stock screening against the chosen minimum bridge width. The Inspect view's coloured diagnostic raster and markers are on-screen only: they are never written to any export (PNG, ZIP, StencilPack, print PDF, SVG, DXF, HPGL, G-code) and never applied as cuts. The print PDF is separate: it prints its own text cutting tips (see Print PDF below), found by the same island and fine-opening detector.
 - Explicit RGB/can palettes can be selected before opening an image or choosing a rendering mode. Chosen colours are kept exactly through rendering; changing count retains existing slots up to the new count and supplies editable suggestions for new slots. Automatic palettes remain optional.
 - Edit inferred depth in Light (shown whenever Depth relight or 3D scene is on): paint raise/lower/set/smooth/flatten strokes with zoom/pan, strength and hardness; global edge-preserving smoothing, flattening, clamp and gamma remap; depth, false-colour and shaded previews, undo and reset. Strokes apply on their own once drawn. Both flat relighting and the 3D mesh use the corrected field. Subject alpha, original inference and chosen palette remain separate.

@@ -30,7 +30,7 @@ class SubjectIsolator(loader: ModelLoader) {
     private val lock = Mutex()
     private val model = SharedModel(loader, MODEL)
 
-    /** [depth] may refine uncertain saliency edges. Null retains the original U²-Net behavior. */
+    /** [depth] may refine uncertain saliency edges and recover parts the model missed. Null retains the original U²-Net behavior. */
     suspend fun isolate(image: RgbaImage, depth: FloatArray? = null): Isolation {
         val map = try {
             lock.withLock {
@@ -45,7 +45,7 @@ class SubjectIsolator(loader: ModelLoader) {
         }
         return withContext(Dispatchers.Default) {
             val confidence = Saliency.confidence(map, image.width, image.height)
-            val refined = if (depth != null) DepthLighting.refineMask(confidence, depth) else confidence
+            val refined = if (depth != null) DepthLighting.refineMask(confidence, depth, image.width) else confidence
             Saliency.cutOut(image, refined)?.let { Isolation.Cut(it) } ?: Isolation.NoSubject
         }
     }

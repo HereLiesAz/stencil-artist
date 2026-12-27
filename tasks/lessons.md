@@ -178,3 +178,5 @@ picture.
 - Filter sizes counted in pixels must scale with the image: the full-size median and closing sides erased faces on a 700 px picture.
 - Lay controls out by what the person is trying to do, not by what the code can show. Keep a control they already
   read at a glance (the sheet colours at the top) and fix its behaviour instead of moving it.
+- Before proposing a new model, test what the ones already shipped can do. The depth model had the legs the
+  cut-out model missed; it was only allowed to nudge uncertain edge pixels.

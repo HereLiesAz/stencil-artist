@@ -728,4 +728,5 @@ u2netp scores the sunlit thighs as background; lowering the threshold, two-pass 
 recover them. Measured on the reported photo: ISNet int8 (44 MB, about 1 GB peak memory) unioned with u2netp fixes
 arm, hand, heads and the right-hand legs, not the left thighs. MODNet and u2net_human_seg are worse. BiRefNet-lite
 gets everything but needs 7.5 GB.
-- [ ] Decide: add the second model, or keep u2netp and repair by hand (Restore / Restore area)
+- [x] No second model: the depth model already loaded has the whole silhouette. `refineMask` only moved
+      pixels u2netp was half-sure of; `recoverByDepth` now adds what depth shows standing with the subject
