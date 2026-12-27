@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.hereliesaz.stencilartist.core.ColorOrder
 import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.ColorSeparator
 import com.hereliesaz.stencilartist.core.CropRect
@@ -652,6 +653,10 @@ class StencilState(
 
     /** Display-only initial composite. It is never a committed separation or an export input. */
     var provisionalComposite: ImageBitmap? by mutableStateOf(null)
+        private set
+
+    /** The colours in [provisionalComposite], so the swatches name what is on screen while the stencil is made. */
+    var provisionalColours: List<Int> by mutableStateOf(emptyList())
         private set
 
     /** The sheet on show, as an index into the separation's sheets; null shows the finished piece. */
@@ -1402,12 +1407,15 @@ class StencilState(
                         withContext(Dispatchers.Default) {
                             initialComposite(image, wantedMode, wantedTone, wantedColor, wantedCrop,
                                 wantedPaint, catalogue, pickCount, allowed, selected, rawEvidence)
-                        }?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
+                        }?.let { (drawn, colours) -> argbToImageBitmap(drawn.pixels, drawn.width, drawn.height) to colours }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) { null }
                     if (generation != request) return@launch
-                    if (candidate != null) provisionalComposite = candidate
+                    if (candidate != null) {
+                        provisionalComposite = candidate.first
+                        provisionalColours = candidate.second
+                    }
                 }
                 val needsDepth = requestDepth || wantedDepthRequest || wantedLighting.enabled || wantedFlatLighting.enabled ||
                     (remove && assist && !image.hasTransparency())
@@ -1666,7 +1674,8 @@ class StencilState(
                         result = withContext(Dispatchers.Default) {
                             when (wantedMode) {
                                 SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive, evidence = fine)?.separation
-                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)?.separation
+                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)
+                                    ?.separation?.startingBlack(wantedColor)
                             }
                         }
                     }
@@ -1843,7 +1852,7 @@ class StencilState(
         allowed: Set<String> = emptySet(),
         selected: List<Can> = emptyList(),
         rawEvidence: VirtualPaintEvidence? = null,
-    ): RgbaImage? {
+    ): Pair<RgbaImage, List<Int>>? {
         val box = crop?.within(image.width, image.height)
         val input = box?.let { Framing.keepInside(image, it) } ?: image
         val candidate = when {
@@ -1858,11 +1867,12 @@ class StencilState(
                 if (layers.isNotEmpty()) PaintPlan.separate(input, colour.copy(smoothing = 1, closing = 1), layers, evidence = rawEvidence)?.separation
                 else null
             }
-            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true, evidence = rawEvidence)?.separation
+            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true, evidence = rawEvidence)
+                ?.separation?.startingBlack(colour)
         } ?: return null
         val excluded = Framing.outside(input.width, input.height, box)
         val result = if (excluded == null) candidate else candidate.excluding(excluded)
-        return RgbaImage(result.width, result.height, result.render())
+        return RgbaImage(result.width, result.height, result.render()) to result.sheets.map { it.color }
     }
 
     /**
@@ -1975,3 +1985,8 @@ internal fun describeFailure(error: Throwable): String {
 
 /** "1 loose island" or "3 loose islands", for notes about cuts. */
 private fun islands(count: Int): String = if (count == 1) "1 loose island" else "$count loose islands"
+
+/** Black base, unless the user has set the colours or the paint order themselves. */
+internal fun Separation.startingBlack(params: ColorParams): Separation =
+    if (params.colors == null && params.order == ColorOrder.AUTO) withBlackBase() else this
+

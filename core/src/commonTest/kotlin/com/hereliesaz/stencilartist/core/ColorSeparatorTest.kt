@@ -255,7 +255,7 @@ class ColorSeparatorTest {
     }
 
     @Test
-    fun autoPutsADarkSubjectOnADarkBaseAndALightOneOnALightBase() {
+    fun autoAlwaysPutsTheDarkestColourAtTheBaseAndItCanBePaintedBlack() {
         val darkImage = flatRegions(listOf(0xFF101820.toInt(), 0xFF182030.toInt(), 0xFF203040.toInt(), 0xFFD0C0A0.toInt()), 2)
         val lightImage = flatRegions(listOf(0xFFF0F0E0.toInt(), 0xFFE0E8F0.toInt(), 0xFFF0E0E0.toInt(), 0xFF302010.toInt()), 2)
         val dark = ColorSeparator.separate(darkImage, ColorParams(sheets = 4))!!
@@ -264,8 +264,12 @@ class ColorSeparatorTest {
         assertEquals(ColorOrder.DARK_TO_LIGHT, dark.order)
         assertEquals(lightness(dark.separation).sorted(), lightness(dark.separation))
         assertTrue(!light.dark)
-        assertEquals(ColorOrder.LIGHT_TO_DARK, light.order)
-        assertEquals(lightness(light.separation).sortedDescending(), lightness(light.separation))
+        assertEquals(ColorOrder.DARK_TO_LIGHT, light.order)
+        assertEquals(lightness(light.separation).sorted(), lightness(light.separation))
+        val black = light.separation.withBlackBase()
+        assertEquals(0xFF000000.toInt(), black.sheets.first().color)
+        assertEquals(light.separation.sheets.drop(1), black.sheets.drop(1))
+        assertContentEquals(light.separation.index, black.index)
     }
 
     @Test

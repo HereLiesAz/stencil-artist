@@ -94,6 +94,9 @@ import androidx.compose.ui.semantics.role
 import compose.conveyance.ConveyWeight
 import compose.conveyance.LocalConveyGrammar
 import compose.conveyance.foundation.ConveyChip
+import compose.conveyance.foundation.ConveyLabels
+import compose.conveyance.foundation.ConveyNotice
+import compose.conveyance.foundation.ConveyState
 import compose.conveyance.foundation.ConveyOutcome
 import compose.conveyance.foundation.ConveyYield
 import compose.conveyance.foundation.conveyGateLocation
@@ -217,7 +220,7 @@ fun App() {
         var gallery by remember { mutableStateOf(false) }
         var about by remember { mutableStateOf(false) }
         val tutorial = remember(store) { Tutorial(store) }
-        val tutorialScreen = tutorialScreenFor(ready, gallery, state.source != null, ui.exportOpen, ui.tool)
+        val tutorialScreen = tutorialScreenFor(ready, gallery, state.source != null, ui.exportOpen, ui.tool, ui.panelOpen)
         LaunchedEffect(tutorialScreen, tutorial.showing) { tutorialScreen?.let(tutorial::visit) }
         var libraryRevision by remember { mutableIntStateOf(0) }
         // The work as it was last kept in the gallery, so replacing it only keeps a copy when it changed.
@@ -352,7 +355,7 @@ fun App() {
                         )
                     }
                     state.source == null -> EmptyStudio(pick, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) })
-                    else -> Studio(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) }, onUndo = { stepHistory(state, ui, history, back = true) }, onRedo = { stepHistory(state, ui, history, back = false) })
+                    else -> StudioScreen(state, ui, history, exports, onProjects = { gallery = true }, onAbout = { about = true }, onHelp = { tutorialScreen?.let(tutorial::open) }, onUndo = { stepHistory(state, ui, history, back = true) }, onRedo = { stepHistory(state, ui, history, back = false) })
                 }
                 if (about) {
                     PlatformBackHandler { about = false }
@@ -363,7 +366,7 @@ fun App() {
                 if (!(ready && !gallery && state.source != null && !ui.exportOpen && !about)) Notices(
                     state, ui, Modifier.align(if (ui.exportOpen) Alignment.TopCenter else Alignment.BottomCenter).padding(Space.s),
                 )
-                TutorialDialog(tutorial)
+                TutorialNotice(tutorial, Modifier.align(Alignment.TopCenter).padding(top = TOUCH_MIN_DP.dp + Space.m))
             }
         }
     } }
@@ -476,9 +479,9 @@ private fun EmptyStudio(pick: () -> Unit, onProjects: () -> Unit, onAbout: () ->
     HeroAudit("Start")
 }
 
-/** The studio: top bar, the canvas, and the active tool's tray. */
+/** The studio's frame: shortcuts, the shell of [Studio] and whatever is open over it. */
 @Composable
-private fun Studio(
+private fun StudioScreen(
     state: StencilState,
     ui: StudioUi,
     history: EditHistory<StencilSnapshot>,
@@ -489,12 +492,10 @@ private fun Studio(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     // Key events from the focused child bubble to this root; take focus once so shortcuts also work
     // before a control has been tapped. Neither the gesture mode nor a draft changes this routing.
     val keyFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
-    // No Hero here: the studio is editing, and Export lives in the menu. The Export sheet carries its own.
     BoxWithConstraints(
         Modifier.fillMaxSize().focusRequester(keyFocus).focusable().onKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) false
@@ -505,36 +506,10 @@ private fun Studio(
             } else false
         },
     ) {
-        val wide = maxWidth >= WIDE_LAYOUT
-        val trayMax = maxHeight * .42f
-        Column(Modifier.fillMaxSize()) {
-            TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
-            if (wide) {
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                    CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
-                    Column(Modifier.width(360.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
-                        ToolBar(ui)
-                        BottomSheet(state, ui, Modifier.weight(1f).fillMaxWidth())
-                    }
-                }
-            } else {
-                CanvasHost(state, ui, zoomControls = false, Modifier.weight(1f).fillMaxWidth())
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                    TrayHandle(ui)
-                    if (!ui.trayCollapsed) BottomSheet(state, ui, Modifier.fillMaxWidth().heightIn(max = trayMax))
-                    ToolBar(ui)
-                }
-            }
-        }
+        if (ui.panelOpen) PlatformBackHandler { ui.closePanel() }
         if (ui.showOpen) PlatformBackHandler { ui.showOpen = false }
         if (ui.tryingLayer != null) PlatformBackHandler { ui.stopTrying() }
-        if (menuOpen) {
-            PlatformBackHandler { menuOpen = false }
-            MenuSheet(
-                onClose = { menuOpen = false }, onProjects = onProjects,
-                onExport = { ui.exportOpen = true }, onHelp = onHelp, onAbout = onAbout,
-            )
-        }
+        Studio(state, ui, history, wide = maxWidth >= WIDE_LAYOUT, onProjects, onAbout, onHelp, onUndo, onRedo)
         if (ui.exportOpen) {
             PlatformBackHandler { ui.exportOpen = false }
             ExportSheet(state, ui, exports) { ui.exportOpen = false }
@@ -542,123 +517,18 @@ private fun Studio(
     }
 }
 
-@Composable
-private fun TopBar(
-    state: StencilState,
-    ui: StudioUi,
-    history: EditHistory<StencilSnapshot>,
-    exports: ExportController,
-    wide: Boolean,
-    onMenu: () -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val warning = state.workspaceWarning
-    val saved = when {
-        warning != null -> "Not saved"
-        state.workspaceSaved -> "Saved"
-        else -> "Saving…"
-    }
-    // With spray cans the layers are the ones the cans made, not the palette slots of the free colours.
-    val sheets = state.separation?.sheets?.takeIf { state.snapped || state.hasKeptColours }
-        ?: state.editablePalette.map(::Sheet)
-    val gap = Arrangement.spacedBy(Space.xs)
-    @Composable fun RowScope.Menu() = MenuButton(onMenu)
-    @Composable fun RowScope.Swatches() {
-        val alone = state.shownSheet.takeIf { ui.view.usesSheet }
-        Choice("All", alone == null) { ui.tapSheet(state, null) }
-        LayerSwatches(
-            state, sheets, alone, {}, Modifier.weight(1f), size = TOUCH_MIN_DP.dp, reorderable = !state.snapped,
-            onTap = { ui.tapSheet(state, it) }, locked = state.lockedSheets, onHold = { ui.tryColour(it) },
-        )
-    }
-    @Composable fun RowScope.Status() = Text(saved, modifier = Modifier.semantics { contentDescription = saved },
-        style = MaterialTheme.typography.labelSmall, maxLines = 1,
-        color = if (warning == null) scheme.onSurfaceVariant else scheme.error)
-    @Composable fun RowScope.Actions() {
-        HistoryButton("Undo", history.canUndo, mirrored = false, onClick = onUndo)
-        HistoryButton("Redo", history.canRedo, mirrored = true, onClick = onRedo)
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            // Undo, redo and Show sit at the far right of the top row, at every width.
-            Menu()
-            // On a narrow screen the buttons leave the swatches no room here, so they get a row of their own.
-            if (wide) { Swatches(); Status() } else Spacer(Modifier.weight(1f))
-            Actions()
-            Choice("Show", ui.showOpen) { ui.stopTrying(); ui.showOpen = !ui.showOpen; ui.trayCollapsed = false }
-        }
-        if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            Swatches(); Status()
-        }
-    }
-}
+/** The swatches' sheets: made ones where the palette cannot say, else the draft on screen, else the palette. */
+internal fun swatchSheets(made: List<Sheet>?, draft: List<Int>, palette: List<Int>): List<Sheet> =
+    made ?: draft.ifEmpty { palette }.map(::Sheet)
 
-/** The menu button, as three bars. The menu itself is [MenuSheet], drawn over the studio. */
+/** A picture's name as drawn over it: its figures stay in the canvas description and the Check tool. */
+internal fun paneTitle(label: String): String = label.substringBefore(" · ")
+
+/** Undo or redo as a curved arrow; its accessible name is the word. Shown only while there is something to do. */
 @Composable
-private fun RowScope.MenuButton(onOpen: () -> Unit) {
+internal fun HistoryButton(name: String, mirrored: Boolean, onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
-    Box(
-        Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = "Menu" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(20.dp)) {
-            val w = 2.dp.toPx()
-            for (i in 0..2) {
-                val y = size.height * (.2f + .3f * i)
-                drawLine(ink, Offset(0f, y), Offset(size.width, y), strokeWidth = w, cap = StrokeCap.Round)
-            }
-        }
-    }
-}
-
-/**
- * The menu: Projects, Export, and About with the licences. It is drawn in the studio, not in a popup, so
- * it is part of the same screen and the same accessibility tree. A tap outside closes it.
- */
-@Composable
-private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onExport: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Close menu", onClick = onClose)
-        .semantics { contentDescription = "Close menu" })
-    Column(
-        Modifier.padding(start = Space.s, top = TOUCH_MIN_DP.dp + Space.m).width(200.dp)
-            .clip(MaterialTheme.shapes.medium).background(scheme.surfaceVariant),
-    ) {
-        for ((name, act) in listOf("Projects" to onProjects, "Help" to onHelp, "About" to onAbout)) {
-            // The whole row is the target, not just the label, so a tap beside the word still navigates.
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                TextAction(onClick = { onClose(); act() }, modifier = Modifier.fillMaxWidth()) {
-                    Text(name, color = scheme.onSurface, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-        // The studio's one Hero: Export. The menu is where it lives, so it is audited while the menu is open.
-        Box(Modifier.fillMaxWidth().padding(Space.s), contentAlignment = Alignment.Center) {
-            ConveyAction(
-                onClick = { onClose(); onExport() },
-                weight = ConveyWeight.Hero,
-                purpose = "Choose a format and save the stencil",
-                produces = ConveyOutcome.StateChange("the export sheet opens"),
-            ) { Text("Export") }
-        }
-    }
-    HeroAudit("Menu")
-}
-
-/** Undo or redo as a curved arrow; its accessible name is the word. */
-@Composable
-private fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onClick: () -> Unit) {
-    val ink = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
-    Box(
-        Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = name; if (!enabled) disabled() },
-        contentAlignment = Alignment.Center,
-    ) {
+    ConveyAction(onClick = onClick, bordered = false, contentDescription = name) {
         Canvas(Modifier.size(20.dp).graphicsLayer { scaleX = if (mirrored) -1f else 1f }) {
             val w = 1.8.dp.toPx()
             val r = size.width * .38f
@@ -691,12 +561,9 @@ private fun WarningNote(state: StencilState, ui: StudioUi) {
         return
     }
     if (warning == ui.dismissedWarning) return
-    Text(
-        warning, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(role = Role.Button, onClickLabel = "Dismiss") { ui.dismissedWarning = warning }
-            .padding(horizontal = Space.m, vertical = Space.xs),
+    ConveyNotice(
+        Modifier.widthIn(max = 480.dp), state = ConveyState.Refused, labels = ConveyLabels(refused = warning),
+        actionLabel = "Dismiss", onAction = { ui.dismissedWarning = warning },
     )
 }
 
@@ -724,13 +591,12 @@ private fun MessageNote(state: StencilState, ui: StudioUi) {
         delay(MESSAGE_SHOWN_MS)
         if (state.message == text) dismiss()
     }
-    if (text == null || cooling) return
-    Text(
-        text, style = MaterialTheme.typography.labelMedium, maxLines = 3,
-        modifier = Modifier.widthIn(max = 480.dp).clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .85f))
-            .clickable(role = Role.Button, onClickLabel = "Dismiss", onClick = ::dismiss)
-            .padding(horizontal = Space.m, vertical = Space.xs),
+    // Always composed, so the words leave the way they arrived instead of vanishing.
+    val open = text != null && !cooling
+    ConveyNotice(
+        Modifier.widthIn(max = 480.dp).then(if (open) Modifier.clickable(role = Role.Button, onClickLabel = "Dismiss", onClick = ::dismiss) else Modifier),
+        state = if (open) ConveyState.Settled else ConveyState.Rest,
+        labels = ConveyLabels(settled = text),
     )
 }
 
@@ -740,35 +606,13 @@ private const val MESSAGE_SHOWN_MS = 4_500L
 /** How long the same generation note stays quiet after it has been shown. */
 private const val MESSAGE_COOLDOWN_MS = 120_000L
 
-/** The five tools as a row of tabs. */
-@Composable
-private fun ToolBar(ui: StudioUi) {
-    val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        for (tool in StudioTool.entries) {
-            val chosen = ui.tool == tool && !ui.showOpen && ui.tryingLayer == null
-            Box(
-                Modifier.weight(1f).touchTarget().clip(MaterialTheme.shapes.small)
-                    .background(if (chosen) scheme.primary else Color.Transparent)
-                    .clickable(role = Role.Tab) { ui.openTool(tool) }
-                    // The name starts with the visible word; "tool" keeps it apart from chips that share the word.
-                    .semantics { contentDescription = "${tool.label} tool"; selected = chosen },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(tool.label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                    color = if (chosen) scheme.onPrimary else scheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
 /**
  * Renders the independently chosen view. Frontal views share source coordinates, and the active
  * tool determines the gesture, not the bitmap. A separate combined reference remains visible
  * in diagnostic views; exports continue to use the actual framed separation.
  */
 @Composable
-private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean, modifier: Modifier) {
+internal fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean, modifier: Modifier) {
     val source = state.source ?: return
     val shown = ui.view
     val sourceBitmap = remember(source) { argbToImageBitmap(source.pixels, source.width, source.height) }
@@ -1012,7 +856,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     val height = if (frontal) source.height else after?.height ?: source.height
     // Tools own gestures. All frontal representations use source coordinates, even when the
     // selected view is an individual sheet or a diagnostic. Orbit/occlusion never author pixels.
-    val gestureRoute = resolveCanvasGesture(shown, ui.tool, ui.cropping, maskEditing, protectEditing, depthEditing,
+    // Until controls are open, a drag on the picture only moves it.
+    val gestureRoute = if (!ui.panelOpen) GestureRoute.PAN else resolveCanvasGesture(shown, ui.tool, ui.cropping, maskEditing, protectEditing, depthEditing,
         !ui.depthEditing && (state.flatLighting.enabled || state.lighting.enabled),
         ui.editingLayer != null && !state.snapped,
         ui.cutBrushOpen != null && stencil != null && sheet != null && !state.busy)
@@ -1184,7 +1029,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     LaunchedEffect(ui.lightPoke) { if (ui.lightPoke > 0) { adjusting = true; delay(900); adjusting = false } }
     val guided = guidedLight(state.flatLighting, state.lighting)
     // The guide can also be a persistent, view-only overlay, independent of the light gesture.
-    val guideOn = frontal && guided != null && (ui.lightOverlay || ui.tool == StudioTool.LIGHT ||
+    val guideOn = frontal && guided != null && (ui.lightOverlay || (ui.panelOpen && ui.tool == StudioTool.LIGHT) ||
         (gesture is CanvasGesture.PlaceLight && lightGuideVisible(adjusting, state.updating)))
     val guideAlpha by animateFloatAsState(if (guideOn) ui.lightOpacity else 0f, LocalConveyGrammar.current[if (guideOn) "reveal" else "dismiss"], label = "lightGuide")
     // Each image opens where it was last left: its whole picture the first time.
@@ -1249,7 +1094,12 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 Modifier.matchParentSize(), guideAlpha, guided.beamWidth, guided.beamHeight, width, height, ui.activeCanvasView,
                 clipLeftFraction = if (before != null) fraction else 0f)
         }
-        if (restoreOverlay != null) PaneLabel("Faint source · restoration reference", Modifier.align(Alignment.BottomCenter))
+        // Messages sit at the foot of the picture, clear of the faces and of the progress above.
+        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.s, vertical = Space.xs)
+            .padding(bottom = if (zoomControls) 56.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (restoreOverlay != null) PaneLabel("Restoration reference", Modifier)
+            if (!ui.exportOpen && !ui.aboutOpen) Notices(state, ui, Modifier)
+        }
         CanvasStatus(state, ui, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, resultBounds, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
@@ -1272,7 +1122,7 @@ private const val PROTECT_WASH_ALPHA = .45f
 @Composable
 private fun PaneLabel(text: String, modifier: Modifier) {
     Text(
-        text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface,
+        paneTitle(text), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.padding(Space.xs).clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f))
             .padding(horizontal = Space.s, vertical = 2.dp).clearAndSetSemantics {},
     )
@@ -1291,13 +1141,9 @@ private fun CanvasStatus(state: StencilState, ui: StudioUi, modifier: Modifier) 
         state.separation != null, state.failure)
     Column(modifier.conveyGateLocation(conveyGateOf(EXPORT_GATE, false)),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        if (!ui.exportOpen && !ui.aboutOpen) Notices(state, ui, Modifier)
-        if (state.separation == null && state.provisionalComposite != null)
-            Text("Provisional stencil · before isolation, lighting and cut planning",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = .9f)).padding(Space.xs))
+        val draft = state.separation == null && state.provisionalComposite != null
         if (text != null) Text(
-            text,
+            if (draft) "Draft · $text" else text,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f))
                 .padding(horizontal = Space.m, vertical = Space.xs)
@@ -1468,7 +1314,7 @@ internal class StudioUi {
         paletteDraft = null
         tryingLayer = layer
         showOpen = false
-        trayCollapsed = false
+        panelOpen = true
         if (!view.usesSheet) showCompleteArtwork()
     }
 
@@ -1487,11 +1333,13 @@ internal class StudioUi {
     /** The Show panel stands where the tool's controls do. */
     var showOpen by mutableStateOf(false)
     var diagnosticsOpen by mutableStateOf(false)
-    /** The bottom sheet folded away, to give the picture its room. */
-    var trayCollapsed by mutableStateOf(false)
+    /** Controls are open beside the picture; otherwise the picture has the screen to itself. */
+    var panelOpen by mutableStateOf(false)
+    /** Ring entries used on this picture, for [predictNext]. */
+    var visited: Set<RingItem> by mutableStateOf(emptySet())
     /** Marks follow the task: removed areas while choosing the subject, cut risks while checking. */
-    val removedShown: Boolean get() = removedOverlay && tool == StudioTool.SUBJECT && !showOpen && tryingLayer == null
-    val risksShown: Boolean get() = riskOverlay || (tool == StudioTool.CHECK && !showOpen && tryingLayer == null)
+    val removedShown: Boolean get() = removedOverlay && panelOpen && tool == StudioTool.SUBJECT && !showOpen && tryingLayer == null
+    val risksShown: Boolean get() = riskOverlay || (panelOpen && tool == StudioTool.CHECK && !showOpen && tryingLayer == null)
     var riskOverlay by mutableStateOf(false)
     var protectOverlay by mutableStateOf(false)
     /** Additional aligned, read-only diagnostics. Each has its own visibility and opacity. */
@@ -1625,7 +1473,7 @@ internal class StudioUi {
     /** Changing tools never changes the selected picture, layer, comparison or zoom. */
     fun openTool(next: StudioTool) {
         showOpen = false
-        trayCollapsed = false
+        panelOpen = true
         step = next.step
         stopTrying()
     }
@@ -1645,7 +1493,7 @@ internal class StudioUi {
         depthEditing = false; cropping = false; editingLayer = null; stopTrying()
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = true; riskOverlay = false
-        showOpen = false; trayCollapsed = false
+        showOpen = false; panelOpen = false; visited = emptySet()
         resetDiagnosticOverlays()
         protectRadius = protectBrushFor(image)
         maskRadius = (maxOf(image.width, image.height) / 80f).coerceAtLeast(1f)
@@ -1683,7 +1531,7 @@ internal class StudioUi {
         protecting = false; cropping = false; editingLayer = null; stopTrying()
         hiddenSheets = emptySet(); inspectedPoint = null
         cutBrushOpen = null; removedOverlay = true; riskOverlay = false
-        showOpen = false; trayCollapsed = false
+        showOpen = false; panelOpen = false; visited = emptySet()
         resetDiagnosticOverlays()
         maskDraft = saved.maskDraft
         depthDraft = saved.depthDraft

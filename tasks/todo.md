@@ -728,3 +728,34 @@ arm, hand, heads and the right-hand legs, not the left thighs. MODNet and u2net_
 gets everything but needs 7.5 GB.
 - [x] No second model: the depth model already loaded has the whole silhouette. `refineMask` only moved
       pixels u2netp was half-sure of; `recoverByDepth` now adds what depth shows standing with the subject
+
+## Phone screenshots, 2026-12-26
+- [x] Swatches show the draft's colours while the stencil is made
+- [x] One short draft status instead of a banner over the picture
+- [x] Messages at the foot of the picture; view names without figures
+- [x] Controls take less of the phone screen
+- [ ] Ask: should picking a tool leave specialist views? (tests currently require they stay)
+- [ ] Cut-out keeps the mushroom cloud
+
+## Black base, 2026-12-27
+- [x] Auto (colour and tone) starts with a black base silhouette; only the user's own colours, order or Light base change it.
+- [x] "Pick for me" asks for a black can at the base. "My cans" is left as chosen.
+- [ ] Cut-out loses most of the second figure on the user's photo, so the silhouette is incomplete.
+
+## Studio redesign: what the user has said (2026-12-27, not built)
+- [ ] The canvas always shows the resulting stencil layers. The original image appears only when the user selects "1".
+- [ ] Relighting and colour act only on the original image, together; their effect is seen in the resulting layers.
+- [ ] The stencil (cut-out, black base, layers, edges, bridges) is made all at once from that image.
+- [ ] Paint colour shown on a layer is preview only; it never changes the layer.
+- [ ] The result must not look or work like the current UI.
+
+## Ring studio, 2026-12-27 (built)
+
+- [x] Stencil fills the screen; "1" shows the original; round layer dabs
+- [x] Hold the picture or Menu: ring in fixed order; what needs a stencil is absent until there is one
+- [x] Predicted next move is the one Hero, above the dabs and in the ring (`NextStep.kt`)
+- [x] Controls open beside the picture; with none open a drag only moves it
+- [x] Convey notices replace the tutorial dialog and toasts; Undo, Redo, All are absent until they apply
+- [x] Unit, desktop, Wasm, Android build and lint; browser smoke at 1280x900 and 390x844
+- [ ] Tried on a physical phone
+- [ ] Gestures from the mockup (drag for light, two-finger detail, two-finger undo), finish rail, in-place erase undo, shown-once gesture demos
