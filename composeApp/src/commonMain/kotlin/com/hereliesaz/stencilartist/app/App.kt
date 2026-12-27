@@ -506,7 +506,7 @@ private fun Studio(
         },
     ) {
         val wide = maxWidth >= WIDE_LAYOUT
-        val trayMax = maxHeight * .42f
+        val trayMax = maxHeight * .36f
         Column(Modifier.fillMaxSize()) {
             TopBar(state, ui, history, exports, wide, onMenu = { menuOpen = true }, onUndo, onRedo)
             if (wide) {
@@ -561,8 +561,8 @@ private fun TopBar(
         else -> "Saving…"
     }
     // With spray cans the layers are the ones the cans made, not the palette slots of the free colours.
-    val sheets = state.separation?.sheets?.takeIf { state.snapped || state.hasKeptColours }
-        ?: state.editablePalette.map(::Sheet)
+    val sheets = swatchSheets(state.separation?.sheets?.takeIf { state.snapped || state.hasKeptColours },
+        state.provisionalColours.takeIf { state.separation == null }.orEmpty(), state.editablePalette)
     val gap = Arrangement.spacedBy(Space.xs)
     @Composable fun RowScope.Menu() = MenuButton(onMenu)
     @Composable fun RowScope.Swatches() {
@@ -594,6 +594,13 @@ private fun TopBar(
         }
     }
 }
+
+/** The swatches' sheets: made ones where the palette cannot say, else the draft on screen, else the palette. */
+internal fun swatchSheets(made: List<Sheet>?, draft: List<Int>, palette: List<Int>): List<Sheet> =
+    made ?: draft.ifEmpty { palette }.map(::Sheet)
+
+/** A picture's name as drawn over it: its figures stay in the canvas description and the Check tool. */
+internal fun paneTitle(label: String): String = label.substringBefore(" · ")
 
 /** The menu button, as three bars. The menu itself is [MenuSheet], drawn over the studio. */
 @Composable
@@ -1249,7 +1256,12 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 Modifier.matchParentSize(), guideAlpha, guided.beamWidth, guided.beamHeight, width, height, ui.activeCanvasView,
                 clipLeftFraction = if (before != null) fraction else 0f)
         }
-        if (restoreOverlay != null) PaneLabel("Faint source · restoration reference", Modifier.align(Alignment.BottomCenter))
+        // Messages sit at the foot of the picture, clear of the faces and of the progress above.
+        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.s, vertical = Space.xs)
+            .padding(bottom = if (zoomControls) 56.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (restoreOverlay != null) PaneLabel("Restoration reference", Modifier)
+            if (!ui.exportOpen && !ui.aboutOpen) Notices(state, ui, Modifier)
+        }
         CanvasStatus(state, ui, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
         if (zoomControls) ZoomControls(ui, width, height, resultBounds, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
@@ -1272,7 +1284,7 @@ private const val PROTECT_WASH_ALPHA = .45f
 @Composable
 private fun PaneLabel(text: String, modifier: Modifier) {
     Text(
-        text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface,
+        paneTitle(text), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.padding(Space.xs).clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f))
             .padding(horizontal = Space.s, vertical = 2.dp).clearAndSetSemantics {},
     )
@@ -1291,13 +1303,9 @@ private fun CanvasStatus(state: StencilState, ui: StudioUi, modifier: Modifier) 
         state.separation != null, state.failure)
     Column(modifier.conveyGateLocation(conveyGateOf(EXPORT_GATE, false)),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        if (!ui.exportOpen && !ui.aboutOpen) Notices(state, ui, Modifier)
-        if (state.separation == null && state.provisionalComposite != null)
-            Text("Provisional stencil · before isolation, lighting and cut planning",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = .9f)).padding(Space.xs))
+        val draft = state.separation == null && state.provisionalComposite != null
         if (text != null) Text(
-            text,
+            if (draft) "Draft · $text" else text,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.background.copy(alpha = .8f))
                 .padding(horizontal = Space.m, vertical = Space.xs)

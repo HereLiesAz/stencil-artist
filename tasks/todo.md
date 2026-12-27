@@ -728,3 +728,11 @@ arm, hand, heads and the right-hand legs, not the left thighs. MODNet and u2net_
 gets everything but needs 7.5 GB.
 - [x] No second model: the depth model already loaded has the whole silhouette. `refineMask` only moved
       pixels u2netp was half-sure of; `recoverByDepth` now adds what depth shows standing with the subject
+
+## Phone screenshots, 2026-12-26
+- [x] Swatches show the draft's colours while the stencil is made
+- [x] One short draft status instead of a banner over the picture
+- [x] Messages at the foot of the picture; view names without figures
+- [x] Controls take less of the phone screen
+- [ ] Ask: should picking a tool leave specialist views? (tests currently require they stay)
+- [ ] Cut-out keeps the mushroom cloud

@@ -116,3 +116,18 @@ class StudioLayoutTest {
         assertNull(ui.paletteDraft)
     }
 }
+
+class StudioCanvasTextTest {
+    @Test fun swatchesShowTheDraftOnScreenUntilSheetsAreMade() {
+        val grey = 0xFF808080.toInt()
+        val red = 0xFFFF0000.toInt()
+        assertEquals(listOf(grey), swatchSheets(null, listOf(grey), listOf(red)).map { it.color })
+        assertEquals(listOf(red), swatchSheets(null, emptyList(), listOf(red)).map { it.color })
+    }
+
+    @Test fun thePictureIsNamedWithoutItsFigures() {
+        assertEquals("Evaluated fine reference",
+            paneTitle("Evaluated fine reference · 90 virtual paints · mean Oklab difference 0.025"))
+        assertEquals("Original picture", paneTitle("Original picture"))
+    }
+}

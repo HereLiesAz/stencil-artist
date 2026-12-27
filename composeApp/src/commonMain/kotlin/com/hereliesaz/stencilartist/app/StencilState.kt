@@ -654,6 +654,10 @@ class StencilState(
     var provisionalComposite: ImageBitmap? by mutableStateOf(null)
         private set
 
+    /** The colours in [provisionalComposite], so the swatches name what is on screen while the stencil is made. */
+    var provisionalColours: List<Int> by mutableStateOf(emptyList())
+        private set
+
     /** The sheet on show, as an index into the separation's sheets; null shows the finished piece. */
     var shownSheet: Int? by mutableStateOf(null)
         private set
@@ -1402,12 +1406,15 @@ class StencilState(
                         withContext(Dispatchers.Default) {
                             initialComposite(image, wantedMode, wantedTone, wantedColor, wantedCrop,
                                 wantedPaint, catalogue, pickCount, allowed, selected, rawEvidence)
-                        }?.let { argbToImageBitmap(it.pixels, it.width, it.height) }
+                        }?.let { (drawn, colours) -> argbToImageBitmap(drawn.pixels, drawn.width, drawn.height) to colours }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) { null }
                     if (generation != request) return@launch
-                    if (candidate != null) provisionalComposite = candidate
+                    if (candidate != null) {
+                        provisionalComposite = candidate.first
+                        provisionalColours = candidate.second
+                    }
                 }
                 val needsDepth = requestDepth || wantedDepthRequest || wantedLighting.enabled || wantedFlatLighting.enabled ||
                     (remove && assist && !image.hasTransparency())
@@ -1843,7 +1850,7 @@ class StencilState(
         allowed: Set<String> = emptySet(),
         selected: List<Can> = emptyList(),
         rawEvidence: VirtualPaintEvidence? = null,
-    ): RgbaImage? {
+    ): Pair<RgbaImage, List<Int>>? {
         val box = crop?.within(image.width, image.height)
         val input = box?.let { Framing.keepInside(image, it) } ?: image
         val candidate = when {
@@ -1862,7 +1869,7 @@ class StencilState(
         } ?: return null
         val excluded = Framing.outside(input.width, input.height, box)
         val result = if (excluded == null) candidate else candidate.excluding(excluded)
-        return RgbaImage(result.width, result.height, result.render())
+        return RgbaImage(result.width, result.height, result.render()) to result.sheets.map { it.color }
     }
 
     /**

@@ -180,3 +180,5 @@ picture.
   read at a glance (the sheet colours at the top) and fix its behaviour instead of moving it.
 - Before proposing a new model, test what the ones already shipped can do. The depth model had the legs the
   cut-out model missed; it was only allowed to nudge uncertain edge pixels.
+
+- Reproduce a user's screenshots in the current build, at their screen size, before saying what is wrong or fixed.
