@@ -184,6 +184,3 @@ picture.
 - Reproduce a user's screenshots in the current build, at their screen size, before saying what is wrong or fixed.
 - The stencil starts with a BLACK full-silhouette base. Never derive the base colour from the picture unless the user asks.
 - Never put the untouched or adjusted photo on the canvas in place of the layers; the original is only behind "1".
-
-- The likeliest next move is the Hero. Menus keep a fixed order and leave out what cannot apply; never reorder or grey out.
-- Use Convey's own elements (notice, weight, escort, reversal) before any dialog, toast or plain clickable. Read Convey before designing.

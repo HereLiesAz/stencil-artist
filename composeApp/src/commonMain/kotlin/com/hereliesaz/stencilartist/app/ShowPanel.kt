@@ -2,6 +2,9 @@ package com.hereliesaz.stencilartist.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,20 @@ internal fun BottomSheet(state: StencilState, ui: StudioUi, modifier: Modifier) 
         ui.showOpen -> ShowPanel(state, ui, modifier)
         else -> ToolTray(state, ui, modifier)
     }
+}
+
+/** Folds the bottom sheet away and brings it back: a tap, or a drag down or up. */
+@Composable
+internal fun TrayHandle(ui: StudioUi) {
+    val name = if (ui.trayCollapsed) "Open controls" else "Fold controls away"
+    Box(
+        Modifier.fillMaxWidth().height(20.dp)
+            .draggable(rememberDraggableState { if (it > 4f) ui.trayCollapsed = true else if (it < -4f) ui.trayCollapsed = false },
+                Orientation.Vertical)
+            .clickable(role = Role.Button) { ui.trayCollapsed = !ui.trayCollapsed }
+            .semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline)) }
 }
 
 /**

@@ -317,7 +317,7 @@ class StudioBehaviourTest {
         val note = assertNotNull(s.repeatableNote)
         val ui = StudioUi()
         s.workspaceWarning = "Work not saved: full"
-        notices(s, ui).use { it.press("Dismiss"); it.frames(30); assertTrue(it.shows(note)) }
+        notices(s, ui).use { it.press("Work not saved: full"); assertTrue(it.shows(note)) }
         notices(s, ui).use { screen ->
             assertFalse(screen.shows("Work not saved"), "a dismissed warning stays dismissed")
             assertTrue(screen.shows(note), "a note on screen stays on screen")

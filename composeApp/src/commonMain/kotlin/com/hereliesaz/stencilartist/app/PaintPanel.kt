@@ -988,7 +988,6 @@ internal fun LayerSwatches(
     onTap: ((Int) -> Unit)? = null,
     locked: Set<Int> = emptySet(),
     onHold: ((Int) -> Unit)? = null,
-    shape: androidx.compose.ui.graphics.Shape? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val stride = with(androidx.compose.ui.platform.LocalDensity.current) { (size + Space.xs).toPx() }
@@ -1006,9 +1005,9 @@ internal fun LayerSwatches(
                 Modifier.size(size)
                     .graphicsLayer { translationX = dragX; if (lifted) { scaleX = 1.12f; scaleY = 1.12f } }
                     .zIndex(if (lifted) 1f else 0f)
-                    .clip(shape ?: MaterialTheme.shapes.small)
+                    .clip(MaterialTheme.shapes.small)
                     .border(if (editing == index) 3.dp else 1.dp,
-                        if (editing == index) scheme.primary else scheme.outline, shape ?: MaterialTheme.shapes.small)
+                        if (editing == index) scheme.primary else scheme.outline, MaterialTheme.shapes.small)
                     .clickable(enabled = !state.busy, role = Role.Button) {
                         if (onTap != null) return@clickable onTap(index)
                         val next = if (editing == index) null else index
@@ -1050,8 +1049,7 @@ internal fun LayerSwatches(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                if (shape == null) Swatch(rgb, size - 4.dp)
-                else Box(Modifier.size(size - 4.dp).clip(shape).background(Color(rgb or 0xFF000000.toInt())))
+                Swatch(rgb, size - 4.dp)
                 Text("${index + 1}", style = MaterialTheme.typography.labelMedium,
                     color = if (Color(rgb).isLight()) Color.Black else Color.White)
                 if (index in locked) Text("L", style = MaterialTheme.typography.labelSmall,
