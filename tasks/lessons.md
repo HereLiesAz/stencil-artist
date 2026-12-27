@@ -145,7 +145,7 @@ Rules written after corrections. Read at the start of every session on this repo
 ## 2026-12-24 — Remove the browser-only artist-workflow CI job
 
 - The browser-only `artist-workflow` job was explicitly removed. Do not restore it, rename it, or recreate it as another CI workflow/job. The failing narrow-viewport Playwright test was not an Android emulator test.
-- Keep the independent `android-artist-workflow` emulator job. It is the actual Android end-to-end integration check; retain core JVM/Wasm tests and Android build/lint jobs as separate checks.
+- The Android emulator job is gone too (2026-12-27): the user said it should have been deleted, and the earlier note here to keep it was wrong. Do not restore either. Core JVM/Wasm, Android build/lint and desktop jobs stay.
 - When removing a CI job, remove the entire job block and its setup, diagnostics, artifacts and reporting together. Do not spend more cycles repairing a job the user has directed us to remove.
 
 ## 2026-12-25 — Claims of verification must match the recorded outcome
