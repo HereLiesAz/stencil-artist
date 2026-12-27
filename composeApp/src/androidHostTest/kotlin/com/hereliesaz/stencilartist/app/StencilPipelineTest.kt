@@ -1,5 +1,6 @@
 package com.hereliesaz.stencilartist.app
 
+import com.hereliesaz.stencilartist.core.DepthLighting
 import com.hereliesaz.stencilartist.core.CropRect
 import com.hereliesaz.stencilartist.core.LightingParams
 import com.hereliesaz.stencilartist.core.MaskPoint
@@ -63,6 +64,27 @@ class StencilPipelineTest {
     })
 
     private fun StencilState.settle() = runBlocking { withTimeout(60_000) { while (busy) delay(10) } }
+
+    @Test fun relightingKeepsThePicturesBlacks() {
+        val s = state(FakeModels())
+        val picture = RgbaImage(32, 32, IntArray(1024) { if (it % 32 < 16) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() })
+        val depth = FloatArray(1024) { (it % 32) / 31f }
+        val lit = DepthLighting.relight(picture, depth, s.flatLighting.copy(enabled = true))
+        assertTrue(lit.pixels.filterIndexed { i, _ -> i % 32 < 16 }.all { it == 0xFF000000.toInt() }, "black stays black")
+    }
+
+    @Test fun savedWorkWithTheOldMatteMixIsNotWashedOut() {
+        val s = state(FakeModels())
+        s.open(image)
+        s.settle()
+        val saved = assertNotNull(s.checkpoint())
+        s.restoreCheckpoint(saved.copy(flatLighting = saved.flatLighting.copy(flatMatteMix = .65f)))
+        s.settle()
+        assertEquals(0f, s.flatLighting.flatMatteMix)
+        s.restoreCheckpoint(saved.copy(flatLighting = saved.flatLighting.copy(flatMatteMix = .4f)))
+        s.settle()
+        assertEquals(.4f, s.flatLighting.flatMatteMix, "a chosen mix is kept")
+    }
 
     @Test fun aFailedDownloadIsTriedAgainOnlyWhenAsked() {
         val models = FakeModels()

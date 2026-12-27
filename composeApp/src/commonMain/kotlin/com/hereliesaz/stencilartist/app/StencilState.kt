@@ -63,6 +63,8 @@ enum class SeparationMode { TONE, COLOUR }
 /** Nominal retained-stock connection requested from the island planner, in working pixels. */
 internal const val NOMINAL_BRIDGE_PIXELS = 2
 
+private const val OLD_DEFAULT_MATTE_MIX = .65f
+
 /**
  * Everything the screen shows, and the one place it changes. The stencil is re-made whenever the
  * image or a parameter changes, off the main thread where the platform has one to spare, and a
@@ -486,9 +488,12 @@ class StencilState(
     var lighting: LightingParams by mutableStateOf(LightingParams())
         private set
 
-    /** Separate flat-mode settings retain their own defaults and do not overwrite scene lights. */
+    /**
+     * Separate flat-mode settings retain their own defaults and do not overwrite scene lights. Matte mix starts at 0:
+     * the light falls on the picture's own pixels. Mixing them toward white first erases blacks and features.
+     */
     var flatLighting: LightingParams by mutableStateOf(LightingParams(elevation = 35f, intensity = 1f,
-        ambient = .18f, flatMatteMix = .65f))
+        ambient = .18f))
         private set
 
     /** One assumed photographic light, shared by both textured lighting modes. */
@@ -817,7 +822,8 @@ class StencilState(
         removeBackground = saved.removeBackground
         depthAssistedBackground = saved.depthAssistedBackground
         lighting = saved.lighting
-        flatLighting = saved.flatLighting
+        // Work saved under the old default carries its 65% matte mix; nobody chose it, and it washes the picture out.
+        flatLighting = saved.flatLighting.let { if (it.flatMatteMix == OLD_DEFAULT_MATTE_MIX) it.copy(flatMatteMix = 0f) else it }
         originalLightCompensation = saved.originalLightCompensation
         sourceAdjustments = saved.sourceAdjustments
         preparedAdjustments = saved.preparedAdjustments
