@@ -722,3 +722,10 @@ The user: in its current state it does not work at all. New images start on Orig
       Today `ImportDefaults.forImage` counts coarse RGB bins of the whole image, background included, and caps at 4.
 - [ ] Use those colours as the basis for paint selection.
 - [ ] Try a different colour on a layer as a preview only: cuts and layers unchanged.
+
+## Cut-out drops the lit side of legs (2026-12-27)
+u2netp scores the sunlit thighs as background; lowering the threshold, two-pass cropping and GrabCut do not
+recover them. Measured on the reported photo: ISNet int8 (44 MB, about 1 GB peak memory) unioned with u2netp fixes
+arm, hand, heads and the right-hand legs, not the left thighs. MODNet and u2net_human_seg are worse. BiRefNet-lite
+gets everything but needs 7.5 GB.
+- [ ] Decide: add the second model, or keep u2netp and repair by hand (Restore / Restore area)
