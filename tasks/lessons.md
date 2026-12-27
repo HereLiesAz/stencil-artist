@@ -161,3 +161,12 @@ that passed with the fix removed. All checks had been green.
 - Before calling a finding closed, have it re-checked by someone who did not write the fix.
 - For each fix, remove it and watch its test fail. A test that stays green guards nothing.
 - Try inputs beyond the one the finding named.
+
+## Relight the picture, not a whitewash of it (2026-12-27)
+
+New images opened with a 65% matte mix: the photograph was faded toward white before it was lit, so black became light
+grey and the stencil lost its features. Every test passed, because none asked whether the result still looked like the
+picture.
+
+- Lighting works on the picture's own pixels. A default must never discard them.
+- For a default that shapes output, test what the person sees (black stays black), not only the maths.
