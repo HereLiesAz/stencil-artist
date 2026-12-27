@@ -1494,7 +1494,6 @@ internal class StudioUi {
     var removedOverlay by mutableStateOf(true)
     /** The Show panel stands where the tool's controls do. */
     var showOpen by mutableStateOf(false)
-    var diagnosticsOpen by mutableStateOf(false)
     /** The bottom sheet folded away, to give the picture its room. */
     var trayCollapsed by mutableStateOf(false)
     /** Marks follow the task: removed areas while choosing the subject, cut risks while checking. */

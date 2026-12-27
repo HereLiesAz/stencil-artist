@@ -387,18 +387,13 @@ private fun LightTray(state: StencilState, ui: StudioUi) = with(ui) {
 
     Advanced(StudioTool.LIGHT in advanced, { advanced = if (it) advanced + StudioTool.LIGHT else advanced - StudioTool.LIGHT }) {
         val views = lightViews(state)
-        Section("Show") {
-            ChipRow {
-                for (option in views) {
-                    val name = when (option) {
-                        WorkspaceView.PREPARED -> "Image"
-                        WorkspaceView.DEPTH -> "Depth map"
-                        else -> option.label
-                    }
-                    Choice(name, view == option) { selectView(option) }
-                }
-            }
+        fun name(option: WorkspaceView) = when (option) {
+            WorkspaceView.PREPARED -> "Image"
+            WorkspaceView.DEPTH -> "Depth map"
+            else -> option.label
         }
+        Dropdown("Show", if (view in views) name(view) else "Stencil",
+            views.map { option -> DropdownItem(name(option), view == option) { selectView(option) } })
         if (light.enabled) Section("3D scene") { ReliefControls(state, ui) }
         if (flat.enabled || (light.enabled && light.useSourceTexture)) OriginalLightControls(state)
         Section("After lighting") { ImageAdjustmentEditor(state.preparedAdjustments, state::updatePreparedAdjustments) }

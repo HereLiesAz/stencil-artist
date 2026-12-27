@@ -70,6 +70,15 @@ def scroll_panel_to(page, name, last=False):
     page.wait_for_timeout(800)  # a click during the scroll lands where the chip was
 
 
+def choose(page, menu, item):
+    """Open the drop-down whose button reads [menu] and take [item] from its list."""
+    scroll_panel_to(page, menu)
+    click(page, menu)
+    page.wait_for_timeout(800)  # the list unfolds item by item
+    click(page, item, last=True)
+    page.wait_for_timeout(800)
+
+
 def wait_ready(page, timeout=120000):
     """Export is in the menu and always opens; the studio has settled once its progress notes are gone."""
     control(page, "Menu").wait_for(state="visible", timeout=timeout)
@@ -213,28 +222,20 @@ def smoke(browser, url, width, height, directory, profile=False):
         # is reachable without going to Check and must retain a complete comparison.
         click(page, "Subject tool")
         click(page, "Show")
-        click(page, "Diagnostics")
-        scroll_panel_to(page, "View paint progression", last=True)
-        click(page, "View paint progression", last=True)
+        choose(page, "View: Stencil", "Paint progression")
         # Paint progression chooses sheet 1 itself.
-        scroll_panel_to(page, "Compare views")
-        click(page, "Compare views")
+        choose(page, "Compare: Nothing", "Stencil")
         click(page, "Light tool")
         expect(page.get_by_label("Combined stencil", exact=True).first).to_be_visible(timeout=10000)
         expect(page.get_by_label("Painted through sheet 1", exact=True).first).to_be_visible(timeout=10000)
         page.screenshot(path=directory / f"{label}-progression.png")
         click(page, "Show")
-        scroll_panel_to(page, "Compare against fine source")
-        click(page, "Compare against fine source")
+        choose(page, "Compare: Stencil", "Fine source")
         expect(page.get_by_label(re.compile(r"Source fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
-        scroll_panel_to(page, "Compare against fine evaluated")
-        click(page, "Compare against fine evaluated")
+        choose(page, "Compare: Fine source", "Fine evaluated")
         expect(page.get_by_label(re.compile(r"Evaluated fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
         page.screenshot(path=directory / f"{label}-fine-evidence.png")
-        click(page, "Show")
-        click(page, "Show")
-        scroll_panel_to(page, "Stencil")
-        click(page, "Stencil")
+        choose(page, "View: Paint progression", "Stencil")
         output = directory / f"{label}-composite.png"
         export_png(page).save_as(output)
         with Image.open(output) as decoded:
