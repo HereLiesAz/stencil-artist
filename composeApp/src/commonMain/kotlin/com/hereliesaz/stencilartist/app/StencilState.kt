@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.hereliesaz.stencilartist.core.ColorOrder
 import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.ColorSeparator
 import com.hereliesaz.stencilartist.core.CropRect
@@ -1673,7 +1674,8 @@ class StencilState(
                         result = withContext(Dispatchers.Default) {
                             when (wantedMode) {
                                 SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive, evidence = fine)?.separation
-                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)?.separation
+                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)
+                                    ?.separation?.startingBlack(wantedColor)
                             }
                         }
                     }
@@ -1865,7 +1867,8 @@ class StencilState(
                 if (layers.isNotEmpty()) PaintPlan.separate(input, colour.copy(smoothing = 1, closing = 1), layers, evidence = rawEvidence)?.separation
                 else null
             }
-            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true, evidence = rawEvidence)?.separation
+            else -> ColorSeparator.separate(input, colour.copy(smoothing = 1, closing = 1), progressive = true, evidence = rawEvidence)
+                ?.separation?.startingBlack(colour)
         } ?: return null
         val excluded = Framing.outside(input.width, input.height, box)
         val result = if (excluded == null) candidate else candidate.excluding(excluded)
@@ -1982,3 +1985,8 @@ internal fun describeFailure(error: Throwable): String {
 
 /** "1 loose island" or "3 loose islands", for notes about cuts. */
 private fun islands(count: Int): String = if (count == 1) "1 loose island" else "$count loose islands"
+
+/** Black base, unless the user has set the colours or the paint order themselves. */
+internal fun Separation.startingBlack(params: ColorParams): Separation =
+    if (params.colors == null && params.order == ColorOrder.AUTO) withBlackBase() else this
+

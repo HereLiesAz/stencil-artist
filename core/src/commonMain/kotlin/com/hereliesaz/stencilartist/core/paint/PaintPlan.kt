@@ -72,7 +72,12 @@ object PaintPlan {
         PaintMode.FREE -> emptyList()
         PaintMode.PICK_FOR_ME ->
             if (image == null) emptyList()
-            else catalogue.pickFor(image, pickCount.coerceIn(1, ColorParams.MAX_SHEETS), allowed)
+            else {
+                // The base is black whatever the picture's darkest colour is; the other cans match the picture.
+                val found = ColorSeparator.separate(image, ColorParams(sheets = pickCount.coerceIn(1, ColorParams.MAX_SHEETS)))
+                val targets = found?.separation?.withBlackBase()?.sheets?.map { it.color }.orEmpty()
+                catalogue.bestCans(targets, allowed)
+            }
         PaintMode.MY_CANS -> Selection(chosen).distinctColours().take(ColorParams.MAX_SHEETS)
     }
 

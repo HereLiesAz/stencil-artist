@@ -2,7 +2,7 @@ package com.hereliesaz.stencilartist.core
 
 /** The order colour sheets are sprayed in. The first sheet of the order is the base and covers the whole subject. */
 enum class ColorOrder {
-    /** Dark base with lighter colours over it when the subject is dark ([Tones.isDarkByArea]), light base with darker over it otherwise. */
+    /** The darkest colour is the base whatever the picture, then ever lighter ones. The app paints that base black ([Separation.withBlackBase]). */
     AUTO,
 
     /** The lightest colour is the base, then ever darker ones. Lightness is Oklab L of the sheet's colour. */
@@ -218,7 +218,7 @@ object ColorSeparator {
         }
 
         val order = when (params.order) {
-            ColorOrder.AUTO -> if (dark) ColorOrder.DARK_TO_LIGHT else ColorOrder.LIGHT_TO_DARK
+            ColorOrder.AUTO -> ColorOrder.DARK_TO_LIGHT
             else -> params.order
         }
         val lightness = DoubleArray(colors.size) { Oklab.fromArgb(colors[it]).l }

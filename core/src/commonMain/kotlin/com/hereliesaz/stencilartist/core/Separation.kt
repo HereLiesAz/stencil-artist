@@ -157,6 +157,12 @@ class Separation(
             index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance)
     }
 
+    /**
+     * The same cuts with the base painted black: what a stencil starts as until the user says otherwise.
+     * The separators keep the picture's own colours, so that paint matching can still measure them.
+     */
+    fun withBlackBase(): Separation = withSheetColor(0, 0xFF000000.toInt())
+
     /** Explicit user-erased background must not be filled by the automatic silhouette closure. */
     fun excluding(excluded: BooleanArray): Separation {
         require(excluded.size == index.size)

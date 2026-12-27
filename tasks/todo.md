@@ -736,3 +736,8 @@ gets everything but needs 7.5 GB.
 - [x] Controls take less of the phone screen
 - [ ] Ask: should picking a tool leave specialist views? (tests currently require they stay)
 - [ ] Cut-out keeps the mushroom cloud
+
+## Black base, 2026-12-27
+- [x] Auto (colour and tone) starts with a black base silhouette; only the user's own colours, order or Light base change it.
+- [x] "Pick for me" asks for a black can at the base. "My cans" is left as chosen.
+- [ ] Cut-out loses most of the second figure on the user's photo, so the silhouette is incomplete.

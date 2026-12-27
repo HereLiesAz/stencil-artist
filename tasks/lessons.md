@@ -182,3 +182,4 @@ picture.
   cut-out model missed; it was only allowed to nudge uncertain edge pixels.
 
 - Reproduce a user's screenshots in the current build, at their screen size, before saying what is wrong or fixed.
+- The stencil starts with a BLACK full-silhouette base. Never derive the base colour from the picture unless the user asks.
