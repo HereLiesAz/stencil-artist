@@ -23,12 +23,3 @@ object UnsavedWork {
     fun changed() { dirty.value = true }
     fun settled() { dirty.value = false }
 }
-
-/** Why a chosen checkpoint was refused: only the one exact conversion of each model is accepted. */
-internal fun wrongModelMessage(part: NeuralModelPart): String =
-    "That file is not the ${part.fileName} this version accepts (its SHA-256 differs). " +
-        "The app does not include a tool that makes it."
-
-/** The hash matched but ONNX Runtime reports other port names than the app feeds. */
-internal fun wrongPortsMessage(part: NeuralModelPart): String =
-    "This ONNX file does not have the input and output names ${part.fileName} needs, so it cannot be used."

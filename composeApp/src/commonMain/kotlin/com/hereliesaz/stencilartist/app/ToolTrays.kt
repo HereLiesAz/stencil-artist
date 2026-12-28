@@ -130,7 +130,6 @@ import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.CutInspection
 import com.hereliesaz.stencilartist.core.StencilInspection
-import com.hereliesaz.stencilartist.core.StrokeStyler
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.atan2
@@ -557,7 +556,6 @@ private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
 
 /** The layers' edges: a subsection of Layers. */
 private fun edgeOptions(state: StencilState): List<EditOption> = buildList {
-    add(EditOption("Openings", "Edges") { OpeningControls(state) })
     add(EditOption("Smoothing", "Edges") {
         // Smoothing is a median filter and must be odd: the field shows and takes the real kernel size, in steps of two.
         SliderField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
@@ -571,33 +569,6 @@ private fun edgeOptions(state: StencilState): List<EditOption> = buildList {
         val tone = state.toneParams
         SliderField("Tonal bias", "${tone.bias}", tone.bias.toFloat(), -100f..100f) { state.update(tone.copy(bias = it.roundToInt())) }
     })
-}
-
-@Composable
-private fun OpeningControls(state: StencilState) {
-    Section("Openings") {
-        ChipRow {
-            Choice("Solid shapes", !state.strokeBased) { state.useStrokeBased(false) }
-            Choice("Brush marks", state.strokeBased) { state.useStrokeBased(true) }
-        }
-        if (state.strokeBased && state.supportsNeuralStrokes) {
-            val importModel = rememberNeuralModelImporter({ state.reloadStrokeModel() }, state::fail)
-            ChipRow { for (engine in StrokeEngine.entries) Choice(engine.label, state.strokeEngine == engine) { state.selectStrokeEngine(engine) } }
-            val parts = when (state.strokeEngine) {
-                StrokeEngine.TRANSFORMER -> listOf(NeuralModelPart.PAINT_TRANSFORMER)
-                StrokeEngine.COMPOSITIONAL -> listOf(NeuralModelPart.COMPOSITIONAL_REGION, NeuralModelPart.COMPOSITIONAL_PAINTER)
-                StrokeEngine.PROCEDURAL -> emptyList()
-            }
-            if (parts.isNotEmpty()) Hint("This engine needs a model file. None is included: import it below first.")
-            for (part in parts) SecondaryAction(onClick = { importModel(part) }) { Text("Import ${part.fileName}") }
-        }
-        if (state.strokeBased && state.strokeEngine == StrokeEngine.PROCEDURAL) {
-            SliderField("Brush size", "${state.strokeWidthPixels} px", state.strokeWidthPixels.toFloat(),
-                StrokeStyler.MIN_BRUSH_WIDTH_PIXELS.toFloat()..StrokeStyler.MAX_BRUSH_WIDTH_PIXELS.toFloat(),
-            ) { state.chooseStrokeWidth(it.roundToInt()) }
-            Hint("Areas narrower than the brush stay solid.")
-        }
-    }
 }
 
 private fun checkOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {

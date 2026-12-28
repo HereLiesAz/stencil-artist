@@ -8,20 +8,18 @@ internal data class LookSettings(
     val mode: SeparationMode,
     val sheets: Int,
     val adjustments: ImageAdjustments,
-    val strokeBased: Boolean,
 )
 
 /** One-tap starting points. Each is a mode, a layer count and a little contrast or colour; all stay editable. */
 internal enum class Look(val label: String) {
-    NATURAL("Natural"), BOLD("Bold"), TWO_TONE("Two tone"), POP("Pop"), BRUSH("Brush");
+    NATURAL("Natural"), BOLD("Bold"), TWO_TONE("Two tone"), POP("Pop");
 
     /** [current] with this look's choices applied. Adjustments the look does not name are kept. */
     fun applyTo(current: LookSettings): LookSettings = when (this) {
-        NATURAL -> LookSettings(SeparationMode.COLOUR, 4, current.adjustments.copy(contrast = 0f, saturation = 1f), false)
-        BOLD -> LookSettings(SeparationMode.TONE, 3, current.adjustments.copy(contrast = .35f, saturation = 1f), false)
-        TWO_TONE -> LookSettings(SeparationMode.TONE, 2, current.adjustments.copy(contrast = .2f, saturation = 1f), false)
-        POP -> LookSettings(SeparationMode.COLOUR, 5, current.adjustments.copy(contrast = .2f, saturation = 1.5f), false)
-        BRUSH -> LookSettings(SeparationMode.COLOUR, 4, current.adjustments.copy(contrast = .1f, saturation = 1f), true)
+        NATURAL -> LookSettings(SeparationMode.COLOUR, 4, current.adjustments.copy(contrast = 0f, saturation = 1f))
+        BOLD -> LookSettings(SeparationMode.TONE, 3, current.adjustments.copy(contrast = .35f, saturation = 1f))
+        TWO_TONE -> LookSettings(SeparationMode.TONE, 2, current.adjustments.copy(contrast = .2f, saturation = 1f))
+        POP -> LookSettings(SeparationMode.COLOUR, 5, current.adjustments.copy(contrast = .2f, saturation = 1.5f))
     }
 
     companion object {

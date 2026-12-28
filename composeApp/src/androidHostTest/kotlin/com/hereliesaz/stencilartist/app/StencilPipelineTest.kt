@@ -145,19 +145,6 @@ class StencilPipelineTest {
         s.settle()
     }
 
-    @Test fun choosingTheSelectedStrokeEngineAgainStartsNothing() {
-        val s = state(FakeModels())
-        s.useStrokeBased(true)
-        s.open(image)
-        s.settle()
-        // A late repaint is what a needless remake would throw away.
-        assertTrue(s.recolorSheet(assertNotNull(s.separation), 0, 0xFF00FF00.toInt()))
-        val made = s.separation
-        s.selectStrokeEngine(s.strokeEngine)
-        assertFalse(s.busy)
-        assertTrue(made === s.separation)
-    }
-
     @Test fun aHandOrderedPaletteIsSprayedInThatOrderAndKeepsItWhenSaved() {
         val s = state(FakeModels())
         s.open(image)

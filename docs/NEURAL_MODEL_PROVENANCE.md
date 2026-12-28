@@ -1,5 +1,7 @@
 # Provenance of the optional neural stroke models
 
+**Retired.** The brush-mark option and these models' importers were removed from the app. This is kept as the record of the conversion run.
+
 The app imports three ONNX files only if their SHA-256 matches the value pinned in `NeuralModelPart`
 (`composeApp/src/commonMain/kotlin/com/hereliesaz/stencilartist/app/Inference.kt`). No weights are in this
 repository or in any build.

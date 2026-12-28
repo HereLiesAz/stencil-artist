@@ -10,7 +10,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LooksTest {
-    private val start = LookSettings(SeparationMode.COLOUR, 4, ImageAdjustments(autoLevels = true, exposure = .5f), false)
+    private val start = LookSettings(SeparationMode.COLOUR, 4, ImageAdjustments(autoLevels = true, exposure = .5f))
 
     @Test fun aLookKeepsAdjustmentsItDoesNotName() {
         val bold = Look.BOLD.applyTo(start)

@@ -22,75 +22,6 @@ import java.net.URL
 import java.nio.FloatBuffer
 import java.security.MessageDigest
 
-private fun neuralModelFolder(): File = DesktopPaths.folder(DesktopPaths.data, "neural-models")
-
-/**
- * Import a user-selected ONNX model after checking its hash and its actual input/output signatures.
- * Checkpoint bytes never leave this computer; a failed import cannot replace a working model.
- */
-@Composable
-actual fun rememberNeuralModelImporter(
-    onImported: (NeuralModelPart) -> Unit,
-    onError: (String) -> Unit,
-): (NeuralModelPart) -> Unit {
-    val scope = rememberCoroutineScope()
-    val imported = rememberUpdatedState(onImported)
-    val failed = rememberUpdatedState(onError)
-    return remember(scope) {
-        { part ->
-            scope.launch {
-                val chosen = chooseFileToOpen("Select ${part.fileName}") { _, name -> name.endsWith(".onnx", ignoreCase = true) }
-                    ?: return@launch
-                // Keep the Throwable, not its message: a message-less exception must still count as a failure.
-                val failure: Throwable? = withContext(Dispatchers.IO) { runCatching { importModel(chosen, part) }.exceptionOrNull() }
-                if (failure is CancellationException) throw failure
-                if (failure == null) imported.value(part) else failed.value(describeFailure(failure))
-            }
-        }
-    }
-}
-
-private fun importModel(chosen: File, part: NeuralModelPart) {
-    val folder = neuralModelFolder()
-    val temporary = File.createTempFile("neural-import-", ".onnx", folder)
-    try {
-        val hash = MessageDigest.getInstance("SHA-256")
-        var bytes = 0L
-        chosen.inputStream().use { input ->
-            temporary.outputStream().buffered().use { output ->
-                val buffer = ByteArray(65536)
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    bytes += n
-                    require(bytes <= 150_000_000L) { "ONNX file exceeds 150 MB." }
-                    hash.update(buffer, 0, n)
-                    output.write(buffer, 0, n)
-                }
-            }
-        }
-        require(hex(hash.digest()) == part.sha256) { wrongModelMessage(part) }
-        OrtEnvironment.getEnvironment().createSession(temporary.absolutePath).use { session ->
-            val expectedInputs = when (part) {
-                NeuralModelPart.PAINT_TRANSFORMER -> setOf("image", "canvas")
-                NeuralModelPart.COMPOSITIONAL_REGION,
-                NeuralModelPart.COMPOSITIONAL_PAINTER -> setOf("canvas", "target")
-            }
-            val expectedOutputs = when (part) {
-                NeuralModelPart.PAINT_TRANSFORMER -> setOf("params", "decisions")
-                NeuralModelPart.COMPOSITIONAL_REGION -> setOf("region")
-                NeuralModelPart.COMPOSITIONAL_PAINTER -> setOf("strokes")
-            }
-            require(session.inputNames == expectedInputs && session.outputNames == expectedOutputs) {
-                wrongPortsMessage(part)
-            }
-        }
-        moveAtomically(temporary, File(folder, part.fileName))
-    } finally {
-        temporary.delete()
-    }
-}
-
 @Composable
 actual fun rememberModelLoader(): ModelLoader = remember { DesktopModelLoader }
 
@@ -102,22 +33,12 @@ private val sharedModels = SharedLoads<String, Inference>(CoroutineScope(Supervi
  * downloaded only on first use, SHA-256 verified, and cached in the user's cache folder.
  */
 private object DesktopModelLoader : ModelLoader {
-    override val supportsNeuralStrokes = true
-
-    override suspend fun load(fileName: String): Inference =
-        // Imported stroke graphs are closed by their caller after each use, so each call opens its own.
-        if (NeuralModelPart.entries.any { it.fileName == fileName }) open(fileName)
-        else sharedModels.get(fileName) { open(fileName) }
+    override suspend fun load(fileName: String): Inference = sharedModels.get(fileName) { open(fileName) }
 
     private suspend fun open(fileName: String): Inference = withContext(Dispatchers.IO) {
         val environment = OrtEnvironment.getEnvironment()
         val sourcePath = when {
             fileName == DepthLighting.MODEL_FILE -> depthModelFile().absolutePath
-            NeuralModelPart.entries.any { it.fileName == fileName } -> {
-                val model = File(neuralModelFolder(), fileName)
-                require(model.isFile) { "Import $fileName from the Stroke construction panel first." }
-                model.absolutePath
-            }
             else -> null
         }
         currentCoroutineContext().ensureActive()
@@ -213,8 +134,7 @@ private fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {
     for (b in bytes) append("%02x".format(b.toInt() and 255))
 }
 
-private class OrtInference(private val environment: OrtEnvironment, private val session: OrtSession) : NeuralInference {
-    override fun close() = session.close()
+private class OrtInference(private val environment: OrtEnvironment, private val session: OrtSession) : Inference {
 
     override suspend fun run(input: FloatArray, shape: IntArray): FloatArray = withContext(Dispatchers.Default) {
         val name = session.inputNames.first()
@@ -225,30 +145,4 @@ private class OrtInference(private val environment: OrtEnvironment, private val 
             }
         }
     }
-
-    override suspend fun runNamed(inputs: Map<String, ModelTensor>): Map<String, FloatArray> =
-        withContext(Dispatchers.Default) {
-            require(inputs.keys == session.inputNames) { "Unexpected ONNX input ports." }
-            // Created inside the try: if a later createTensor throws, the earlier ones are still closed.
-            val tensors = LinkedHashMap<String, OnnxTensor>()
-            try {
-                for ((name, input) in inputs) {
-                    tensors[name] = OnnxTensor.createTensor(
-                        environment, FloatBuffer.wrap(input.values),
-                        LongArray(input.shape.size) { input.shape[it].toLong() },
-                    )
-                }
-                session.run(tensors).use { results ->
-                    session.outputNames.associateWith { name ->
-                        val value = results.get(name).orElseThrow {
-                            IllegalStateException("Missing ONNX output: $name")
-                        } as OnnxTensor
-                        val buffer = value.floatBuffer
-                        FloatArray(buffer.remaining()).also { buffer.get(it) }
-                    }
-                }
-            } finally {
-                tensors.values.forEach { it.close() }
-            }
-        }
 }

@@ -20,7 +20,6 @@ import com.hereliesaz.stencilartist.core.OriginalLightCompensation
 import com.hereliesaz.stencilartist.core.LoadingNotice
 import com.hereliesaz.stencilartist.core.IslandPlanner
 import com.hereliesaz.stencilartist.core.SoftGradientZones
-import com.hereliesaz.stencilartist.core.StrokeStyler
 import com.hereliesaz.stencilartist.core.SubjectColours
 import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.VirtualPaintEvidence
@@ -75,7 +74,6 @@ class StencilState(
     private val depthEstimator: DepthEstimator,
     private val catalogueLoader: CatalogueLoader,
     private val store: KeyValueStore = MemoryStore(),
-    private val strokeModels: ModelLoader? = null,
 ) {
 
     /** The opened image, or null before one is opened. */
@@ -119,28 +117,6 @@ class StencilState(
     /** Edge-closing side of the active mode. */
     val closing: Int get() = if (mode == SeparationMode.TONE) toneParams.closing else colorParams.closing
 
-    /** Optional expressive openings with small flow-aligned negative brushstrokes. */
-    var strokeBased: Boolean by mutableStateOf(false)
-        private set
-
-    val supportsNeuralStrokes get() = strokeModels?.supportsNeuralStrokes == true
-
-    /** Selected source for brush geometry. Re-importing triggers fresh inference. */
-    var strokeEngine by mutableStateOf(StrokeEngine.PROCEDURAL)
-        private set
-
-    fun selectStrokeEngine(engine: StrokeEngine) {
-        // Choosing the engine already chosen changes nothing, so it must not discard a late repaint.
-        if (engine == strokeEngine) return
-        strokeEngine = engine
-        if (strokeBased) remake(settle = false)
-    }
-
-    /** A new model file was imported for the engine in use: make the marks again, keeping repaints that still fit. */
-    fun reloadStrokeModel() {
-        if (strokeBased) remake(settle = false, restoring = true)
-    }
-
     /**
      * Printed width the next stencil is planned for. The planner reinforces weakly held islands in
      * millimetres, so a different width needs a regenerate; the Check view always uses the live width.
@@ -154,25 +130,6 @@ class StencilState(
         printWidthMm = next
         // Keep a late paint replacement only if the replanned mask still matches exactly.
         remake(settle = true, restoring = true)
-    }
-
-    /** The selected pixel width of ribbon marks. Retained when switching back to Classic. */
-    var strokeWidthPixels: Int by mutableStateOf(StrokeStyler.DEFAULT_BRUSH_WIDTH_PIXELS)
-        private set
-
-    /** Change the shape language without changing the chosen paints or lighting. */
-    fun useStrokeBased(enabled: Boolean) {
-        if (strokeBased == enabled) return
-        strokeBased = enabled
-        remake(settle = false)
-    }
-
-    /** Brush-size edits only regenerate masks when brush construction is enabled. */
-    fun chooseStrokeWidth(width: Int) {
-        val next = width.coerceIn(StrokeStyler.MIN_BRUSH_WIDTH_PIXELS..StrokeStyler.MAX_BRUSH_WIDTH_PIXELS)
-        if (strokeWidthPixels == next) return
-        strokeWidthPixels = next
-        if (strokeBased) remake(settle = true)
     }
 
     // --- Paint: making the layers real cans -------------------------------------------------------
@@ -809,9 +766,6 @@ class StencilState(
             crop = crop,
             protectStrokes = protectStrokes,
             depthEdits = depthEdits,
-            strokeBased = strokeBased,
-            strokeEngine = strokeEngine,
-            strokeWidthPixels = strokeWidthPixels,
             paintMode = paintMode,
             pickCount = pickCount,
             savedCans = savedCans,
@@ -861,9 +815,6 @@ class StencilState(
         frame = null // derived from the stencil of the source that made it; this one is made again
         protectStrokes = saved.protectStrokes
         depthEdits = saved.depthEdits
-        strokeBased = saved.strokeBased
-        strokeEngine = saved.strokeEngine
-        strokeWidthPixels = saved.strokeWidthPixels
         paintMode = saved.paintMode
         pickCount = saved.pickCount
         savedCans = saved.savedCans
@@ -907,9 +858,6 @@ class StencilState(
         crop = saved.crop
         protectStrokes = saved.protectStrokes
         depthEdits = saved.depthEdits
-        strokeBased = saved.strokeBased
-        strokeEngine = saved.strokeEngine
-        strokeWidthPixels = saved.strokeWidthPixels
         keptUnused = saved.keptUnused.toSet()
         lateColours = saved.lateColours
         if (saved.paintMode != paintMode) {
@@ -934,7 +882,7 @@ class StencilState(
 
     /** The settings a [Look] decides, as they are now. */
     internal val lookSettings: LookSettings
-        get() = LookSettings(mode, sheetCount, sourceAdjustments, strokeBased)
+        get() = LookSettings(mode, sheetCount, sourceAdjustments)
 
     /** Applies [look] in one step: one new stencil, not one per setting it changes. */
     internal fun applyLook(look: Look) {
@@ -948,7 +896,6 @@ class StencilState(
             SeparationMode.COLOUR -> colorParams = colorParams.copy(sheets = next.sheets, colors = colors)
         }
         sourceAdjustments = next.adjustments
-        strokeBased = next.strokeBased
         if (snapped) ensureCatalogue()
         changedParams(next.sheets)
     }
@@ -1360,9 +1307,6 @@ class StencilState(
         val wantedDepthEdits = depthEdits
         val wantedSourceAdjustments = sourceAdjustments
         val wantedPreparedAdjustments = preparedAdjustments
-        val wantedEngine = strokeEngine
-        val wantedStrokes = strokeBased
-        val wantedStrokeWidth = strokeWidthPixels
         val wantedPrintWidth = printWidthMm
         val wantedPaint = if (wantedMode == SeparationMode.COLOUR) paintMode else PaintMode.FREE
         val remove = removeBackground
@@ -1736,20 +1680,7 @@ class StencilState(
                             "Local paint assignments require free paint mode. Clear them or switch back."
                         }
                         val constrained = finished.constrainRegions(image, drawn, wantedRegionPaint)
-                        val composed = if (wantedStrokes && finished.sheets.size <= 16 && wantedEngine != StrokeEngine.PROCEDURAL) {
-                            try {
-                                val marks = requireNotNull(strokeModels).predictMarks(lit, wantedEngine)
-                                com.hereliesaz.stencilartist.core.NeuralStrokeMask.apply(constrained, List(constrained.sheets.size) { marks })
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Throwable) {
-                                notes += "${wantedEngine.label} unavailable: ${error.message}. Used procedural brush marks."
-                                StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth)
-                            }
-                        } else if (wantedStrokes) {
-                            StrokeStyler.stylize(lit, constrained, strokeWidthPixels = wantedStrokeWidth)
-                        } else constrained
-                        val correctedCuts = if (excluded == null) composed else composed.excluding(excluded)
+                        val correctedCuts = if (excluded == null) constrained else constrained.excluding(excluded)
                         val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth, protect = protect)
                         val actual = bridgePlan.separation.applyManualCuts(image, drawn,
                             BooleanArray(finished.index.size) { finished.index[it] != Separation.NONE }, wantedManualCuts)
@@ -1790,9 +1721,6 @@ class StencilState(
                     }
                     if (bridgePlan.skipped) {
                         notes += "Above 16 layers, islands are not repaired. See Checks for cut risks."
-                    }
-                    if (wantedStrokes && output.sheets.size > 16) {
-                        notes += "Brush styling stops above 16 layers. The plain cuts are kept."
                     }
                     paintLayers = layers
                     if (output.sheets.size < asked) {
