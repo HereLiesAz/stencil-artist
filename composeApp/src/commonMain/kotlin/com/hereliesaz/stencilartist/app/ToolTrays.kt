@@ -1,5 +1,6 @@
 package com.hereliesaz.stencilartist.app
 
+import com.hereliesaz.stencilartist.core.Overspray
 import com.hereliesaz.stencilartist.core.CropRect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -282,7 +283,21 @@ private fun colourOptions(state: StencilState, ui: StudioUi): List<EditOption> =
     add(EditOption("Paint") { PaintSection(state, ui.editingLayer, { ui.editingLayer = it }, ui::setPaletteDraft) })
     add(EditOption("Order") { OrderControls(state) })
     if (state.separation != null) add(EditOption("Sheet") { SheetControls(state, ui) })
+    add(EditOption("Overspray") { OversprayControls(state) })
     addAll(edgeOptions(state))
+}
+
+@Composable
+private fun OversprayControls(state: StencilState) {
+    ChipRow {
+        Choice("Off", !state.overspray) { state.useOverspray(false) }
+        Choice("On", state.overspray) { state.useOverspray(true) }
+    }
+    if (state.overspray) {
+        SliderField("Range", "${state.oversprayMm.roundToInt()} mm", state.oversprayMm,
+            Overspray.MIN_RANGE_MM..Overspray.MAX_RANGE_MM) { state.setOversprayRange(it.roundToInt().toFloat()) }
+        Hint("Dots on a layer mark where to lift the edge and mist underneath.")
+    }
 }
 
 @Composable

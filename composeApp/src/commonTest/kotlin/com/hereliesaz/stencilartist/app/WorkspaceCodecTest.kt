@@ -397,6 +397,13 @@ class WorkspaceCodecTest {
         assertSame(value, WorkspaceCodec.decode(join(old), WorkspaceCodec.encodeSource(image)))
     }
 
+    @Test fun oversprayTravelsWithTheCheckpoint() {
+        val value = populated()
+        val sprayed = value.copy(stencil = value.stencil.copy(overspray = true, oversprayMm = 24f))
+        assertEquals("stencil-workspace/11", tokens(WorkspaceCodec.encode(sprayed, "k")).first())
+        assertSame(sprayed, roundTrip(sprayed))
+    }
+
     @Test fun constructorRuleViolationsFallBackPerObject() {
         val value = populated()
         val key = WorkspaceCodec.sourceKey(image)

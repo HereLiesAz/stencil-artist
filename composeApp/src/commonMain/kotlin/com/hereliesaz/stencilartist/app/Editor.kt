@@ -133,6 +133,7 @@ private fun OptionGlyph(label: String, ink: Color) = Canvas(Modifier.size(24.dp)
         "Print" -> { box(4f, 3f, 16f, 18f); seg(12f, 3f, 12f, 21f); seg(4f, 12f, 20f, 12f) }
         "Cutter" -> { seg(4f, 20f, 16f, 8f); seg(16f, 8f, 20f, 4f); seg(4f, 20f, 9f, 19f) }
         "Sheet" -> { box(5f, 3f, 14f, 18f) }
+        "Overspray" -> { seg(4f, 3f, 4f, 21f); for ((x, r) in listOf(9f to 1.9f, 14f to 1.3f, 19f to .7f)) for (y in listOf(6f, 12f, 18f)) dot(x, y, r) }
         "Region" -> { ring(12f, 12f, 6f); seg(12f, 2f, 12f, 8f); seg(12f, 16f, 12f, 22f); seg(2f, 12f, 8f, 12f); seg(16f, 12f, 22f, 12f) }
         "Paint list" -> for (y in listOf(6f, 12f, 18f)) { dot(5f, y, 1.8f); seg(10f, y, 21f, y) }
         "Summary" -> { ring(12f, 12f, 9f); dot(12f, 7.5f, 1.2f); seg(12f, 11f, 12f, 17f) }
