@@ -1,5 +1,7 @@
 package com.hereliesaz.stencilartist.core.export
 
+import kotlin.random.Random
+import com.hereliesaz.stencilartist.core.StencilTips
 import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.StencilPrintTips
@@ -226,6 +228,22 @@ object PrintPdf {
     private const val TIP_W = 146.0 / K
     private const val TIP_H = 49.0 / K
     private const val TIP_CLEARANCE = 5.0 / K
+
+    /** The scattered tips: their box width and text size in points, and how many a page may carry. */
+    private const val ADVICE_W = 180.0
+    private const val ADVICE_PT = 7.0
+    private const val ADVICE_PER_PAGE = 2
+
+    /** [StencilTips] in a shuffled order that repeats only once every piece has been printed. */
+    internal class Advice {
+        val random = Random(1)
+        private var left = ArrayList<String>()
+        fun peek(): String {
+            if (left.isEmpty()) left = ArrayList(StencilTips.pieces.shuffled(random))
+            return left.last()
+        }
+        fun take() { left.removeAt(left.lastIndex) }
+    }
     private const val INSET = 1.5
     private const val LABEL_PT = 6.5
 
@@ -713,6 +731,7 @@ object PrintPdf {
             doc.addPage(first.pageW, first.pageH, content, "Instructions ${index + 1}")
 
         var tipsUsed = 0
+        val advice = Advice()
         for (sheet in sheets) {
             // Everything per sheet lives in this iteration, so one sheet's mask and tables are alive at a time.
             val mask = separation.mask(sheet)
@@ -756,7 +775,7 @@ object PrintPdf {
             val placed = HashSet<String>()
             for ((index, tile) in layout.grid.tiles.withIndex()) {
                 if (!analysis.needed(index)) continue
-                doc.addPage(first.pageW, first.pageH, lay.tilePage(sheet, tile, shapes, color, doc, placement, homes[index].orEmpty(), placed, options.shopping.firstOrNull { it.layerNumber == sheet + 1 }?.name), lay.label(sheet, tile))
+                doc.addPage(first.pageW, first.pageH, lay.tilePage(sheet, tile, shapes, color, doc, placement, homes[index].orEmpty(), placed, options.shopping.firstOrNull { it.layerNumber == sheet + 1 }?.name, advice), lay.label(sheet, tile))
                 require(doc.pageCount <= MAX_PAGES) { "Printout needs too many pages" }
             }
             for ((index, notes) in required.values.filter { it.key !in placed }.chunked(first.referenceRows).withIndex()) {
@@ -1135,7 +1154,7 @@ object PrintPdf {
 
         fun tilePage(
             sheet: Int, tile: Tile, shapes: List<Placed>, color: Int, doc: PdfDoc,
-            uncut: UncutSpace, notes: List<Note>, placed: MutableSet<String>, paintName: String? = null,
+            uncut: UncutSpace, notes: List<Note>, placed: MutableSet<String>, paintName: String? = null, advice: Advice? = null,
         ): String {
             val sb = StringBuilder()
             val x0 = tile.clip.x0
@@ -1227,7 +1246,25 @@ object PrintPdf {
                     sb.append("Q\n")
                 }
             }
+            if (advice != null) scatter(sb, tile, uncut, used, advice)
             return sb.toString()
+        }
+
+        /** Sets the next tips down at random on stock that stays, clear of everything already lettered. */
+        private fun scatter(sb: StringBuilder, tile: Tile, uncut: UncutSpace, used: MutableList<Rect>, advice: Advice) {
+            repeat(ADVICE_PER_PAGE) {
+                val lines = PdfText.wrap(advice.peek(), ADVICE_W - 4.0, ADVICE_PT)
+                val free = candidates(tile, ADVICE_W / K, (lines.size * 9.0 + 5.0) / K, 12.0 / K, TIP_CLEARANCE, uncut)
+                    .filter { r -> !r.removed && used.none { it.overlaps(r) } }
+                if (free.isEmpty()) return
+                val r = free[advice.random.nextInt(free.size)]
+                used += r
+                advice.take()
+                if (sprayDots.isNotEmpty()) ground(sb, tile, r)
+                sb.append("q 0.42 g\n")
+                for ((i, line) in lines.withIndex()) text(sb, ADVICE_PT, px(tile, r.x) + 2.0, py(tile, r.y) - 9.0 - i * 9.0, line)
+                sb.append("Q\n")
+            }
         }
 
         private fun ground(sb: StringBuilder, tile: Tile, r: Rect) {

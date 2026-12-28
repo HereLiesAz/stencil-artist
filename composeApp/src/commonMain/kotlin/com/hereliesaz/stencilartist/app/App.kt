@@ -1263,6 +1263,8 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
             if (!ui.exportOpen && !ui.aboutOpen) Notices(state, ui, Modifier)
         }
         CanvasStatus(state, ui, Modifier.align(Alignment.TopCenter).padding(horizontal = Space.s, vertical = 2.dp))
+        LoadingTip(state.updating || state.busy || (state.separation == null && state.failure == null),
+            Modifier.align(Alignment.Center))
         if (zoomControls) ZoomControls(ui, width, height, resultBounds, Modifier.align(Alignment.BottomEnd).padding(Space.s))
     }
 }

@@ -167,6 +167,12 @@ can also be added when the processed source strongly supports their colour and t
 soft source-image gradients on cut edges and labels the appropriate edge for controlled
 stencil lifting in the print PDF, with scrap-test guidance.
 
+## Printed tips
+
+The [stencil tips](docs/STENCIL_TIPS.md) are scattered over the printed templates, up to two a page, only on stock that
+stays and clear of cuts and cutting notes. The same stencil always prints them in the same places. The same tips are what you read while
+the app works.
+
 ## Overspray
 
 **Layers → Overspray** (off by default) suggests where a controlled mist past a cut edge recovers a gradient that
