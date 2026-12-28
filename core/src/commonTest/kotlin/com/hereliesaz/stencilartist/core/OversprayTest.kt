@@ -63,8 +63,27 @@ class OversprayTest {
         assertEquals(black, shown[20 * w + 100])
         assertContentEquals(cuts.renderThrough(0), sprayed.renderSprayed(hidden = setOf(1)))
         assertContentEquals(cuts.renderThrough(0), sprayed.renderSprayed(through = 0))
-        val marked = sprayed.renderMarked(1)
+        val marked = sprayed.renderMarked(1, 160.0 / w)
         assertTrue((40 until 55).any { x -> (0 until h).any { marked[it * w + x] == white } }, "stipple on the stock")
+    }
+
+    @Test fun coinsSitAtTheEndOfTheFadeAndStackWithItsReach() {
+        fun spots(range: Int, mmPerPx: Double) = cuts.withOverspray(Overspray.plan(fading, cuts, range)).coinSpots(1, mmPerPx)
+        // The cut is between columns 39 and 40, so column x is x - 39 pixels, 1.5 mm each, from it.
+        fun setBack(count: Int, mmPerPx: Double) = 39 + kotlin.math.ceil(Overspray.coinSetBackMm(count) / mmPerPx).toInt()
+        val near = spots(8, .8)
+        val far = spots(20, 1.5)
+        assertTrue(near.isNotEmpty() && near.all { it.count == 1 && it.x == setBack(1, .8) }, near.joinToString { "${it.count}@${it.x}" })
+        assertTrue(far.isNotEmpty() && far.all { it.count == Overspray.MAX_COINS && it.x >= setBack(it.count, 1.5) })
+        assertTrue(far.zipWithNext().all { (a, b) -> (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) >= 26 * 26 })
+        assertTrue(cuts.coinSpots(1, 1.5).isEmpty())
+    }
+
+    @Test fun aCoinTooCloseForItsStackGetsFewerOrNone() {
+        fun spots(mmPerPx: Double) = cuts.withOverspray(Overspray.plan(fading, cuts, 20)).coinSpots(1, mmPerPx)
+        // 80 pixels of stock: at .3 mm each there is room for one coin only, at .1 mm for none.
+        assertTrue(spots(.3).isNotEmpty() && spots(.3).all { it.count == 1 })
+        assertTrue(spots(.1).isEmpty())
     }
 
     @Test fun printedSheetsCarryTheDots() {
@@ -73,6 +92,7 @@ class OversprayTest {
         val flat = PrintPdf.make(cuts, options).decodeToString()
         val dotted = PrintPdf.make(sprayed, options).decodeToString()
         assertTrue("0.55 g\n" in dotted && "OVERSPRAY" in dotted)
+        assertTrue("c h\nB\n" in dotted, "coin circles")
         assertTrue("0.55 g\n" !in flat && "OVERSPRAY" !in flat)
         assertEquals(PrintPdf.plan(sprayed, options).tilesPerSheet, PrintPdf.plan(cuts, options).tilesPerSheet)
     }

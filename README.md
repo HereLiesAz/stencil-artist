@@ -173,8 +173,11 @@ stencil lifting in the print PDF, with scrap-test guidance.
 flat layers cannot: kept stock where the picture fades from a layer's paint into the paint beneath it. Hard edges and
 flat mid-tones are left alone, and the base coat never fades. **Range** (2–50 mm on the finished piece) is the furthest
 a fade may reach. The combined preview shows the result, a single layer shows the zones stippled, and the printed
-templates carry grey dots (bigger means more paint) with an instruction step. Lift the dotted edge a few millimetres
-and mist toward it; test on scrap. Cuts, cutter files and image exports are unchanged.
+templates carry grey dots (bigger means more paint) and numbered coin circles with an instruction step: push a pin
+through a circle and tape that many coins behind the stencil, so the edge stands off the wall and paint creeps under.
+A single layer rings the same spots, one ring per coin. One coin per 7 mm of fade (at most three) is a starting guess, and a taller stack is placed further back from
+the cut so the spray never hits it; where there is no room the stack is shorter or left off. Bending a flexible edge away
+from the wall also works, less accurately. Test on scrap. Cuts, cutter files and image exports are unchanged.
 
 ## Cutter files
 

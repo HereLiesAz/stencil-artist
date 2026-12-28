@@ -739,6 +739,9 @@ object PrintPdf {
             )
             val lay = layout.lay(separation.sheets.size, analysis.tabs)
             lay.sprayDots = sprayDots(separation, sheet, mmPerPx)
+            lay.coinMarks = separation.coinSpots(sheet, mmPerPx).map {
+                CoinMark((it.x + .5) * mmPerPx, (it.y + .5) * mmPerPx, it.count)
+            }
 
             doc.addPage(first.pageW, first.pageH, if (layout.boardGrid == null) lay.mapPage(sheet, BooleanArray(layout.grid.tiles.size) { analysis.needed(it) }, shapes, color, doc)
             else lay.boardMapPage(sheet, layout, analysis, shapes, color, doc), "Sheet ${sheet + 1} - assembly map")
@@ -766,6 +769,11 @@ object PrintPdf {
 
     /** One overspray mark on kept stock, in finished-piece mm (y down); [side] grows with the strength of the fade. */
     internal class SprayDot(val x: Double, val y: Double, val side: Double)
+
+    /** A numbered circle: tape [count] coins behind it. In finished-piece mm (y down). */
+    internal class CoinMark(val x: Double, val y: Double, val count: Int) {
+        val radius get() = 4.0
+    }
 
     /** Dots on a fixed millimetre grid over the overspray stock of [sheet]. */
     internal fun sprayDots(separation: Separation, sheet: Int, mmPerPx: Double): List<SprayDot> {
@@ -1088,6 +1096,30 @@ object PrintPdf {
                     .append(' ').append(num(dot.side * K)).append(' ').append(num(dot.side * K)).append(" re f\n")
             }
             if (any) sb.append("Q\n")
+            for (coin in coinMarks) {
+                if (coin.x < window.x0 || coin.x > window.x1 || coin.y < window.y0 || coin.y > window.y1) continue
+                val cx = coin.x * K
+                val cy = (heightMm - coin.y) * K
+                val size = coin.radius * K * 1.1
+                coinBoxes += Rect(coin.x + shx - coin.radius, coin.y + shy - coin.radius, 2 * coin.radius, 2 * coin.radius)
+                sb.append("q\n1 g\n0 G\n0.7 w\n").append(circle(cx, cy, coin.radius * K)).append("B\n0 g\n")
+                text(sb, size, cx - size * .28, cy - size * .36, coin.count.toString(), bold = true)
+                sb.append("Q\n")
+            }
+        }
+        /** Where coin circles landed on the page being laid out, so no lettering covers one. */
+        private val coinBoxes = ArrayList<Rect>()
+
+        /** The coin circles of the sheet being laid out. */
+        var coinMarks: List<CoinMark> = emptyList()
+
+        private fun circle(x: Double, y: Double, r: Double): String {
+            val c = r * .5523
+            return "${num(x + r)} ${num(y)} m " +
+                "${num(x + r)} ${num(y + c)} ${num(x + c)} ${num(y + r)} ${num(x)} ${num(y + r)} c " +
+                "${num(x - c)} ${num(y + r)} ${num(x - r)} ${num(y + c)} ${num(x - r)} ${num(y)} c " +
+                "${num(x - r)} ${num(y - c)} ${num(x - c)} ${num(y - r)} ${num(x)} ${num(y - r)} c " +
+                "${num(x + c)} ${num(y - r)} ${num(x + r)} ${num(y - c)} ${num(x + r)} ${num(y)} c h\n"
         }
 
         /** The overspray marks of the sheet being laid out. */
@@ -1112,6 +1144,7 @@ object PrintPdf {
             val y1 = y0 + spec.printableHeightMm
             val window = RectMm(x0, y0, x1, y1)
             val here = touching(tile)
+            coinBoxes.clear()
             if (boards.isEmpty()) {
                 // Paper-only: the art is clipped to the printable area.
                 sb.append("q\n")
@@ -1134,6 +1167,7 @@ object PrintPdf {
 
             val used = ArrayList<Rect>()
             used += cutLines(sb, tile, uncut)
+            used += coinBoxes
 
             // The guides for the pages that will be laid on top (see [guides]).
             sb.append("q\n0 G\n").append(num(MARK_WIDTH_MM * K)).append(" w\n0 J\n0 j\n")
@@ -1159,6 +1193,7 @@ object PrintPdf {
             }
             if (placement != null) {
                 val (labelBox, size) = placement
+                if (sprayDots.isNotEmpty()) ground(sb, tile, labelBox)
                 sb.append("0 g\n")
                 text(sb, size, px(tile, labelBox.x) + 0.5 * K, py(tile, labelBox.y + labelBox.h) + 0.5 * K, labelText)
                 text(sb, size, px(tile, labelBox.x) + 0.5 * K, py(tile, labelBox.y + labelBox.h) + 0.5 * K + size + K, paintText)
@@ -1181,6 +1216,7 @@ object PrintPdf {
                     val r = best ?: continue
                     used += r
                     placed += note.key
+                    if (sprayDots.isNotEmpty() && !r.removed) ground(sb, tile, r)
                     // Muted words and nothing else: no boxes, leaders or arrows, so nothing can cross a cut.
                     // Removed openings are printed in the sheet's colour, so there the lettering is whichever of
                     // black or white contrasts more with it; on bare stock the subdued dark ink stays legible.
@@ -1192,6 +1228,11 @@ object PrintPdf {
                 }
             }
             return sb.toString()
+        }
+
+        private fun ground(sb: StringBuilder, tile: Tile, r: Rect) {
+            sb.append("q\n1 g\n").append(num(px(tile, r.x))).append(' ').append(num(py(tile, r.y + r.h))).append(' ')
+                .append(num(r.w * K)).append(' ').append(num(r.h * K)).append(" re f\nQ\n")
         }
 
         /**
@@ -1776,8 +1817,10 @@ object PrintPdf {
 
         private fun steps(sheetsInFile: Int, plan: Layout, paint: Boolean = false): List<Pair<String, String>> {
             val all = baseSteps(sheetsInFile, plan) + if (!plan.options.overspray) emptyList() else listOf(
-                "OVERSPRAY" to "Grey dots on kept stock mark where the picture fades. After the flat coat, lift that edge a few millimetres and " +
-                    "mist toward it so paint creeps underneath, fading out where the dots end. Bigger dots take more paint. Test on scrap first.",
+                "OVERSPRAY" to "Grey dots on kept stock mark where the picture fades (bigger dots, more paint). A numbered circle is a coin spot: " +
+                    "push a pin through its centre and tape that many coins, stacked, on the back over the pinhole. The coins hold the edge off the wall " +
+                    "and paint creeps under: more coins, more spread. Spray as usual. Where a part has no room for a coin but will flex, you can instead bend that edge gently away from " +
+                    "the wall; it is less accurate. Test on scrap first.",
             )
             return if (!paint) all else all + ("CHECK THE COLOURS" to "The Paint list names a can for each layer. Colours on a screen are only " +
                 "approximate, and a swatch here is how a screen shows the can, not the paint. Before you buy, hold the can's cap or a paint swatch card " +
