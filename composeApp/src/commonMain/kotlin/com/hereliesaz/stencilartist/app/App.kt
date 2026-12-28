@@ -551,7 +551,10 @@ private fun Studio(
         if (menuOpen) {
             PlatformBackHandler { menuOpen = false }
             MenuSheet(
-                onClose = { menuOpen = false }, onProjects = onProjects,
+                onClose = { menuOpen = false },
+                onView = { ui.stopTrying(); ui.showOpen = !ui.showOpen },
+                onExport = { ui.stopTrying(); ui.exportOpen = true },
+                onProjects = onProjects,
                 onHelp = onHelp, onAbout = onAbout,
             )
         }
@@ -602,14 +605,11 @@ private fun TopBar(
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            // Undo, redo and Show sit at the far right of the top row, at every width.
+            // Undo and redo sit at the far right of the top row, at every width; View and Export are in the menu.
             Menu()
             // On a narrow screen the buttons leave the swatches no room here, so they get a row of their own.
             if (wide) { Swatches(); Status() } else Spacer(Modifier.weight(1f))
             Actions()
-            Choice("Show", ui.showOpen) { ui.stopTrying(); ui.showOpen = !ui.showOpen }
-            if (ui.tool == StudioTool.CHECK) ConveyAction(onClick = { ui.stopTrying(); ui.exportOpen = true }, weight = ConveyWeight.Primary,
-                purpose = "Opens the export sheet", produces = ConveyOutcome.StateChange("the export sheet opens")) { Text("Export") }
         }
         if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
             Swatches(); Status()
@@ -649,7 +649,9 @@ private fun RowScope.MenuButton(onOpen: () -> Unit) {
  * it is part of the same screen and the same accessibility tree. A tap outside closes it.
  */
 @Composable
-private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
+private fun MenuSheet(
+    onClose: () -> Unit, onView: () -> Unit, onExport: () -> Unit, onProjects: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Close menu", onClick = onClose)
         .semantics { contentDescription = "Close menu" })
@@ -657,7 +659,7 @@ private fun MenuSheet(onClose: () -> Unit, onProjects: () -> Unit, onHelp: () ->
         Modifier.padding(start = Space.s, top = TOUCH_MIN_DP.dp + Space.m).width(200.dp)
             .clip(MaterialTheme.shapes.medium).background(scheme.surfaceVariant),
     ) {
-        for ((name, act) in listOf("Projects" to onProjects, "Help" to onHelp, "About" to onAbout)) {
+        for ((name, act) in listOf("View" to onView, "Export" to onExport, "Projects" to onProjects, "Help" to onHelp, "About" to onAbout)) {
             // The whole row is the target, not just the label, so a tap beside the word still navigates.
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                 TextAction(onClick = { onClose(); act() }, modifier = Modifier.fillMaxWidth()) {

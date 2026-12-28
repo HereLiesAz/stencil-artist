@@ -790,3 +790,4 @@ gets everything but needs 7.5 GB.
 - [ ] Calibrate fade per coin (`Overspray.MM_PER_COIN`) with a test spray.
 - [x] Outline with writing prompts: docs/STENCIL_TIPS_OUTLINE.md (Az writes the tips).
 - [x] Stencil tips: scattered on printed templates and shown while loading (source: docs/STENCIL_TIPS.md).
+- [x] K for Done; cm/in/ft/m pill on size; View and Export in the menu; Overspray under Layers → Edges.

@@ -283,7 +283,6 @@ private fun colourOptions(state: StencilState, ui: StudioUi): List<EditOption> =
     add(EditOption("Paint") { PaintSection(state, ui.editingLayer, { ui.editingLayer = it }, ui::setPaletteDraft) })
     add(EditOption("Order") { OrderControls(state) })
     if (state.separation != null) add(EditOption("Sheet") { SheetControls(state, ui) })
-    add(EditOption("Overspray") { OversprayControls(state) })
     addAll(edgeOptions(state))
 }
 
@@ -571,6 +570,7 @@ private fun DepthControls(state: StencilState, ui: StudioUi) = with(ui) {
 
 /** The layers' edges: a subsection of Layers. */
 private fun edgeOptions(state: StencilState): List<EditOption> = buildList {
+    add(EditOption("Overspray", "Edges") { OversprayControls(state) })
     add(EditOption("Smoothing", "Edges") {
         // Smoothing is a median filter and must be odd: the field shows and takes the real kernel size, in steps of two.
         SliderField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
@@ -612,7 +612,7 @@ private fun RiskControls(state: StencilState, ui: StudioUi) = with(ui) {
     if (stencil == null) Hint(state.failure ?: if (state.busy) "Making the stencil…" else "No completed stencil yet.")
     if (shown == WorkspaceView.CUT_RISKS) {
         if (state.shownSheet == null) Hint("Choose a sheet to check.")
-        SliderField("Print width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
+        LengthSlider("Print width", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
         SliderField("Inspection minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
         val checked = currentInspection(inspectionRequest(state))
         if (checked == null && state.shownSheet != null) Hint("Cut risks not yet assessed for these cuts and dimensions.")

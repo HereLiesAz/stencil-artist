@@ -27,10 +27,10 @@ internal enum class TutorialScreen(val id: String, val title: String, val text: 
             "to change its paint, or hold it to try another colour. Edges shapes and tidies the openings."),
     LIGHT("light", "Light",
         "Aim light moves the light on any frontal view. Paint depth or protect detail with their own gestures. " +
-            "Every change updates the combined stencil; Show compares it with the original."),
+            "Every change updates the combined stencil; View, in the menu, compares it with the original."),
     CHECK("check", "Checks",
         "Look for cut risks, set the size, and see how the stencil splits into pages and poster boards. " +
-            "Export is at the top."),
+            "Export is in the menu."),
     EXPORT("export", "Export",
         "Choose a format, then export or share. PNG and PDF are for printing and tracing; cutter formats go to a cutting machine."),
 }

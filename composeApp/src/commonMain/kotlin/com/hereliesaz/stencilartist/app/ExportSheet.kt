@@ -333,16 +333,16 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
 @Composable
 internal fun SizeSection(state: StencilState, ui: StudioUi) = with(ui) {
     Section("Size") {
-        SliderField("Width", printWidthMm.roundToInt().toString() + " mm", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
+        val unit = Units.current()
+        Units.Picker()
+        LengthSlider("Width", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
         state.separation?.let { stencil ->
             val aspect = stencil.height.toFloat() / stencil.width
-            SliderField("Height", (printWidthMm * aspect).roundToInt().toString() + " mm", printWidthMm * aspect,
-                50f * aspect..1000f * aspect) { setPrintWidth(state, it / aspect) }
+            LengthSlider("Height", printWidthMm * aspect, 50f * aspect..1000f * aspect) { setPrintWidth(state, it / aspect) }
         }
         state.separation?.let { stencil ->
             val heightMm = printWidthMm * stencil.height / stencil.width
-            Hint("${printWidthMm.roundToInt()} × ${heightMm.roundToInt()} mm · " +
-                "${oneDecimal(printWidthMm / 25.4f)} × ${oneDecimal(heightMm / 25.4f)} in")
+            Hint("${unit.text(printWidthMm)} × ${unit.text(heightMm)} ${unit.symbol}")
             val nominalBridgeMm = printWidthMm * NOMINAL_BRIDGE_PIXELS / stencil.width
             val thin = nominalBridgeMm < safeBridgeWidthMm
             Text(
