@@ -22,9 +22,6 @@ internal data class StencilSnapshot(
     val preparedAdjustments: ImageAdjustments,
     val maskStrokes: List<MaskStroke>,
     val depthEdits: DepthEdits,
-    val strokeBased: Boolean,
-    val strokeEngine: StrokeEngine,
-    val strokeWidthPixels: Int,
     val paintMode: PaintMode,
     val pickCount: Int,
     val savedCans: String,
@@ -321,8 +318,6 @@ internal object WorkspaceCodec {
                 lighting = beams?.let { stencil.lighting.copy(beamWidth = it[2], beamHeight = it[3]) } ?: stencil.lighting,
                 shownSheet = stencil.shownSheet?.takeIf { it >= 0 },
                 pickCount = stencil.pickCount.coerceIn(1, ColorParams.MAX_SHEETS),
-                strokeWidthPixels = stencil.strokeWidthPixels.coerceIn(
-                    StrokeStyler.MIN_BRUSH_WIDTH_PIXELS, StrokeStyler.MAX_BRUSH_WIDTH_PIXELS),
                 keptUnused = stencil.keptUnused.filter { it >= 0 },
             ),
             ui.copy(
@@ -791,9 +786,10 @@ private fun Writer.writeStencilSnapshot(v: StencilSnapshot, includeSource: Boole
     writeImageAdjustments(v.preparedAdjustments)
     list(v.maskStrokes) { element -> writeMaskStroke(element) }
     writeDepthEdits(v.depthEdits)
-    bool(v.strokeBased)
-    string(v.strokeEngine.name)
-    int(v.strokeWidthPixels)
+    // The removed brush-mark settings' slots: written as they defaulted, so the format does not change.
+    bool(false)
+    string("PROCEDURAL")
+    int(2)
     string(v.paintMode.name)
     int(v.pickCount)
     string(v.savedCans)
@@ -804,6 +800,9 @@ private fun Writer.writeStencilSnapshot(v: StencilSnapshot, includeSource: Boole
     bool(v.depthRequested)
     list(v.lateColours) { element -> writeLateColour(element) }
 }
+/** Reads past the three brush-mark slots older and current checkpoints carry. */
+private fun Reader.skipBrushMarks() { bool(); string(); int() }
+
 private fun Reader.readStencilSnapshot(source: RgbaImage): StencilSnapshot = StencilSnapshot(
     source = source,
     mode = enum(SeparationMode.entries.toTypedArray(), SeparationMode.TONE),
@@ -818,10 +817,7 @@ private fun Reader.readStencilSnapshot(source: RgbaImage): StencilSnapshot = Ste
     preparedAdjustments = readImageAdjustments(),
     maskStrokes = list { readMaskStroke() }.filterNotNull(),
     depthEdits = readDepthEdits(),
-    strokeBased = bool(),
-    strokeEngine = enum(StrokeEngine.entries.toTypedArray(), StrokeEngine.PROCEDURAL),
-    strokeWidthPixels = int(),
-    paintMode = enum(PaintMode.entries.toTypedArray(), PaintMode.FREE),
+    paintMode = skipBrushMarks().run { enum(PaintMode.entries.toTypedArray(), PaintMode.FREE) },
     pickCount = int(),
     savedCans = string(),
     savedAllowed = string(),

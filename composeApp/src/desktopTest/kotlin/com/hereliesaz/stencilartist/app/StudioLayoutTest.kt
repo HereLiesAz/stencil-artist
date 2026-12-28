@@ -113,8 +113,8 @@ class StudioLayoutTest {
         val s = opened()
         val ui = StudioUi().apply { openTool(StudioTool.COLOUR) }
         val options = editOptions(s, ui)
-        assertEquals(listOf("Openings", "Smoothing", "Gap closing", "Tonal bias"), options.filter { it.group == "Edges" }.map { it.label })
-        assertTrue(options.takeLast(4).all { it.group == "Edges" }, "the subsection comes after the other layer tools")
+        assertEquals(listOf("Smoothing", "Gap closing", "Tonal bias"), options.filter { it.group == "Edges" }.map { it.label })
+        assertTrue(options.takeLast(3).all { it.group == "Edges" }, "the subsection comes after the other layer tools")
     }
 
     @Test fun leavingAToolTakesItsViewWithIt() {

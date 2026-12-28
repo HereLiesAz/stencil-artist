@@ -57,7 +57,7 @@ with `-PpaintsLicenceCleared=false`.
 - **Undo and redo** in the top bar cover every tool: mask and depth strokes, looks, layer count,
   light, edges and paint colours. The menu (three bars) opens **Projects**, which keeps named versions of the work with thumbnails;
   each can be opened, renamed or deleted, and a delete can be taken back for a moment.
-- **Looks** (Natural, Bold, Two tone, Pop, Brush) set mode, layer count and adjustments in one tap.
+- **Looks** (Natural, Bold, Two tone, Pop) set mode, layer count and adjustments in one tap.
   A new image opens with defaults suited to it, so most pictures need no settings at all.
 - **By tone** is how a new project starts, on a black base. **Tones** draws the picture's tonal contour with a numbered arrowhead for each layer. Each
   layer collects the tones nearest its arrowhead; drag or tap to move one.
@@ -130,7 +130,7 @@ with `-PpaintsLicenceCleared=false`.
   [Spray Planet's MTN 94 selection](https://www.sprayplanet.com/collections/mtn-94)) are approximate
   references, not licensed source artwork or automatically imported colour measurements.
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
-- Tools: **Subject** (automatic isolation and the four brushes, crop, auto-trim), **Light** (Original or Depth relight; intensity, Depth range, Detail, protected areas, image adjustments; the 3D scene and the depth views (depth map, false colour, shaded relief, orbit, occlusion) are tools of their own), **Layers** (looks, by colour or by tone, count, paint: free colours, matched spray cans, or only cans you have; hand cuts; under **Edges**: openings, stroke engines, smoothing from 3 px, gap closing and tonal bias) and **Checks** (cut risks, size, print, cutter, each sheet, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Checks without changing cuts.
+- Tools: **Subject** (automatic isolation and the four brushes, crop, auto-trim), **Light** (Original or Depth relight; intensity, Depth range, Detail, protected areas, image adjustments; the 3D scene and the depth views (depth map, false colour, shaded relief, orbit, occlusion) are tools of their own), **Layers** (looks, by colour or by tone, count, paint: free colours, matched spray cans, or only cans you have; hand cuts; under **Edges**: smoothing from 3 px, gap closing and tonal bias) and **Checks** (cut risks, size, print, cutter, each sheet, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Checks without changing cuts.
 - Processing never blocks the studio: progress shows in place on the canvas as a percentage, and Export waits (with the reason shown) until the stencil is ready.
 - Before and after share one canvas and one view transform (`StudioCanvas.kt`), so the wipe always lines up. Visual and touch behaviour still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
@@ -165,27 +165,7 @@ without a bridge. If full repainting is impossible, the app can add a negative-s
 only where later paint conceals its entire footprint. Small missing later-layer paint marks
 can also be added when the processed source strongly supports their colour and the later cut creates no additional unsupported stock. Uncertain details remain flagged instead of silently omitted. It also locates
 soft source-image gradients on cut edges and labels the appropriate edge for controlled
-stencil lifting in the print PDF, with scrap-test guidance. **Stroke construction** offers
-Classic (the original masks) and opt-in Brush strokes, which now reconstruct broad
-later-layer openings from adjustable-width additive paint ribbons (1–24 working-image pixels)
-following the processed image's luminance contours. Areas narrower than the chosen brush
-keep their original solid, potentially blotchy, paint openings rather than forcing strokes. Small, thin features and the black base stay untouched; stencil
-islands created by new gaps are filled back in. Explicit semantic reconstruction of
-exposed islands is still outstanding. See [the implementation and limitations](docs/STROKE_ISLANDS.md).
-
-**Neural stroke engines (Android and desktop, models not bundled).** With Brush marks selected, the app also
-offers `StrokeEngine.TRANSFORMER` (Paint Transformer, needs `paint-transformer.onnx`) and
-`StrokeEngine.COMPOSITIONAL` (Compositional painter, needs `compositional-region.onnx` and
-`compositional-painter.onnx`) beside the default Procedural one. No weights ship with the app or
-this repository: you convert the checkpoints yourself and import each file with its **Import
-<file>** button. The converter is not in this repository; what is recorded about the pinned conversions is in
-[docs/NEURAL_MODEL_PROVENANCE.md](docs/NEURAL_MODEL_PROVENANCE.md). The importer copies the file into the app's own storage, rejects anything over
-150 MB (`Inference.android.kt`, `Inference.desktop.kt`), and requires the exact SHA-256 hash and ONNX input/output port names
-expected for that part (`NeuralModelPart`), so a different or wrongly converted file is refused. The
-web build has no import: the buttons are not offered there. The predicted marks are applied by `NeuralStrokeMask` only as optional negative space
-inside existing cut openings, limited to broad interiors, removing at most 20% of a sheet's opening area by default,
-never touching the base sheet, used only when the stencil has 16 sheets or fewer, and every newly kept area must connect to border-supported stock, so
-a model cannot add loose islands.
+stencil lifting in the print PDF, with scrap-test guidance.
 
 ## Cutter files
 

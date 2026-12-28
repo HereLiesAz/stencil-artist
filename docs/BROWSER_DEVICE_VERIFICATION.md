@@ -40,7 +40,7 @@ Record commit, browser/OS/device, viewport, input image, result, and screenshot 
 | Colour | Try each look. Choose non-grey paints before separation; change layer count and retain existing slots. Assign different colours after separation; cut geometry and ordering remain unchanged. |
 | Flat lighting | Load depth, change light direction, reverse depth, test matte mix; transparency and framing remain fixed. |
 | Relief | Edit depth with brush and global controls; undo and reset; compare textured and solid surfaces. Place directional, point and spot lights, reverse light direction, inspect soft and hard occlusion and opt-in backdrop. Orbit never changes the frontal stencil. |
-| Adjust and edges | Adjust source and stencil image, including curves; compare classic and brushstroke cuts. Inspect narrow stock and islands on individual sheets. |
+| Adjust and edges | Adjust source and stencil image, including curves; compare the cuts. Inspect narrow stock and islands on individual sheets. |
 | Loading | Progress shows in place on the canvas as a percentage. Nothing blocks the studio; Export waits with a reason until the stencil is ready. |
 | Navigation and accessibility | Wide and narrow browser, keyboard, physical Android touch. Check all five tools, the 1 and 2 preview buttons, the menu (Projects, About), remembered zoom, pinch/drag bounds, drag-to-light, tap-to-pick and keyboard focus. Undo, Redo and Projects (open, rename, delete and undo delete). |
 | Exports | From the Export sheet, save transparent composite and sheet PNG, ZIP, StencilPack, true-scale PDF and SVG/DXF/HPGL/G-code. Verify dimensions, paint order, transparency and matching cut boundaries with independent readers. |

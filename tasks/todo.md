@@ -776,3 +776,7 @@ gets everything but needs 7.5 GB.
 - [x] By tone is the default.
 - [x] A long vibration when a layer is picked up by a long press; short ones as it is dragged.
 - [x] GraffitiXR handoff: layer colours are already in the .fux (stencilSheets[].color), tested by FuxExportTest.
+
+## Remove brush marks
+- [x] Openings tool, Brush look, stroke styler, neural engines and importers removed; old checkpoints still decode.
+- [x] Build, tests, lint and browser smoke pass locally.

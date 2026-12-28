@@ -59,35 +59,6 @@ pixel-width connection does not prove a millimetre-width connection.
   Unrepairable islands remain annotated by existing PDF tips. Bridge paths use
   short connections with luminance-flow tie-breaking, not full semantic stroke
   reconstruction.
-- The optional **Brush strokes** mode now uses `StrokeStyler` to **construct
-  additive paint ribbons** inside broad grey/white or other later-layer openings.
-  It does not merely make decorative notches in existing blobs. The smallest
-  selected brush width (1–24 pixels, default 2) is used for the centre paths,
-  with tapered starts and turns guided by smoothed source luminance contours.
-  The Edges step exposes Brush size while Brush marks is selected; changing it
-  regenerates the stencil. Entire connected paint regions whose narrowest bounding
-  dimension is smaller than the brush are kept as their original solid, possibly
-  blotchy openings; narrow attached extensions are protected by local width checks. When the photograph is flat,
-  ribbons follow the shape's distance-contour field. Broad connected paint
-  components are remade from these small strokes; thin and small components,
-  including distinctive eye and lens marks, remain unchanged. Attached thin
-  extensions are protected by local width checks on horizontal, vertical and
-  diagonal axes, rather than by component size alone. Protected detail is
-  **excluded** from the reconstruction quota so a long narrow line cannot
-  substitute for painting its attached broad region. Ribbons never paint
-  outside their original coverage, and a maximum loss budget prevents excessive
-  missing paint. Some of that allowance is reserved for narrow **negative
-  brushstrokes** starting at **border-connected retained material** along all four
-  opening boundaries, including those whose left edge touches the canvas.
-  They follow the same local form and tonal direction, providing physical
-  connections and leaving safe, intentional gaps between positive paint
-  ribbons. Protected thin features remain painted throughout, including where
-  a negative stroke turns diagonally. Newly removed paint that cannot connect
-  to the sheet border is painted back in, even when it touches a pre-existing
-  unsupported island, so the island is never enlarged.
-  The black base remains unchanged. This is a procedural stroke treatment,
-  **not** semantic recognition or proof that it matches the supplied reference
-  artwork. Classic mode restores the original cut geometry.
 - `SoftGradientZones.locate` inspects gradual source-luminance transitions beside
   actual cut edges. It rejects sharp steps and regions with insufficient source
   alpha. One representative zone per local cell becomes a `SOFT GRADIENT` tip.
@@ -104,10 +75,6 @@ pixel-width connection does not prove a millimetre-width connection.
 
 ## Still required
 
-- More complete stroke synthesis: semantic grouping of strokes by object,
-  perspective and anatomy; multi-stroke scribbles whose tapered ends describe
-  broad gradients; and physically calibrated brush widths. The new additive
-  ribbon generator is source-gradient-guided but still procedural, not semantic.
 - Full stroke-trajectory synthesis for corrections across layers: the new
   source-matched paint marks address only small missing regions. Their paths
   are not yet composed as long flowing strokes. Ambiguous or unsupported

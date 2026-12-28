@@ -44,8 +44,8 @@ class WorkspaceCodecTest {
                 flatLighting = lighting.copy(enabled = false), originalLightCompensation =
                     OriginalLightCompensation(.5f, 30f, 40f, .3f, 4f, true),
                 sourceAdjustments = adjustments, preparedAdjustments = adjustments.copy(blur = 1),
-                maskStrokes = listOf(stroke, region), depthEdits = depth, strokeBased = true,
-                strokeEngine = StrokeEngine.COMPOSITIONAL, strokeWidthPixels = 13, paintMode = PaintMode.entries.last(),
+                maskStrokes = listOf(stroke, region), depthEdits = depth,
+                paintMode = PaintMode.entries.last(),
                 pickCount = 29, savedCans = "cans:abc", savedAllowed = "brands:x", shownSheet = 1, viewProcessedImage = true,
                 keptUnused = listOf(0, 2), depthRequested = true,
                 lateColours = listOf(LateColour(1, 0x445566, 2, 2, "AQ==")),
@@ -349,14 +349,13 @@ class WorkspaceCodecTest {
         val key = WorkspaceCodec.sourceKey(image)
         val replaced = tokens(WorkspaceCodec.encode(value, key)).map {
             when (it) {
-                "COLOUR", "COMPOSITIONAL", "CUT_RISKS", "GCODE", "FLATTEN", "SPOT", "SMOOTH" -> "FROM_THE_FUTURE"
+                "COLOUR", "CUT_RISKS", "GCODE", "FLATTEN", "SPOT", "SMOOTH" -> "FROM_THE_FUTURE"
                 PaintMode.entries.last().name -> "FROM_THE_FUTURE"
                 else -> it
             }
         }
         val decoded = WorkspaceCodec.decode(join(replaced), WorkspaceCodec.encodeSource(image))
         assertEquals(SeparationMode.TONE, decoded.stencil.mode)
-        assertEquals(StrokeEngine.PROCEDURAL, decoded.stencil.strokeEngine)
         assertEquals(PaintMode.FREE, decoded.stencil.paintMode)
         assertEquals(WorkspaceView.PREVIEW, decoded.ui.view)
         assertEquals(CutterFormat.SVG, decoded.ui.cutterFormat)
@@ -379,15 +378,23 @@ class WorkspaceCodecTest {
         tokens[tokens.only("12.125")] = "NaN"
         tokens[tokens.only("8.375")] = "Infinity"
         tokens[tokens.only("6")] = "99"
-        tokens[tokens.only("13")] = "5000"
         tokens[tokens.only("29")] = "0"
         val decoded = WorkspaceCodec.decode(join(tokens), WorkspaceCodec.encodeSource(image))
         assertEquals(1000f, decoded.ui.printWidthMm)
         assertTrue(decoded.ui.maskRadius.isFinite() && decoded.ui.maskRadius >= .5f)
         assertTrue(decoded.ui.depthRadius.isFinite() && decoded.ui.depthRadius >= .5f)
         assertEquals(9, decoded.ui.step)
-        assertEquals(StrokeStyler.MAX_BRUSH_WIDTH_PIXELS, decoded.stencil.strokeWidthPixels)
         assertEquals(1, decoded.stencil.pickCount)
+    }
+
+    @Test fun aCheckpointSavedWithBrushMarksStillOpens() {
+        val value = populated()
+        val key = WorkspaceCodec.sourceKey(image)
+        val old = tokens(WorkspaceCodec.encode(value, key))
+        val at = old.indexOf("PROCEDURAL")
+        assertEquals("0", old[at - 1])
+        old[at - 1] = "1"; old[at] = "COMPOSITIONAL"; old[at + 1] = "13"
+        assertSame(value, WorkspaceCodec.decode(join(old), WorkspaceCodec.encodeSource(image)))
     }
 
     @Test fun constructorRuleViolationsFallBackPerObject() {

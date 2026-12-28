@@ -71,53 +71,50 @@ class PhysicalValidationTest {
             assertEquals(palette.toSet(), raw.render().filter { it != 0 }.toSet(), "$name must exercise all three paints")
             if (output != null) writePng(File(output, "$name-source.png"), w, h, pixels)
 
-            for (style in listOf("classic", "brush")) {
-                val styled = if (style == "brush") StrokeStyler.stylize(source, raw, strokeWidthPixels = 2) else raw
-                val repair = IslandPlanner.repair(styled, source, minimumBridgePixels = 2)
-                val committed = repair.separation.withLiftZones(SoftGradientZones.locate(source, repair.separation))
-                assertEquals(raw.sheets, committed.sheets)
-                assertEquals(0, committed.render()[0])
-                val snapshot = committed.render()
-                val drawing = Vectorizer.vectorize(committed)
-                assertEquals(raw.sheets.map { it.color }, drawing.sheets.map { it.color })
-                assertTrue(drawing.sheets.all { it.shapes.isNotEmpty() })
-                if (output != null) writePng(File(output, "$name-$style-preview.png"), w, h, snapshot)
-                for (width in listOf(160, 320)) {
-                    val dir = output?.let { File(it, "$name-$style-${width}mm").apply { mkdirs() } }
-                    val print = PrintOptions(widthMm = width.toDouble())
-                    val plan = PrintPdf.plan(committed, print)
-                    assertEquals(3, plan.sheets.size)
-                    if (width == 160) assertEquals(1, plan.tilesPerSheet)
-                    else assertTrue(plan.tilesPerSheet > 1)
-                    val pdf = PrintPdf.make(committed, print)
-                    assertEquals("%PDF-1.4", pdf.copyOfRange(0, 8).decodeToString())
-                    dir?.let { File(it, "print.pdf").writeBytes(pdf) }
-                    val size = PhysicalSize(width.toDouble())
-                    val svg = SvgExporter.export(drawing, size, options = SvgOptions(cutLines = true))
-                    assertTrue("width=\"${width}mm\"" in svg)
-                    dir?.let { File(it, "all-cuts.svg").writeText(svg) }
-                    for (sheet in committed.sheets.indices) {
-                        val mask = committed.mask(sheet)
-                        val inspection = StencilInspection.inspect(committed, sheet, width.toDouble(), 2.0)
-                        assertEquals(w, inspection.image.width)
-                        assertEquals(h, inspection.image.height)
-                        assertContentEquals(mask, committed.mask(sheet))
-                        val sheetSvg = SvgExporter.export(drawing, size, sheet = sheet, options = SvgOptions(cutLines = true))
-                        dir?.let {
-                            File(it, "sheet-${sheet + 1}.svg").writeText(sheetSvg)
-                            writePng(File(it, "sheet-${sheet + 1}-inspection.png"), w, h, inspection.image.pixels)
-                            writePng(File(it, "sheet-${sheet + 1}-mask.png"), w, h,
-                                IntArray(mask.size) { p -> if (mask[p]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() })
-                        }
-                        report.append(listOf(name, style, width, sheet + 1,
-                            committed.sheets[sheet].color.toUInt().toString(16).padStart(8, '0'),
-                            inspection.islands, inspection.fineCuts, inspection.narrowStockPixels,
-                            mask.count { it }, repair.concealedBridges, repair.reconstructedIslands,
-                            repair.sourceGuidedIslands, repair.unresolved, plan.tilesPerSheet).joinToString(","))
-                            .append('\n')
+            val repair = IslandPlanner.repair(raw, source, minimumBridgePixels = 2)
+            val committed = repair.separation.withLiftZones(SoftGradientZones.locate(source, repair.separation))
+            assertEquals(raw.sheets, committed.sheets)
+            assertEquals(0, committed.render()[0])
+            val snapshot = committed.render()
+            val drawing = Vectorizer.vectorize(committed)
+            assertEquals(raw.sheets.map { it.color }, drawing.sheets.map { it.color })
+            assertTrue(drawing.sheets.all { it.shapes.isNotEmpty() })
+            if (output != null) writePng(File(output, "$name-classic-preview.png"), w, h, snapshot)
+            for (width in listOf(160, 320)) {
+                val dir = output?.let { File(it, "$name-classic-${width}mm").apply { mkdirs() } }
+                val print = PrintOptions(widthMm = width.toDouble())
+                val plan = PrintPdf.plan(committed, print)
+                assertEquals(3, plan.sheets.size)
+                if (width == 160) assertEquals(1, plan.tilesPerSheet)
+                else assertTrue(plan.tilesPerSheet > 1)
+                val pdf = PrintPdf.make(committed, print)
+                assertEquals("%PDF-1.4", pdf.copyOfRange(0, 8).decodeToString())
+                dir?.let { File(it, "print.pdf").writeBytes(pdf) }
+                val size = PhysicalSize(width.toDouble())
+                val svg = SvgExporter.export(drawing, size, options = SvgOptions(cutLines = true))
+                assertTrue("width=\"${width}mm\"" in svg)
+                dir?.let { File(it, "all-cuts.svg").writeText(svg) }
+                for (sheet in committed.sheets.indices) {
+                    val mask = committed.mask(sheet)
+                    val inspection = StencilInspection.inspect(committed, sheet, width.toDouble(), 2.0)
+                    assertEquals(w, inspection.image.width)
+                    assertEquals(h, inspection.image.height)
+                    assertContentEquals(mask, committed.mask(sheet))
+                    val sheetSvg = SvgExporter.export(drawing, size, sheet = sheet, options = SvgOptions(cutLines = true))
+                    dir?.let {
+                        File(it, "sheet-${sheet + 1}.svg").writeText(sheetSvg)
+                        writePng(File(it, "sheet-${sheet + 1}-inspection.png"), w, h, inspection.image.pixels)
+                        writePng(File(it, "sheet-${sheet + 1}-mask.png"), w, h,
+                            IntArray(mask.size) { p -> if (mask[p]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() })
                     }
-                    assertContentEquals(snapshot, committed.render())
+                    report.append(listOf(name, "classic", width, sheet + 1,
+                        committed.sheets[sheet].color.toUInt().toString(16).padStart(8, '0'),
+                        inspection.islands, inspection.fineCuts, inspection.narrowStockPixels,
+                        mask.count { it }, repair.concealedBridges, repair.reconstructedIslands,
+                        repair.sourceGuidedIslands, repair.unresolved, plan.tilesPerSheet).joinToString(","))
+                        .append('\n')
                 }
+                assertContentEquals(snapshot, committed.render())
             }
             assertContentEquals(pixels, source.pixels)
         }

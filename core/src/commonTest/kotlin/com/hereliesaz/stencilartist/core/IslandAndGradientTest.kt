@@ -418,13 +418,6 @@ class IslandAndGradientTest {
     }
 
     @Test
-    fun oversizeInputIsReturnedUnchangedByTheStyler() {
-        val (separation, w, h) = oversize()
-        val photo = RgbaImage(w, h, IntArray(w * h) { white.color })
-        assertTrue(StrokeStyler.stylize(photo, separation) === separation)
-    }
-
-    @Test
     fun anImageAtTheLimitIsStillPlanned() {
         val w = 1600
         val h = 1600

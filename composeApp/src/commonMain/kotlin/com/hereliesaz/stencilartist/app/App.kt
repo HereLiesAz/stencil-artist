@@ -151,7 +151,6 @@ import com.hereliesaz.stencilartist.core.Sheet
 import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.CutInspection
 import com.hereliesaz.stencilartist.core.StencilInspection
-import com.hereliesaz.stencilartist.core.StrokeStyler
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.atan2
@@ -207,7 +206,7 @@ fun App() {
         val catalogueLoader = rememberCatalogueLoader()
         val store = rememberKeyValueStore()
         val isolator = remember(models) { SubjectIsolator(models) }
-        val state = remember { StencilState(scope, isolator, DepthEstimator(models), catalogueLoader, store, models) }
+        val state = remember { StencilState(scope, isolator, DepthEstimator(models), catalogueLoader, store) }
         uncaught.sink = state::fail
         val ui = remember { StudioUi() }
         val history = remember { EditHistory<StencilSnapshot>() }

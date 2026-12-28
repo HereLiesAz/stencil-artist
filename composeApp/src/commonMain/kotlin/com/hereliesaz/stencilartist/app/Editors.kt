@@ -126,7 +126,6 @@ import com.hereliesaz.stencilartist.core.Sheet
 import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.CutInspection
 import com.hereliesaz.stencilartist.core.StencilInspection
-import com.hereliesaz.stencilartist.core.StrokeStyler
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.atan2

@@ -24,8 +24,8 @@ class WorkspacePersistenceTest {
     private fun snapshot(source: RgbaImage, step: Int = 1, yaw: Float = 35f) = WorkspaceSnapshot(
         StencilSnapshot(
             source, SeparationMode.TONE, TonalParams(), ColorParams(), true, false, LightingParams(), LightingParams(),
-            OriginalLightCompensation(), ImageAdjustments(), ImageAdjustments(), emptyList(), DepthEdits(), false,
-            StrokeEngine.PROCEDURAL, 4, PaintMode.FREE, 3, "", "", null, false, emptyList(), false, emptyList(),
+            OriginalLightCompensation(), ImageAdjustments(), ImageAdjustments(), emptyList(), DepthEdits(),
+            PaintMode.FREE, 3, "", "", null, false, emptyList(), false, emptyList(),
         ),
         StudioUiSnapshot(
             step, WorkspaceView.PREVIEW, emptyList(), DepthEdits(), false, true, 1f, true, DepthBrush.RAISE, 1f, .25f, .75f, .5f,
