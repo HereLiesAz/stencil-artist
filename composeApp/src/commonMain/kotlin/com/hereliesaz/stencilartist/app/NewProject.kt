@@ -71,8 +71,7 @@ internal fun NewProjectScreen(
     var sheets by remember(image) { mutableStateOf<Int?>(null) }
     var colours by remember(image) { mutableStateOf(listOf<Int>()) }
     var byHeight by remember(image) { mutableStateOf(false) }
-    var inches by remember(image) { mutableStateOf(true) }
-    var size by remember(image) { mutableStateOf(8.0) }
+    var sizeMm by remember(image) { mutableStateOf(203.2) }
     var paper by remember(image) { mutableStateOf<Paper?>(Paper.US_LETTER) }
     var board by remember(image) { mutableStateOf(false) }
     var cutOut by remember(image) { mutableStateOf(true) }
@@ -126,11 +125,10 @@ internal fun NewProjectScreen(
                     Choice("Width", !byHeight) { byHeight = false }
                     Choice("Height", byHeight) { byHeight = true }
                 }
-                ChipRow {
-                    Choice("Inches", inches) { if (!inches) { size /= 25.4; inches = true } }
-                    Choice("Millimetres", !inches) { if (inches) { size *= 25.4; inches = false } }
-                }
-                NumberField("${if (byHeight) "Height" else "Width"} (${if (inches) "in" else "mm"})", size, 1, { if (it > 0) size = it })
+                val unit = Units.current()
+                Units.Picker()
+                NumberField("${if (byHeight) "Height" else "Width"} (${unit.symbol})", sizeMm / unit.mm, unit.places,
+                    { if (it > 0) sizeMm = it * unit.mm })
             }
             Section("Paper") {
                 ChipRow { for (preset in Paper.PRESETS) Choice(preset.name, paper?.name == preset.name) { paper = preset } }
@@ -139,7 +137,7 @@ internal fun NewProjectScreen(
             ToggleRow("Cut out subject", cutOut) { cutOut = it }
             ConveyAction(
                 onClick = {
-                    val mm = (if (inches) size * 25.4 else size).toFloat()
+                    val mm = sizeMm.toFloat()
                     onCreate(ProjectSetup(
                         sheets = sheets, colours = colours.ifEmpty { null },
                         widthMm = mm.takeUnless { byHeight }, heightMm = mm.takeIf { byHeight },

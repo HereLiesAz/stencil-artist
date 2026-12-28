@@ -88,9 +88,8 @@ def wait_ready(page, timeout=120000):
 
 
 def open_export(page):
-    """Export is in the top bar, and only on the Checks tab."""
-    click(page, "Checks tool")
-    page.wait_for_timeout(500)
+    """Export is in the menu."""
+    click(page, "Menu")
     click(page, "Export")
     page.wait_for_timeout(500)
 
@@ -236,7 +235,8 @@ def smoke(browser, url, width, height, directory, profile=False):
         # is reachable without going to Check and must retain a complete comparison.
         click(page, "Subject tool")
         page.wait_for_timeout(800)  # the tool row is rebuilt; a click before it settles is lost
-        click(page, "Show")
+        click(page, "Menu")
+        click(page, "View")
         choose(page, "View: Stencil", "Paint progression")
         # Paint progression chooses sheet 1 itself.
         choose(page, "Compare: Nothing", "Stencil")
@@ -244,7 +244,8 @@ def smoke(browser, url, width, height, directory, profile=False):
         expect(page.get_by_label("Combined stencil", exact=True).first).to_be_visible(timeout=10000)
         expect(page.get_by_label("Painted through sheet 1", exact=True).first).to_be_visible(timeout=10000)
         page.screenshot(path=directory / f"{label}-progression.png")
-        click(page, "Show")
+        click(page, "Menu")
+        click(page, "View")
         choose(page, "Compare: Stencil", "Fine source")
         expect(page.get_by_label(re.compile(r"Source fine reference.*virtual paints")).first).to_be_visible(timeout=10000)
         choose(page, "Compare: Fine source", "Fine evaluated")

@@ -160,7 +160,13 @@ internal fun OptionActions(state: StencilState, ui: StudioUi) {
         Text(ui.option.orEmpty(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         TextAction(onClick = { ui.closeOption(state, keep = true) }, modifier = Modifier.semantics { contentDescription = "Done" }) {
             val ink = MaterialTheme.colorScheme.onSurface
-            Canvas(Modifier.size(20.dp)) { drawCircle(ink, style = Stroke(2.5f.dp.toPx())) }
+            // A K, drawn with the same stroke as the X opposite.
+            Canvas(Modifier.size(20.dp)) {
+                val w = 2.5f.dp.toPx()
+                drawLine(ink, Offset(size.width * .2f, 0f), Offset(size.width * .2f, size.height), w)
+                drawLine(ink, Offset(size.width * .85f, 0f), Offset(size.width * .2f, size.height * .55f), w)
+                drawLine(ink, Offset(size.width * .43f, size.height * .36f), Offset(size.width * .85f, size.height), w)
+            }
         }
     }
 }
