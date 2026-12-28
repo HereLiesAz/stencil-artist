@@ -1,0 +1,25 @@
+package com.hereliesaz.stencilartist.core
+
+import com.hereliesaz.stencilartist.core.export.PrintOptions
+import com.hereliesaz.stencilartist.core.export.PrintPdf
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertTrue
+
+class PrintedTipsTest {
+    private val w = 60
+    private val h = 80
+    private val stencil = Separation.fromMasks(
+        w, h, listOf(Sheet(0xFF000000.toInt())),
+        listOf(BooleanArray(w * h) { it % w in 20..39 && it / w in 30..49 }),
+    )
+
+    @Test fun tipsAreScatteredAcrossThePagesAndStayPutBetweenExports() {
+        val options = PrintOptions(widthMm = 600.0)
+        val pdf = PrintPdf.make(stencil, options)
+        assertContentEquals(pdf, PrintPdf.make(stencil, options))
+        val text = pdf.decodeToString()
+        // The first words of each piece: every one gets a turn before any comes round again.
+        for (piece in StencilTips.pieces) assertTrue(piece.take(12) in text, "missing: $piece")
+    }
+}

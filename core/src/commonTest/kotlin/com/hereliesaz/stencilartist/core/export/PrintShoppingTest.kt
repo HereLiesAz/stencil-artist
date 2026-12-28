@@ -190,9 +190,9 @@ class PrintShoppingTest {
         // print layout was corrected. The new PDFs have not been rendered or checked with an independent reader.
         val golden = mapOf(
             "stripes450" to (13846 to "a40110e7dcee414a"),
-            "three-a4-land" to (20577 to "d011867712cf427b"),
-            "mounted" to (65010 to "6d54f8e394068c8c"),
-            "one-sheet-of-three" to (8018 to "36c845f1432f7d5c"),
+            "three-a4-land" to (24774 to "961ab799a8a666c3"),
+            "mounted" to (70098 to "2405a03c5f42b963"),
+            "one-sheet-of-three" to (8440 to "1471e4be284870ef"),
         )
         val now = noListFixtures()
         assertEquals(golden, now.mapValues { (_, bytes) -> bytes.size to fnv(bytes) }, "No-list PDF goldens")

@@ -789,3 +789,4 @@ gets everything but needs 7.5 GB.
 - [x] Coin marks: numbered circles on templates, rings on single layers.
 - [ ] Calibrate fade per coin (`Overspray.MM_PER_COIN`) with a test spray.
 - [x] Outline with writing prompts: docs/STENCIL_TIPS_OUTLINE.md (Az writes the tips).
+- [x] Stencil tips: scattered on printed templates and shown while loading (source: docs/STENCIL_TIPS.md).
