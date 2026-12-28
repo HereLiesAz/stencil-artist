@@ -786,3 +786,6 @@ gets everything but needs 7.5 GB.
 - [x] Preview composite, stippled single-layer view, PDF dots and instruction; on/off and range; saved with the project.
 - [x] Tests and docs.
 - [ ] Try on a wall: dot size, range default, lifted-edge technique.
+- [x] Coin marks: numbered circles on templates, rings on single layers.
+- [ ] Calibrate fade per coin (`Overspray.MM_PER_COIN`) with a test spray.
+- [x] Outline with writing prompts: docs/STENCIL_TIPS_OUTLINE.md (Az writes the tips).

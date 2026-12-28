@@ -208,8 +208,15 @@ class Separation(
         return out
     }
 
-    /** [render] of one sheet, with its overspray stock stippled: denser where the paint goes on heavier. */
-    fun renderMarked(sheet: Int): IntArray {
+    /** Where to tape coins behind [sheet] on a piece with [mmPerPx]; empty without overspray. */
+    fun coinSpots(sheet: Int, mmPerPx: Double): List<Overspray.CoinSpot> =
+        overspray.getOrNull(sheet)?.let { Overspray.coins(it, mask(sheet), width, mmPerPx) }.orEmpty()
+
+    /**
+     * [render] of one sheet, with its overspray stock stippled (denser where the paint goes on heavier)
+     * and each coin spot ringed, one ring per coin.
+     */
+    fun renderMarked(sheet: Int, mmPerPx: Double): IntArray {
         val out = render(sheet)
         val strength = overspray.getOrNull(sheet) ?: return out
         val cell = maxOf(2, width / 240)
@@ -219,6 +226,18 @@ class Separation(
             val x = p % width / cell
             val y = p / width / cell
             if (a * 16 > STIPPLE[(y and 3) * 4 + (x and 3)] * 255) out[p] = sheets[sheet].color
+        }
+        // Rings in the sheet's paint with a contrasting edge, so they read on any background.
+        val paint = sheets[sheet].color
+        val edge = if ((paint shr 16 and 255) * 3 + (paint shr 8 and 255) * 6 + (paint and 255) < 1280) -1 else 0xFF000000.toInt()
+        for (spot in coinSpots(sheet, mmPerPx)) for (ring in 1..spot.count) {
+            val radius = cell * 3 * ring
+            for (y in maxOf(0, spot.y - radius - cell)..minOf(height - 1, spot.y + radius + cell)) {
+                for (x in maxOf(0, spot.x - radius - cell)..minOf(width - 1, spot.x + radius + cell)) {
+                    val off = kotlin.math.abs(kotlin.math.hypot((x - spot.x).toDouble(), (y - spot.y).toDouble()) - radius)
+                    if (off <= cell * .5) out[y * width + x] = paint else if (off <= cell) out[y * width + x] = edge
+                }
+            }
         }
         return out
     }

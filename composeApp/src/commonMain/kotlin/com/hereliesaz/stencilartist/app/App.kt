@@ -990,7 +990,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 val sheetBitmap = remember(source, stencil, frame, sheet, shown, activeDraft) {
                     if (stencil != null && sheet != null) {
                         val previewStencil = activeDraft?.let { (s, c) -> stencil.withSheetColor(s, c) } ?: stencil
-                        val pixels = if (shown == WorkspaceView.PROGRESSION) previewStencil.renderSprayed(through = sheet) else previewStencil.renderMarked(sheet)
+                        val pixels = if (shown == WorkspaceView.PROGRESSION) previewStencil.renderSprayed(through = sheet) else previewStencil.renderMarked(sheet, state.printWidthMm / previewStencil.width)
                         val aligned = Framing.inSource(RgbaImage(previewStencil.width, previewStencil.height, pixels), frame, source.width, source.height)
                         argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
                     } else null

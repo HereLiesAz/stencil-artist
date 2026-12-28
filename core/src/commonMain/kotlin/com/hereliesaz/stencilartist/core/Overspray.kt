@@ -13,6 +13,111 @@ object Overspray {
     const val MAX_RANGE_MM = 50f
     const val DEFAULT_RANGE_MM = 10f
 
+    /** Coins taped behind a sheet lift it so paint creeps under: the fade one more coin is taken to buy. A starting guess. */
+    const val MM_PER_COIN = 7.0
+    const val MAX_COINS = 3
+    private const val COIN_SPACING_MM = 40.0
+    /** A common coin is a little over 20 mm across. */
+    private const val COIN_RADIUS_MM = 11.0
+
+    /** How far the middle of a stack must sit from any cut so the spray under the edge never reaches the coins. */
+    fun coinSetBackMm(count: Int): Double = count * MM_PER_COIN + COIN_RADIUS_MM
+
+    /** A stack of [count] coins behind the sheet, centred at pixel ([x], [y]). */
+    class CoinSpot(val x: Int, val y: Int, val count: Int)
+
+    /**
+     * Where to tape coins for one sheet, spaced along the outer end of each patch of [strength], with a taller
+     * stack where the fade from the openings in [open] runs further. A taller stack sits further from the cut
+     * ([coinSetBackMm]); where there is no room for it the spot gets a shorter stack, or none.
+     */
+    fun coins(strength: ByteArray, open: BooleanArray, width: Int, mmPerPx: Double): List<CoinSpot> {
+        val size = strength.size
+        val height = size / width
+        fun neighbours(p: Int, visit: (Int) -> Unit) {
+            val x = p % width
+            val y = p / width
+            for (ny in maxOf(0, y - 1)..minOf(height - 1, y + 1)) for (nx in maxOf(0, x - 1)..minOf(width - 1, x + 1)) {
+                val q = ny * width + nx
+                if (q != p) visit(q)
+            }
+        }
+        // Pixels from the cut edge, through marked stock only.
+        val depth = IntArray(size)
+        val queue = IntArray(size)
+        var tail = 0
+        fun reach(q: Int, d: Int) {
+            if (depth[q] == 0 && strength[q].toInt() != 0) { depth[q] = d; queue[tail++] = q }
+        }
+        for (p in 0 until size) if (open[p]) neighbours(p) { reach(it, 1) }
+        var head = 0
+        while (head < tail) {
+            val p = queue[head++]
+            neighbours(p) { reach(it, depth[p] + 1) }
+        }
+
+        // Pixels from the nearest opening, across all the stock.
+        val clear = IntArray(size) { if (open[it]) 0 else -1 }
+        var last = 0
+        for (p in 0 until size) if (open[p]) queue[last++] = p
+        var next = 0
+        while (next < last) {
+            val p = queue[next++]
+            neighbours(p) { q -> if (clear[q] < 0) { clear[q] = clear[p] + 1; queue[last++] = q } }
+        }
+        // Step away from the cut until [need] pixels clear, or -1 where the stock closes in first.
+        fun setBack(from: Int, need: Double): Int {
+            var p = from
+            while (clear[p] < need) {
+                var further = p
+                neighbours(p) {
+                    // Straight out first: a diagonal step drifts along the edge.
+                    val straight = it % width == p % width || it / width == p / width
+                    if (clear[it] > clear[further] || (straight && further != p && clear[it] == clear[further])) further = it
+                }
+                if (further == p) return -1
+                p = further
+            }
+            return p
+        }
+
+        val spacing = COIN_SPACING_MM / mmPerPx
+        val spots = ArrayList<CoinSpot>()
+        val seen = BooleanArray(size)
+        for (start in 0 until size) {
+            if (depth[start] == 0 || seen[start]) continue
+            val patch = arrayListOf(start)
+            seen[start] = true
+            var i = 0
+            while (i < patch.size) neighbours(patch[i++]) { q ->
+                if (depth[q] != 0 && !seen[q]) { seen[q] = true; patch += q }
+            }
+            // The outer end of the fade: nothing beside it lies further from the cut.
+            val ends = patch.filter { p ->
+                var end = true
+                neighbours(p) { if (depth[it] > depth[p]) end = false }
+                end
+            }.sortedByDescending { depth[it] }
+            val own = spots.size
+            for (end in ends) {
+                val faded = depth[end] * mmPerPx
+                var count = kotlin.math.ceil(faded / MM_PER_COIN).toInt().coerceIn(1, MAX_COINS)
+                var at = setBack(end, maxOf(coinSetBackMm(count), faded + COIN_RADIUS_MM) / mmPerPx)
+                while (at < 0 && count > 1) at = setBack(end, coinSetBackMm(--count) / mmPerPx)
+                if (at < 0) continue
+                val x = at % width
+                val y = at / width
+                val crowded = (own until spots.size).any {
+                    val dx = (spots[it].x - x).toDouble()
+                    val dy = (spots[it].y - y).toDouble()
+                    dx * dx + dy * dy < spacing * spacing
+                }
+                if (!crowded) spots += CoinSpot(x, y, count)
+            }
+        }
+        return spots
+    }
+
     /** The widest fade planned, in working pixels. */
     private const val MAX_RANGE_PIXELS = 256
     /** Weaker than this share of the sheet's paint is not worth asking a hand to do. */
