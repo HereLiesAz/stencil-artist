@@ -54,6 +54,8 @@ class Separation(
     val liftZones: List<LiftZone> = emptyList(),
     /** Summary of the fine virtual stack and consolidation outcome that produced this separation. */
     val provenance: ConsolidationProvenance? = null,
+    /** Per sheet, how strongly paint may fade onto its kept stock (see [Overspray]); empty when not asked for. */
+    val overspray: List<ByteArray?> = emptyList(),
 ) {
     init {
         require(index.size == width * height) { "expected ${width * height} pixels, got ${index.size}" }
@@ -154,7 +156,7 @@ class Separation(
     fun withSheetColor(sheet: Int, color: Int): Separation {
         require(sheet in sheets.indices)
         return Separation(width, height, sheets.mapIndexed { i, old -> if (i == sheet) Sheet(color or 0xFF000000.toInt()) else old },
-            index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance)
+            index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance, overspray)
     }
 
     /** Explicit user-erased background must not be filled by the automatic silhouette closure. */
@@ -168,15 +170,63 @@ class Separation(
 
     /** Attach gradient guidance without changing a single opening or its finished colour. */
     fun withLiftZones(zones: List<LiftZone>): Separation = Separation(
-        width, height, sheets.toList(), index.copyOf(), independentMasks?.map { it.copyOf() }, zones.toList(), provenance,
+        width, height, sheets.toList(), index.copyOf(), independentMasks?.map { it.copyOf() }, zones.toList(), provenance, overspray,
     )
 
     /** Attach consolidation provenance without changing any cut mask or colour. */
     fun withProvenance(provenance: ConsolidationProvenance?): Separation = Separation(
-        width, height, sheets.toList(), index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance,
+        width, height, sheets.toList(), index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance, overspray,
     )
 
+    /** Attach overspray guidance without changing a single opening or flat colour. */
+    fun withOverspray(strength: List<ByteArray?>): Separation {
+        require(strength.isEmpty() || (strength.size == sheets.size && strength.all { it == null || it.size == index.size }))
+        return Separation(width, height, sheets, index, independentMasks, liftZones, provenance, strength.toList())
+    }
+
+    /**
+     * The painting with its overspray, after sheets 0 through [through] with those in [hidden] left off.
+     * Without overspray this is [renderVisible] or [renderThrough].
+     */
+    fun renderSprayed(hidden: Set<Int> = emptySet(), through: Int = sheets.lastIndex): IntArray {
+        val out = if (through < sheets.lastIndex) renderThrough(through) else renderVisible(hidden)
+        for (sheet in 0..minOf(through, overspray.lastIndex)) {
+            val strength = overspray[sheet] ?: continue
+            if (sheet in hidden) continue
+            val paint = sheets[sheet].color
+            for (p in out.indices) {
+                val a = strength[p].toInt() and 255
+                if (a == 0 || out[p] == 0) continue
+                var mixed = out[p] and 0xFF000000.toInt()
+                for (shift in intArrayOf(0, 8, 16)) {
+                    val under = out[p] shr shift and 255
+                    mixed = mixed or ((under + ((paint shr shift and 255) - under) * a / 255) shl shift)
+                }
+                out[p] = mixed
+            }
+        }
+        return out
+    }
+
+    /** [render] of one sheet, with its overspray stock stippled: denser where the paint goes on heavier. */
+    fun renderMarked(sheet: Int): IntArray {
+        val out = render(sheet)
+        val strength = overspray.getOrNull(sheet) ?: return out
+        val cell = maxOf(2, width / 240)
+        for (p in out.indices) {
+            val a = strength[p].toInt() and 255
+            if (a == 0 || out[p] != 0) continue
+            val x = p % width / cell
+            val y = p / width / cell
+            if (a * 16 > STIPPLE[(y and 3) * 4 + (x and 3)] * 255) out[p] = sheets[sheet].color
+        }
+        return out
+    }
+
     companion object {
+        /** 4x4 ordered-dither thresholds, in sixteenths. */
+        private val STIPPLE = intArrayOf(0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
         /** [index] value of a pixel no sheet paints. */
         const val NONE = -1
 

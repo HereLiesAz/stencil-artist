@@ -780,3 +780,9 @@ gets everything but needs 7.5 GB.
 ## Remove brush marks
 - [x] Openings tool, Brush look, stroke styler, neural engines and importers removed; old checkpoints still decode.
 - [x] Build, tests, lint and browser smoke pass locally.
+
+## Overspray suggestions
+- [x] Core pass: per layer, graded kept stock beside a cut (range in mm).
+- [x] Preview composite, stippled single-layer view, PDF dots and instruction; on/off and range; saved with the project.
+- [x] Tests and docs.
+- [ ] Try on a wall: dot size, range default, lifted-edge technique.

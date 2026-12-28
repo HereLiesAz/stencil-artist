@@ -9,6 +9,7 @@ import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.ColorSeparator
 import com.hereliesaz.stencilartist.core.CropRect
 import com.hereliesaz.stencilartist.core.Framing
+import com.hereliesaz.stencilartist.core.Overspray
 import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.Tones
 import com.hereliesaz.stencilartist.core.Base
@@ -130,6 +131,25 @@ class StencilState(
         printWidthMm = next
         // Keep a late paint replacement only if the replanned mask still matches exactly.
         remake(settle = true, restoring = true)
+    }
+
+    /** Whether the stencil suggests where to mist past a cut edge, and how far that fade may reach on the piece. */
+    var overspray: Boolean by mutableStateOf(false)
+        private set
+    var oversprayMm: Float by mutableStateOf(Overspray.DEFAULT_RANGE_MM)
+        private set
+
+    fun useOverspray(on: Boolean) {
+        if (overspray == on) return
+        overspray = on
+        remake(settle = false, restoring = true)
+    }
+
+    fun setOversprayRange(mm: Float) {
+        val next = mm.coerceIn(Overspray.MIN_RANGE_MM, Overspray.MAX_RANGE_MM)
+        if (oversprayMm == next) return
+        oversprayMm = next
+        if (overspray) remake(settle = true, restoring = true)
     }
 
     // --- Paint: making the layers real cans -------------------------------------------------------
@@ -775,6 +795,8 @@ class StencilState(
             lateColours = lateColours,
             depthRequested = depthRequested || depthMap != null,
             keptUnused = keptUnused.toList(),
+            overspray = overspray,
+            oversprayMm = oversprayMm,
         )
     }
 
@@ -824,6 +846,8 @@ class StencilState(
         depthRequested = saved.depthRequested
         lateColours = saved.lateColours
         keptUnused = saved.keptUnused.toSet()
+        overspray = saved.overspray
+        oversprayMm = saved.oversprayMm
         remake(settle = false, requestDepth = depthRequested, restoring = true, blocking = true)
     }
 
@@ -859,6 +883,8 @@ class StencilState(
         protectStrokes = saved.protectStrokes
         depthEdits = saved.depthEdits
         keptUnused = saved.keptUnused.toSet()
+        overspray = saved.overspray
+        oversprayMm = saved.oversprayMm
         lateColours = saved.lateColours
         if (saved.paintMode != paintMode) {
             paintMode = saved.paintMode
@@ -937,6 +963,8 @@ class StencilState(
         regionPaintConstraints = emptyList()
         manualCuts = emptyList()
         lockedSheets = emptySet()
+        overspray = false
+        oversprayMm = Overspray.DEFAULT_RANGE_MM
         depthRequested = false
         lateColours = emptyList()
         maskStrokes = emptyList()
@@ -1308,6 +1336,7 @@ class StencilState(
         val wantedSourceAdjustments = sourceAdjustments
         val wantedPreparedAdjustments = preparedAdjustments
         val wantedPrintWidth = printWidthMm
+        val wantedOverspray = oversprayMm.takeIf { overspray }
         val wantedPaint = if (wantedMode == SeparationMode.COLOUR) paintMode else PaintMode.FREE
         val remove = removeBackground
         val assist = depthAssistedBackground
@@ -1693,7 +1722,10 @@ class StencilState(
                             }
                         }
                         val softEdges = SoftGradientZones.locate(lit, actual)
-                        bridgePlan to actual.withLiftZones(softEdges)
+                        val guided = actual.withLiftZones(softEdges)
+                        bridgePlan to if (wantedOverspray == null) guided else guided.withOverspray(Overspray.plan(
+                            lit, guided, Overspray.rangePixels(wantedOverspray, wantedPrintWidth, guided.width),
+                        ))
                     }
                     if (generation != request) return@launch
                     val bridgePlan = planned.first
@@ -1723,6 +1755,9 @@ class StencilState(
                         notes += "Above 16 layers, islands are not repaired. See Checks for cut risks."
                     }
                     paintLayers = layers
+                    if (wantedOverspray != null && output.overspray.all { it == null }) {
+                        notes += "No fade here is worth overspraying at this range."
+                    }
                     if (output.sheets.size < asked) {
                         notes += "The image has only ${output.sheets.size} distinct colour" +
                             (if (output.sheets.size == 1) "" else "s") + ", so that is how many sheets it makes."

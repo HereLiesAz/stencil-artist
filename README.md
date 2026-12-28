@@ -130,7 +130,7 @@ with `-PpaintsLicenceCleared=false`.
   [Spray Planet's MTN 94 selection](https://www.sprayplanet.com/collections/mtn-94)) are approximate
   references, not licensed source artwork or automatically imported colour measurements.
 - Smoothing and edge closing for either mode; tonal bias and a forced dark or light base in Tone mode.
-- Tools: **Subject** (automatic isolation and the four brushes, crop, auto-trim), **Light** (Original or Depth relight; intensity, Depth range, Detail, protected areas, image adjustments; the 3D scene and the depth views (depth map, false colour, shaded relief, orbit, occlusion) are tools of their own), **Layers** (looks, by colour or by tone, count, paint: free colours, matched spray cans, or only cans you have; hand cuts; under **Edges**: smoothing from 3 px, gap closing and tonal bias) and **Checks** (cut risks, size, print, cutter, each sheet, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Checks without changing cuts.
+- Tools: **Subject** (automatic isolation and the four brushes, crop, auto-trim), **Light** (Original or Depth relight; intensity, Depth range, Detail, protected areas, image adjustments; the 3D scene and the depth views (depth map, false colour, shaded relief, orbit, occlusion) are tools of their own), **Layers** (looks, by colour or by tone, count, paint: free colours, matched spray cans, or only cans you have; hand cuts; overspray; under **Edges**: smoothing from 3 px, gap closing and tonal bias) and **Checks** (cut risks, size, print, cutter, each sheet, paint list). Choosing paints upfront constrains separation; deciding later lets the artist recolour the existing sheets in Checks without changing cuts.
 - Processing never blocks the studio: progress shows in place on the canvas as a percentage, and Export waits (with the reason shown) until the stencil is ready.
 - Before and after share one canvas and one view transform (`StudioCanvas.kt`), so the wipe always lines up. Visual and touch behaviour still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
@@ -166,6 +166,15 @@ only where later paint conceals its entire footprint. Small missing later-layer 
 can also be added when the processed source strongly supports their colour and the later cut creates no additional unsupported stock. Uncertain details remain flagged instead of silently omitted. It also locates
 soft source-image gradients on cut edges and labels the appropriate edge for controlled
 stencil lifting in the print PDF, with scrap-test guidance.
+
+## Overspray
+
+**Layers → Overspray** (off by default) suggests where a controlled mist past a cut edge recovers a gradient that
+flat layers cannot: kept stock where the picture fades from a layer's paint into the paint beneath it. Hard edges and
+flat mid-tones are left alone, and the base coat never fades. **Range** (2–50 mm on the finished piece) is the furthest
+a fade may reach. The combined preview shows the result, a single layer shows the zones stippled, and the printed
+templates carry grey dots (bigger means more paint) with an instruction step. Lift the dotted edge a few millimetres
+and mist toward it; test on scrap. Cuts, cutter files and image exports are unchanged.
 
 ## Cutter files
 

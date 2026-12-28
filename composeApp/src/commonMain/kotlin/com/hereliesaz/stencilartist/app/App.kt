@@ -790,7 +790,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     val hidden = if (stencil == null) emptySet() else ui.hiddenSheets.filterTo(HashSet()) { it in stencil.sheets.indices }
     val composite = remember(source, stencil, frame) {
         stencil?.let {
-            val aligned = Framing.inSource(RgbaImage(it.width, it.height, it.render()), frame, source.width, source.height)
+            val aligned = Framing.inSource(RgbaImage(it.width, it.height, it.renderSprayed()), frame, source.width, source.height)
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         }
     }
@@ -798,7 +798,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
         if (activeDraft == null && hidden.isEmpty()) composite else
         stencil?.let {
             val previewStencil = activeDraft?.let { (s, c) -> it.withSheetColor(s, c) } ?: it
-            val pixels = if (hidden.isEmpty()) previewStencil.render() else previewStencil.renderVisible(hidden)
+            val pixels = previewStencil.renderSprayed(hidden)
             val aligned = Framing.inSource(RgbaImage(previewStencil.width, previewStencil.height, pixels), frame, source.width, source.height)
             argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
         }
@@ -990,7 +990,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                 val sheetBitmap = remember(source, stencil, frame, sheet, shown, activeDraft) {
                     if (stencil != null && sheet != null) {
                         val previewStencil = activeDraft?.let { (s, c) -> stencil.withSheetColor(s, c) } ?: stencil
-                        val pixels = if (shown == WorkspaceView.PROGRESSION) previewStencil.renderThrough(sheet) else previewStencil.render(sheet)
+                        val pixels = if (shown == WorkspaceView.PROGRESSION) previewStencil.renderSprayed(through = sheet) else previewStencil.renderMarked(sheet)
                         val aligned = Framing.inSource(RgbaImage(previewStencil.width, previewStencil.height, pixels), frame, source.width, source.height)
                         argbToImageBitmap(aligned.pixels, aligned.width, aligned.height)
                     } else null
@@ -1161,7 +1161,7 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
     val differenceOverlayImage = remember(source, stencil, frame, activeDraft, hidden, state.prepared, ui.differenceOverlay) {
         if (!ui.differenceOverlay || stencil == null) null else {
             val preview = activeDraft?.let { (s, c) -> stencil.withSheetColor(s, c) } ?: stencil
-            val composed = if (hidden.isEmpty()) preview.render() else preview.renderVisible(hidden)
+            val composed = preview.renderSprayed(hidden)
             val candidate = Framing.inSource(RgbaImage(preview.width, preview.height, composed), frame, source.width, source.height)
             val referenceRgba = state.prepared?.let { Framing.inSource(it, frame, source.width, source.height) } ?: source
             val diff = DiagnosticOverlays.difference(referenceRgba, candidate)

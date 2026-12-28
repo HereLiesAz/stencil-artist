@@ -32,6 +32,8 @@ data class PrintOptions(
     val landscape: Boolean = false,
     val mount: MountOptions? = null,
     val shopping: List<com.hereliesaz.stencilartist.core.paint.ShoppingItem> = emptyList(),
+    /** Set from the separation itself: its pages carry overspray dots, so the instructions explain them. */
+    val overspray: Boolean = false,
 ) {
     init {
         require(widthMm > 0.0 && widthMm.isFinite()) { "The stencil width must be a positive number of millimetres." }
@@ -661,7 +663,7 @@ object PrintPdf {
                 "Printout needs too many boards: ${boards.cols} x ${boards.rows} per sheet. Make the stencil smaller or use bigger boards."
             }
         }
-        val layout = Layout(options.widthMm, heightMm, options)
+        val layout = Layout(options.widthMm, heightMm, options.copy(overspray = separation.overspray.any { it != null }))
         val pages = sheetCount.toLong() * (layout.grid.tiles.size.toLong() + 1) + 1
         require(pages <= MAX_PAGES) {
             "Printout needs too many pages: ${layout.grid.cols} x ${layout.grid.rows} pages per sheet is up to $pages in all, more than the " +
@@ -736,6 +738,7 @@ object PrintPdf {
                 outline.shapes.flatMap { s -> s.rings.map { it.points } }, separation.width, separation.height, mmPerPx, mask,
             )
             val lay = layout.lay(separation.sheets.size, analysis.tabs)
+            lay.sprayDots = sprayDots(separation, sheet, mmPerPx)
 
             doc.addPage(first.pageW, first.pageH, if (layout.boardGrid == null) lay.mapPage(sheet, BooleanArray(layout.grid.tiles.size) { analysis.needed(it) }, shapes, color, doc)
             else lay.boardMapPage(sheet, layout, analysis, shapes, color, doc), "Sheet ${sheet + 1} - assembly map")
@@ -759,6 +762,29 @@ object PrintPdf {
             }
         }
         return doc.finish("Stencil Artist - print")
+    }
+
+    /** One overspray mark on kept stock, in finished-piece mm (y down); [side] grows with the strength of the fade. */
+    internal class SprayDot(val x: Double, val y: Double, val side: Double)
+
+    /** Dots on a fixed millimetre grid over the overspray stock of [sheet]. */
+    internal fun sprayDots(separation: Separation, sheet: Int, mmPerPx: Double): List<SprayDot> {
+        val strength = separation.overspray.getOrNull(sheet) ?: return emptyList()
+        val widthMm = separation.width * mmPerPx
+        val step = max(3.0, widthMm / 220)
+        val dots = ArrayList<SprayDot>()
+        var y = step / 2
+        while (y < separation.height * mmPerPx) {
+            val row = (y / mmPerPx).toInt().coerceAtMost(separation.height - 1)
+            var x = step / 2
+            while (x < widthMm) {
+                val a = strength[row * separation.width + (x / mmPerPx).toInt().coerceAtMost(separation.width - 1)].toInt() and 255
+                if (a > 0) dots += SprayDot(x, y, step * (.12 + .33 * a / 255))
+                x += step
+            }
+            y += step
+        }
+        return dots
     }
 
     // ---- Geometry shared by all pages.
@@ -1052,7 +1078,20 @@ object PrintPdf {
                 if (s.maxX < clip.x0 - shx || s.minX > clip.x1 - shx || s.maxY < clip.y0 - shy || s.minY > clip.y1 - shy) continue
                 fillAndOutline(sb, s, color, doc, 0.7)
             }
+            val window = RectMm(clip.x0 - shx, clip.y0 - shy, clip.x1 - shx, clip.y1 - shy)
+            var any = false
+            for (dot in sprayDots) {
+                if (dot.x < window.x0 || dot.x > window.x1 || dot.y < window.y0 || dot.y > window.y1) continue
+                if (!any) sb.append("q\n0.55 g\n")
+                any = true
+                sb.append(num((dot.x - dot.side / 2) * K)).append(' ').append(num((heightMm - dot.y - dot.side / 2) * K))
+                    .append(' ').append(num(dot.side * K)).append(' ').append(num(dot.side * K)).append(" re f\n")
+            }
+            if (any) sb.append("Q\n")
         }
+
+        /** The overspray marks of the sheet being laid out. */
+        var sprayDots: List<SprayDot> = emptyList()
 
         private fun translateX(tile: Tile, shx: Double) = (MARGIN_MM - tile.clip.x0 + shx) * K
         private fun translateY(tile: Tile, shy: Double) = pageH - (MARGIN_MM - tile.clip.y0 + shy + heightMm) * K
@@ -1736,7 +1775,10 @@ object PrintPdf {
         private fun inches(mm: Double) = Decimal.format(mm / PhysicalSize.MM_PER_INCH, 2)
 
         private fun steps(sheetsInFile: Int, plan: Layout, paint: Boolean = false): List<Pair<String, String>> {
-            val all = baseSteps(sheetsInFile, plan)
+            val all = baseSteps(sheetsInFile, plan) + if (!plan.options.overspray) emptyList() else listOf(
+                "OVERSPRAY" to "Grey dots on kept stock mark where the picture fades. After the flat coat, lift that edge a few millimetres and " +
+                    "mist toward it so paint creeps underneath, fading out where the dots end. Bigger dots take more paint. Test on scrap first.",
+            )
             return if (!paint) all else all + ("CHECK THE COLOURS" to "The Paint list names a can for each layer. Colours on a screen are only " +
                 "approximate, and a swatch here is how a screen shows the can, not the paint. Before you buy, hold the can's cap or a paint swatch card " +
                 "next to your screen and compare. Spray the layers in the order listed: the first layer is the base and goes on first.")

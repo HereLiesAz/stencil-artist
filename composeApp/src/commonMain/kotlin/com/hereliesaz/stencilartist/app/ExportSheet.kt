@@ -222,7 +222,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
             }
             val combined = state.separation
             val combinedBitmap = remember(combined) {
-                combined?.let { argbToImageBitmap(it.render(), it.width, it.height) }
+                combined?.let { argbToImageBitmap(it.renderSprayed(), it.width, it.height) }
             }
             // Export settings must not hide the complete artwork, even when exporting only one sheet.
             val displayBitmap = combinedBitmap ?: state.provisionalComposite
