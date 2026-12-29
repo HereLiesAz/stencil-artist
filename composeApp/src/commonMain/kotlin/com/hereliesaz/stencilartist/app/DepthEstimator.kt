@@ -15,9 +15,9 @@ class DepthEstimator(loader: ModelLoader) {
     private val lock = Mutex()
     private val model = SharedModel(loader, DepthLighting.MODEL_FILE)
 
-    suspend fun estimate(image: RgbaImage): FloatArray = lock.withLock {
+    suspend fun estimate(image: RgbaImage, edge: Int = DepthLighting.INPUT_EDGE): FloatArray = lock.withLock {
         val net = model.get()
-        val input = withContext(Dispatchers.Default) { DepthLighting.input(image) }
+        val input = withContext(Dispatchers.Default) { DepthLighting.input(image, edge) }
         val prediction = net.run(input.values, input.shape)
         withContext(Dispatchers.Default) {
             DepthLighting.depth(prediction, input, image.width, image.height)
