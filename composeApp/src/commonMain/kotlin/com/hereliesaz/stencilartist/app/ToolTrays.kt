@@ -293,8 +293,8 @@ private fun OversprayControls(state: StencilState) {
         Choice("On", state.overspray) { state.useOverspray(true) }
     }
     if (state.overspray) {
-        SliderField("Range", "${state.oversprayMm.roundToInt()} mm", state.oversprayMm,
-            Overspray.MIN_RANGE_MM..Overspray.MAX_RANGE_MM) { state.setOversprayRange(it.roundToInt().toFloat()) }
+        SliderField("Layers simulated", "${state.overspraySteps}", state.overspraySteps.toFloat(),
+            Overspray.MIN_STEPS.toFloat()..Overspray.MAX_STEPS.toFloat(), step = 1f) { state.setOversprayLayers(it.roundToInt()) }
         Hint("Rings on a layer mark coin spots, one ring per coin. Tape them behind the stencil.")
     }
 }

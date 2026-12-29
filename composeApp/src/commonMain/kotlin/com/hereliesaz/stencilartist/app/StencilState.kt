@@ -133,10 +133,10 @@ class StencilState(
         remake(settle = true, restoring = true)
     }
 
-    /** Whether the stencil suggests where to mist past a cut edge, and how far that fade may reach on the piece. */
+    /** Whether the stencil suggests where to overspray, and how many in-between layers that stands for. */
     var overspray: Boolean by mutableStateOf(false)
         private set
-    var oversprayMm: Float by mutableStateOf(Overspray.DEFAULT_RANGE_MM)
+    var overspraySteps: Int by mutableStateOf(Overspray.DEFAULT_STEPS)
         private set
 
     fun useOverspray(on: Boolean) {
@@ -145,10 +145,10 @@ class StencilState(
         remake(settle = false, restoring = true)
     }
 
-    fun setOversprayRange(mm: Float) {
-        val next = mm.coerceIn(Overspray.MIN_RANGE_MM, Overspray.MAX_RANGE_MM)
-        if (oversprayMm == next) return
-        oversprayMm = next
+    fun setOversprayLayers(steps: Int) {
+        val next = steps.coerceIn(Overspray.MIN_STEPS, Overspray.MAX_STEPS)
+        if (overspraySteps == next) return
+        overspraySteps = next
         if (overspray) remake(settle = true, restoring = true)
     }
 
@@ -800,7 +800,7 @@ class StencilState(
             depthRequested = depthRequested || depthMap != null,
             keptUnused = keptUnused.toList(),
             overspray = overspray,
-            oversprayMm = oversprayMm,
+            overspraySteps = overspraySteps,
         )
     }
 
@@ -853,7 +853,7 @@ class StencilState(
         lateColours = saved.lateColours
         keptUnused = saved.keptUnused.toSet()
         overspray = saved.overspray
-        oversprayMm = saved.oversprayMm
+        overspraySteps = saved.overspraySteps
         remake(settle = false, requestDepth = depthRequested, restoring = true, blocking = true)
     }
 
@@ -890,7 +890,7 @@ class StencilState(
         depthEdits = saved.depthEdits
         keptUnused = saved.keptUnused.toSet()
         overspray = saved.overspray
-        oversprayMm = saved.oversprayMm
+        overspraySteps = saved.overspraySteps
         lateColours = saved.lateColours
         if (saved.paintMode != paintMode) {
             paintMode = saved.paintMode
@@ -970,7 +970,7 @@ class StencilState(
         manualCuts = emptyList()
         lockedSheets = emptySet()
         overspray = false
-        oversprayMm = Overspray.DEFAULT_RANGE_MM
+        overspraySteps = Overspray.DEFAULT_STEPS
         depthRequested = false
         lateColours = emptyList()
         maskStrokes = emptyList()
@@ -1344,7 +1344,7 @@ class StencilState(
         val wantedSourceAdjustments = sourceAdjustments
         val wantedPreparedAdjustments = preparedAdjustments
         val wantedPrintWidth = printWidthMm
-        val wantedOverspray = oversprayMm.takeIf { overspray }
+        val wantedOverspray = overspraySteps.takeIf { overspray }
         val wantedPaint = if (wantedMode == SeparationMode.COLOUR) paintMode else PaintMode.FREE
         val remove = removeBackground
         val assist = depthAssistedBackground
@@ -1751,9 +1751,7 @@ class StencilState(
                         }
                         val softEdges = SoftGradientZones.locate(lit, actual)
                         val guided = actual.withLiftZones(softEdges)
-                        bridgePlan to if (wantedOverspray == null) guided else guided.withOverspray(Overspray.plan(
-                            lit, guided, Overspray.rangePixels(wantedOverspray, wantedPrintWidth, guided.width),
-                        ))
+                        bridgePlan to if (wantedOverspray == null) guided else guided.withOverspray(Overspray.plan(lit, guided, wantedOverspray))
                     }
                     if (generation != request) return@launch
                     val bridgePlan = planned.first
@@ -1784,7 +1782,7 @@ class StencilState(
                     }
                     paintLayers = layers
                     if (wantedOverspray != null && output.overspray.all { it == null }) {
-                        notes += "No fade here is worth overspraying at this range."
+                        notes += "No in-between tone here is worth overspraying."
                     }
                     if (output.sheets.size < asked) {
                         notes += "The image has only ${output.sheets.size} distinct colour" +

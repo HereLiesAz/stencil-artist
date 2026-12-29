@@ -792,3 +792,4 @@ gets everything but needs 7.5 GB.
 - [x] Stencil tips: scattered on printed templates and shown while loading (source: docs/STENCIL_TIPS.md).
 - [x] K for Done; cm/in/ft/m pill on size; View and Export in the menu; Overspray under Layers → Edges.
 - [x] Relight: depth read from the subject alone, so limbs and clothes have form. Faces are still shallow; unverified on a phone.
+- [x] Overspray covers where 1–6 in-between layers would paint; a layer count replaced the mm range. Unverified on a phone or a wall.
