@@ -511,7 +511,11 @@ class StencilState(
 
     // Inferred depth is read-only to callers; never feed corrected depth into segmentation.
     private var depthMap: FloatArray? by mutableStateOf(null)
-    val inferredDepth: FloatArray? get() = depthMap
+    val inferredDepth: FloatArray? get() = lightDepth ?: depthMap
+
+    /** The subject's own depth, read for lighting, and the cut-out it was read from. */
+    private var lightDepth: FloatArray? by mutableStateOf(null)
+    private var lightDepthFor: RgbaImage? = null
 
     /** Current corrected subject, before RGB filters, for mask-aware depth editing. */
     var depthSubject: RgbaImage? by mutableStateOf(null)
@@ -806,6 +810,8 @@ class StencilState(
         printWidthMm = widthMm
         if (source !== saved.source) {
             depthMap = null
+            lightDepth = null
+            lightDepthFor = null
             depthAttempted = false
             depthError = null
             forgetIsolation()
@@ -974,6 +980,8 @@ class StencilState(
         automaticMask = null
         forgetIsolation()
         depthMap = null
+        lightDepth = null
+        lightDepthFor = null
         depthSubject = null
         depthEdits = DepthEdits()
         depthAttempted = false
@@ -1459,7 +1467,27 @@ class StencilState(
                 markStage(0.40f)
                 val automatic = cutOut?.takeIf { remove } ?: image
                 automaticMask = automatic
-                val rawDepth = depthMap
+                val lightOn = wantedLighting.enabled || wantedFlatLighting.enabled
+                if (lightDepthFor !== automatic) {
+                    lightDepth = null
+                    lightDepthFor = null
+                }
+                // A picture that arrived already cut out is alone in its own depth; only our cuts need a second read.
+                if (lightOn && depthMap != null && automatic !== image && lightDepthFor == null) {
+                    // Light needs form, which the whole picture's depth does not have: read the subject alone.
+                    val own = try {
+                        val view = withContext(Dispatchers.Default) { DepthLighting.subjectView(automatic) }
+                        view?.let { it.place(depthEstimator.estimate(it.image, DepthLighting.SUBJECT_EDGE), automatic.width, automatic.height) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Throwable) {
+                        null // The whole picture's depth still lights it.
+                    }
+                    if (generation != request) return@launch
+                    lightDepth = own
+                    lightDepthFor = automatic
+                }
+                val rawDepth = if (lightOn) lightDepth ?: depthMap else depthMap
                 val preparedKey = PreparedStageKey(
                     source = image,
                     automatic = automatic,

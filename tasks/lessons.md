@@ -199,3 +199,4 @@ picture.
 - Smoothing starts at 3 px, on request (2026-12-27): heavier made the stencil differ too much from the first preview. Do not raise it unasked.
 - A tool's view, overlay or gesture belongs to that tool being open; closing or leaving it removes it.
 - Choosing a paint colour, anywhere (project creation included), changes only that layer's colour; it never feeds the cutting (2026-12-27).
+- Judge a lighting change by looking at a real photograph through the real depth model, depth map first. Synthetic-array tests passed while people lit as flat cut-outs.

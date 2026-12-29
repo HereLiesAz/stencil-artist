@@ -150,11 +150,50 @@ object DepthLighting {
         val shape: IntArray get() = intArrayOf(1, 3, height, width)
     }
 
-    fun input(image: RgbaImage): TensorInput {
+    /** The long edge the subject on its own is read at, for the light to have a form to fall on. */
+    const val SUBJECT_EDGE = 770
+    private const val GREY = 127
+
+    /** The subject cut to its own bounds on flat grey, and where it came from. */
+    class SubjectView internal constructor(val image: RgbaImage, private val left: Int, private val top: Int) {
+        /** [depth] of [image] put back where it was in a [width] x [height] picture; 0 elsewhere. */
+        fun place(depth: FloatArray, width: Int, height: Int): FloatArray {
+            require(depth.size == image.width * image.height)
+            val out = FloatArray(width * height)
+            for (y in 0 until image.height) depth.copyInto(out, (top + y) * width + left, y * image.width, (y + 1) * image.width)
+            return out
+        }
+    }
+
+    /**
+     * What to estimate depth from when lighting [subject]. In the whole photograph a person is a sliver of the
+     * depth range and comes back as a flat cut-out; alone and larger, the same model finds the roundness of
+     * limbs and clothes. Null when nothing is visible.
+     */
+    fun subjectView(subject: RgbaImage): SubjectView? {
+        var x0 = subject.width; var y0 = subject.height; var x1 = -1; var y1 = -1
+        for (y in 0 until subject.height) for (x in 0 until subject.width) {
+            if (subject.pixels[y * subject.width + x] ushr 24 >= 128) {
+                x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y)
+            }
+        }
+        if (x1 < 0) return null
+        val w = x1 - x0 + 1
+        val pixels = IntArray(w * (y1 - y0 + 1)) { i ->
+            val p = subject.pixels[(y0 + i / w) * subject.width + x0 + i % w]
+            val a = p ushr 24
+            fun channel(shift: Int) = (((p ushr shift) and 255) * a + GREY * (255 - a) + 127) / 255
+            (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+        }
+        return SubjectView(RgbaImage(w, y1 - y0 + 1, pixels), x0, y0)
+    }
+
+    fun input(image: RgbaImage, edge: Int = INPUT_EDGE): TensorInput {
         require(image.width > 0 && image.height > 0)
-        val scale = INPUT_EDGE.toDouble() / max(image.width, image.height)
+        require(edge >= PATCH && edge % PATCH == 0)
+        val scale = edge.toDouble() / max(image.width, image.height)
         fun dimension(size: Int): Int =
-            ((size * scale / PATCH).roundToInt().coerceAtLeast(1) * PATCH).coerceAtMost(INPUT_EDGE)
+            ((size * scale / PATCH).roundToInt().coerceAtLeast(1) * PATCH).coerceAtMost(edge)
         val width = dimension(image.width)
         val height = dimension(image.height)
         val count = image.width * image.height

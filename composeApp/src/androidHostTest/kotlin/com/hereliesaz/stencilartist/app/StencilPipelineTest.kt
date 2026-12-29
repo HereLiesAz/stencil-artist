@@ -65,6 +65,39 @@ class StencilPipelineTest {
 
     private fun StencilState.settle() = runBlocking { withTimeout(60_000) { while (busy) delay(10) } }
 
+    /** Cuts out the middle of whatever it is shown and reads depth as a ramp, noting each size asked of it. */
+    private class SeeingModels : ModelLoader {
+        val depthEdges = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        override suspend fun load(fileName: String) = object : Inference {
+            override suspend fun run(input: FloatArray, shape: IntArray): FloatArray {
+                val h = shape[2]
+                val w = shape[3]
+                if (fileName == DepthModelName) {
+                    depthEdges += maxOf(w, h)
+                    return FloatArray(w * h) { (it % w).toFloat() }
+                }
+                return FloatArray(w * h) { if (it % w in w / 4 until w * 3 / 4 && it / w in h / 4 until h * 3 / 4) 1f else 0f }
+            }
+        }
+    }
+
+    private fun depthReads(picture: RgbaImage): List<Int> {
+        val models = SeeingModels()
+        val s = StencilState(CoroutineScope(job), SubjectIsolator(models), DepthEstimator(models), NoCatalogue)
+        s.open(picture)
+        s.settle()
+        return models.depthEdges.toList()
+    }
+
+    @Test fun aSubjectWeCutOutIsReadAgainOnItsOwnForTheLight() {
+        assertEquals(listOf(DepthLighting.INPUT_EDGE, DepthLighting.SUBJECT_EDGE), depthReads(image))
+    }
+
+    @Test fun aPictureThatArrivedCutOutIsReadOnce() {
+        val clear = RgbaImage(64, 64, IntArray(64 * 64) { if (it % 64 < 32) image.pixels[it] else 0 })
+        assertEquals(listOf(DepthLighting.INPUT_EDGE), depthReads(clear))
+    }
+
     @Test fun aFailedDownloadIsTriedAgainOnlyWhenAsked() {
         val models = FakeModels()
         val s = state(models)
