@@ -399,8 +399,8 @@ class WorkspaceCodecTest {
 
     @Test fun oversprayTravelsWithTheCheckpoint() {
         val value = populated()
-        val sprayed = value.copy(stencil = value.stencil.copy(overspray = true, oversprayMm = 24f))
-        assertEquals("stencil-workspace/11", tokens(WorkspaceCodec.encode(sprayed, "k")).first())
+        val sprayed = value.copy(stencil = value.stencil.copy(overspray = true, overspraySteps = 5))
+        assertEquals("stencil-workspace/12", tokens(WorkspaceCodec.encode(sprayed, "k")).first())
         assertSame(sprayed, roundTrip(sprayed))
     }
 

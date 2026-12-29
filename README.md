@@ -182,10 +182,10 @@ the app works.
 
 ## Overspray
 
-**Layers → Edges → Overspray** (off by default) suggests where a controlled mist past a cut edge recovers a gradient that
-flat layers cannot: kept stock where the picture fades from a layer's paint into the paint beneath it. Hard edges and
-flat mid-tones are left alone, and the base coat never fades. **Range** (2–50 mm on the finished piece) is the furthest
-a fade may reach. The combined preview shows the result, a single layer shows the zones stippled, and the printed
+**Layers → Edges → Overspray** (off by default) suggests where a controlled mist stands in for layers you did not cut. It
+imagines more layers between each pair of real ones (**Layers simulated**, 1–6, default 2) and marks, on the upper layer's kept stock, wherever one of them
+would have painted, at that step's strength, however far from a cut. More layers spray more of the picture, and heavier. Soft rims along hard edges
+are left alone, and the base coat never fades. The combined preview shows the result, a single layer shows the zones stippled, and the printed
 templates carry grey dots (bigger means more paint) and numbered coin circles with an instruction step: push a pin
 through a circle and tape that many coins behind the stencil, so the edge stands off the wall and paint creeps under.
 A single layer rings the same spots, one ring per coin. One coin per 7 mm of fade (at most three) is a starting guess, and a taller stack is placed further back from
