@@ -189,8 +189,8 @@ class PrintShoppingTest {
         // chamfering corners and the
         // print layout was corrected. The new PDFs have not been rendered or checked with an independent reader.
         val golden = mapOf(
-            "stripes450" to (13846 to "a40110e7dcee414a"),
-            "three-a4-land" to (24774 to "961ab799a8a666c3"),
+            "stripes450" to (17501 to "819bbb865d10c186"),
+            "three-a4-land" to (27197 to "2ec878857f8a06a0"),
             "mounted" to (70098 to "2405a03c5f42b963"),
             "one-sheet-of-three" to (8440 to "1471e4be284870ef"),
         )

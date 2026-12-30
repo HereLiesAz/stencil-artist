@@ -159,6 +159,20 @@ class Separation(
             index.copyOf(), independentMasks?.map { it.copyOf() }, liftZones.toList(), provenance, overspray)
     }
 
+    /** The same stencil with [left] and [top] pixels of bare, unpainted stock added before it. */
+    fun padded(left: Int, top: Int): Separation {
+        require(left >= 0 && top >= 0)
+        val w = width + left
+        val h = height + top
+        fun at(p: Int) = (p / width + top) * w + p % width + left
+        val ranks = IntArray(w * h) { NONE }
+        for (p in index.indices) ranks[at(p)] = index[p]
+        fun move(mask: BooleanArray) = BooleanArray(w * h).also { out -> for (p in mask.indices) out[at(p)] = mask[p] }
+        fun move(strength: ByteArray) = ByteArray(w * h).also { out -> for (p in strength.indices) out[at(p)] = strength[p] }
+        return Separation(w, h, sheets, ranks, independentMasks?.map(::move),
+            liftZones.map { it.copy(x = it.x + left, y = it.y + top) }, provenance, overspray.map { it?.let(::move) })
+    }
+
     /** Explicit user-erased background must not be filled by the automatic silhouette closure. */
     fun excluding(excluded: BooleanArray): Separation {
         require(excluded.size == index.size)

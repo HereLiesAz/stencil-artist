@@ -1242,6 +1242,9 @@ private fun CanvasHost(state: StencilState, ui: StudioUi, zoomControls: Boolean,
                     PaneLabel(label, Modifier.align(Alignment.TopStart))
                 }
             }
+        } else if (ui.tool == StudioTool.CHECK && ui.option == "Print" && stencil != null) {
+            // Print shows the piece on its pages and boards: pinch to size it, drag to place it.
+            PrintCanvas(state, ui, stencil, Modifier.fillMaxSize())
         } else Box(Modifier.fillMaxSize()) {
             StudioCanvas(
                 after = after, before = before, imageW = width, imageH = height, label = label, gesture = gesture,
@@ -1750,6 +1753,7 @@ internal class StudioUi {
         gcodeCutZ = gcodeCutZ, paper = print.paper, customWidthMm = print.customWidthMm, customHeightMm = print.customHeightMm,
         landscape = print.landscape, mountMode = print.mountMode, boardWidthIn = print.boardWidthIn,
         boardHeightIn = print.boardHeightIn, borderIn = print.borderIn,
+        placeXMm = print.placeXMm, placeYMm = print.placeYMm,
     )
 
     /** A brush that suits [image]. The protect brush's size is not saved, so it is set for a restored picture too. */
@@ -1805,6 +1809,8 @@ internal class StudioUi {
         print.boardWidthIn = saved.boardWidthIn
         print.boardHeightIn = saved.boardHeightIn
         print.borderIn = saved.borderIn
+        print.placeXMm = saved.placeXMm
+        print.placeYMm = saved.placeYMm
         exportOpen = false
         inspection = null
         aggregateInspection = null

@@ -404,6 +404,13 @@ class WorkspaceCodecTest {
         assertSame(sprayed, roundTrip(sprayed))
     }
 
+    @Test fun whereThePieceSitsOnItsPagesTravelsWithTheCheckpoint() {
+        val value = populated()
+        val placed = value.copy(ui = value.ui.copy(placeXMm = 40.0, placeYMm = 12.5))
+        assertEquals("stencil-workspace/13", tokens(WorkspaceCodec.encode(placed, "k")).first())
+        assertSame(placed, roundTrip(placed))
+    }
+
     @Test fun constructorRuleViolationsFallBackPerObject() {
         val value = populated()
         val key = WorkspaceCodec.sourceKey(image)

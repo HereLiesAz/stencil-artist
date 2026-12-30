@@ -55,6 +55,22 @@ class OversprayTest {
         assertEquals(170, at(strength, 119))
     }
 
+    @Test fun anOversprayedLayerIsCutSmallerSoTheFadeMakesUpTheRest() {
+        // The upper cut as the picture alone would make it: open to column 55, halfway down the fade.
+        val whole = Separation.fromMasks(
+            w, h, listOf(Sheet(black), Sheet(white)),
+            listOf(BooleanArray(w * h) { true }, BooleanArray(w * h) { it % w < 55 }),
+        )
+        fun openTo(steps: Int) = Overspray.shrink(fading, whole, steps).mask(1).let { open -> (0 until w).count { open[20 * w + it] } }
+        assertEquals(45, openTo(2))
+        assertEquals(42, openTo(Overspray.MAX_STEPS), "more simulated layers leave less open")
+        val smaller = Overspray.shrink(fading, whole, 2)
+        assertContentEquals(whole.mask(0), smaller.mask(0), "the base is never cut smaller")
+        assertEquals(170, at(assertNotNull(Overspray.plan(fading, smaller, 2)[1]), 45), "the closed part is sprayed")
+        // A hard edge has nothing to fade: its cut stays.
+        assertContentEquals(cuts.mask(1), Overspray.shrink(picture { x -> if (x < 40) 255 else 0 }, cuts).mask(1))
+    }
+
     @Test fun hardEdgesAndTheirSoftRimsAreLeftAlone() {
         assertNull(Overspray.plan(picture { x -> if (x < 40) 255 else 0 }, cuts)[1])
         assertNull(Overspray.plan(picture { x -> if (x < 40) 255 else if (x == 40) 128 else 0 }, cuts)[1])
@@ -90,6 +106,16 @@ class OversprayTest {
         // 80 pixels of stock: at .3 mm each there is room for one coin only, at .1 mm for none.
         assertTrue(spots(.3).isNotEmpty() && spots(.3).all { it.count == 1 })
         assertTrue(spots(.1).isEmpty())
+    }
+
+    @Test fun aPlacedPieceMovesAcrossItsPages() {
+        val options = PrintOptions(widthMm = 160.0)
+        val moved = options.copy(placeXMm = 100.0, placeYMm = 30.0)
+        assertEquals(1, PrintPdf.plan(cuts, options).grid.cols)
+        val plan = PrintPdf.plan(cuts, moved)
+        assertEquals(2, plan.grid.cols, "pushed onto a second page")
+        assertEquals(moved, plan.options, "the plan reports what was asked for")
+        assertTrue(PrintPdf.make(cuts, moved).size > PrintPdf.make(cuts, options).size)
     }
 
     @Test fun printedSheetsCarryTheDots() {

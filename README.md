@@ -146,10 +146,9 @@ with `-PpaintsLicenceCleared=false`.
   3 mm border is unprintable, so at every join there is a 3 mm strip of blank paper (the top page's margin);
   the artwork either side is at its true place and cut lines simply continue across the strip. The printout's text tips (ISLAND, fine cut) label trapped islands and
   delicate openings in either cutaway areas or surviving stock, whichever is nearer and safely fits without crossing a cut. Gradient-lift painting notes stay on surviving stock. Tile codes avoid cut lines; a note that cannot safely fit goes to a
-  non-cutting reference page beside the affected detail. Printing on paper alone prints every page with any
-  stencil material, solid areas included. Only pages that are cut away entirely are left out (unless a later page
-  needs their guide marks) and shown as blank on the map. When mounting on boards, pages with nothing to cut are
-  still skipped.
+  non-cutting reference page beside the affected detail. Pages a sheet cuts nothing on are left
+  out and shown as blank on the map (paper only, one is still printed if a later page needs its guide marks), and so are
+  boards with nothing on them.
 - Optionally mounts the print on poster board (22 x 28 in, or a custom board of at least 18 in a side) with an
   uncut border of at least 1 in (default 2 in) on every side: the piece is divided into boards that butt exactly.
   The pages keep the normal overlap and form one grid over the boards laid edge to edge; where a page crosses a
@@ -182,15 +181,17 @@ the app works.
 
 ## Overspray
 
-**Layers → Edges → Overspray** (off by default) suggests where a controlled mist stands in for layers you did not cut. It
-imagines more layers between each pair of real ones (**Layers simulated**, 1–6, default 2) and marks, on the upper layer's kept stock, wherever one of them
-would have painted, at that step's strength, however far from a cut. More layers spray more of the picture, and heavier. Soft rims along hard edges
+**Layers → Edges → Overspray** (off by default) lets a controlled mist stand in for layers you did not cut. It
+imagines more layers between each pair of real ones (**Layers simulated**, 1–6, default 2). Wherever one of them
+would have painted, the upper layer is **cut smaller**, and the card left there is marked to be misted at that step's
+strength, so the fade makes up the difference. More layers leave less open and spray more of the picture. Soft rims along hard edges
 are left alone, and the base coat never fades. The combined preview shows the result, a single layer shows the zones stippled, and the printed
 templates carry grey dots (bigger means more paint) and numbered coin circles with an instruction step: push a pin
 through a circle and tape that many coins behind the stencil, so the edge stands off the wall and paint creeps under.
 A single layer rings the same spots, one ring per coin. One coin per 7 mm of fade (at most three) is a starting guess, and a taller stack is placed further back from
 the cut so the spray never hits it; where there is no room the stack is shorter or left off. Bending a flexible edge away
-from the wall also works, less accurately. Test on scrap. Cuts, cutter files and image exports are unchanged.
+from the wall also works, less accurately. Test on scrap. Cutter files and image exports carry the smaller cuts; the base
+coat is never cut smaller.
 
 ## Cutter files
 
@@ -232,6 +233,11 @@ custom size), portrait or landscape, and download the shown sheet or all sheets 
 also be set as **sheets wide** or **sheets high** (decimals allowed), and **Fit to whole pages** nudges
 the width so the last column or row is not a sliver (under 15% of a page). The section shows how many
 pages a sheet takes and how many are skipped as blank.
+
+While the **Print** tool is open the canvas is the print layout: the piece on the pages and boards that will actually be
+printed. Pinch (or use the mouse wheel) to size it, and drag to place it on its pages or boards, by up to one page or
+board and never more than half the piece. Changing the size never remakes the stencil; it takes effect when files are
+generated.
 
 **Mount on** chooses *Paper only*, *Poster board 22 x 28* or a *Custom board* (width and height in inches, at
 least 18 each) with a *Border* in inches (default 2, at least 1). The piece is divided into boards whose cut

@@ -11,7 +11,8 @@ class PrintedTipsTest {
     private val h = 80
     private val stencil = Separation.fromMasks(
         w, h, listOf(Sheet(0xFF000000.toInt())),
-        listOf(BooleanArray(w * h) { it % w in 20..39 && it / w in 30..49 }),
+        // An opening on every page, so every page is printed.
+        listOf(BooleanArray(w * h) { it % w % 20 in 8..11 && it / w % 20 in 8..11 }),
     )
 
     @Test fun tipsAreScatteredAcrossThePagesAndStayPutBetweenExports() {
