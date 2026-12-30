@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -141,7 +142,7 @@ private fun OptionGlyph(label: String, ink: Color) = Canvas(Modifier.size(24.dp)
     }
 }
 
-/** Ends the open adjustment: the X puts the picture back as it was when the adjustment opened, the O keeps it. */
+/** Ends the open adjustment: the X puts the picture back as it was when the adjustment opened, the K keeps it. */
 @Composable
 internal fun OptionActions(state: StencilState, ui: StudioUi) {
     Row(
@@ -150,26 +151,25 @@ internal fun OptionActions(state: StencilState, ui: StudioUi) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         TextAction(onClick = { ui.closeOption(state, keep = false) }, modifier = Modifier.semantics { contentDescription = "Cancel" }) {
-            val ink = MaterialTheme.colorScheme.onSurface
-            Canvas(Modifier.size(20.dp)) {
-                val w = 2.5f.dp.toPx()
-                drawLine(ink, Offset.Zero, Offset(size.width, size.height), w, StrokeCap.Round)
-                drawLine(ink, Offset(size.width, 0f), Offset(0f, size.height), w, StrokeCap.Round)
-            }
+            ActionLetter("X")
         }
         Text(ui.option.orEmpty(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         TextAction(onClick = { ui.closeOption(state, keep = true) }, modifier = Modifier.semantics { contentDescription = "Done" }) {
-            val ink = MaterialTheme.colorScheme.onSurface
-            // A K, drawn with the same stroke as the X opposite.
-            Canvas(Modifier.size(20.dp)) {
-                val w = 2.5f.dp.toPx()
-                drawLine(ink, Offset(size.width * .2f, 0f), Offset(size.width * .2f, size.height), w)
-                drawLine(ink, Offset(size.width * .85f, 0f), Offset(size.width * .2f, size.height * .55f), w)
-                drawLine(ink, Offset(size.width * .43f, size.height * .36f), Offset(size.width * .85f, size.height), w)
-            }
+            ActionLetter("K")
         }
     }
 }
+
+/** The X or the K that ends an adjustment, set in Azrienoch. The button around it carries the spoken name. */
+@Composable
+private fun ActionLetter(letter: String) = Text(
+    letter,
+    style = MaterialTheme.typography.headlineSmall.let { base ->
+        rememberAzrienochFamily()?.let { base.copy(fontFamily = it) } ?: base
+    },
+    color = MaterialTheme.colorScheme.onSurface,
+    modifier = Modifier.clearAndSetSemantics {},
+)
 
 /** The nav bar: the four categories, on Convey's navigation bar. */
 @Composable
