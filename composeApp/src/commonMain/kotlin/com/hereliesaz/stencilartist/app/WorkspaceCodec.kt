@@ -88,6 +88,8 @@ internal data class StudioUiSnapshot(
     val boardWidthIn: Double,
     val boardHeightIn: Double,
     val borderIn: Double,
+    val placeXMm: Double = 0.0,
+    val placeYMm: Double = 0.0,
 )
 
 internal data class LateColour(
@@ -130,6 +132,8 @@ internal class CorruptWorkspace(message: String) : IllegalStateException(message
  */
 internal object WorkspaceCodec {
     /** Version 10's layout (the peaks list may be empty), then the overspray range (now unread) and switch. */
+    /** Version 12's layout, then where the piece was placed on its pages. */
+    private const val VERSION_13 = "stencil-workspace/13"
     /** Version 11 with the overspray's simulated layers in place of its millimetre range. */
     private const val VERSION_12 = "stencil-workspace/12"
     private const val VERSION_11 = "stencil-workspace/11"
@@ -186,8 +190,10 @@ internal object WorkspaceCodec {
     fun encode(value: WorkspaceSnapshot, sourceKey: String): String = Writer().apply {
         val peaks = value.stencil.toneParams.peaks
         val sprayed = value.stencil.overspray || value.stencil.overspraySteps != Overspray.DEFAULT_STEPS
-        val full = value.stencil.lockedSheets.isNotEmpty() || peaks != null || sprayed
-        string(if (sprayed) VERSION_12
+        val placed = value.ui.placeXMm != 0.0 || value.ui.placeYMm != 0.0
+        val full = value.stencil.lockedSheets.isNotEmpty() || peaks != null || sprayed || placed
+        string(if (placed) VERSION_13
+            else if (sprayed) VERSION_12
             else if (peaks != null) VERSION_10
             else if (value.stencil.lockedSheets.isNotEmpty()) VERSION_9
             else if (value.stencil.manualCuts.isNotEmpty()) VERSION
@@ -209,9 +215,10 @@ internal object WorkspaceCodec {
         // v9 tail: authored locks only. View-only hidden sheets are deliberately not artwork state.
         if (full) list(value.stencil.lockedSheets.sorted()) { int(it) }
         // Last, and only when set, so every checkpoint without it reads and writes as before.
-        if (ordered || peaks != null || sprayed) bool(ordered)
-        if (peaks != null || sprayed) list(peaks.orEmpty()) { int(it) }
-        if (sprayed) { int(value.stencil.overspraySteps); bool(value.stencil.overspray) }
+        if (ordered || peaks != null || sprayed || placed) bool(ordered)
+        if (peaks != null || sprayed || placed) list(peaks.orEmpty()) { int(it) }
+        if (sprayed || placed) { int(value.stencil.overspraySteps); bool(value.stencil.overspray) }
+        if (placed) { double(value.ui.placeXMm); double(value.ui.placeYMm) }
     }.finish()
 
     /** The optional crop/protect/beam tail, shared so every version writes the identical structure. */
@@ -263,7 +270,7 @@ internal object WorkspaceCodec {
 
     /** The source blob key a v3 [encoded] checkpoint refers to; null for legacy (inline image) or unreadable input. */
     fun sourceKeyOf(encoded: String): String? = try {
-        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_12 || it == VERSION_11 || it == VERSION_10 || it == VERSION_9 || it == VERSION_7 || it == VERSION_6 || it == VERSION_5 || it == VERSION_4 || it == VERSION_3 }) string() else null }
+        Reader(encoded).run { if (string().let { it == VERSION || it == VERSION_13 || it == VERSION_12 || it == VERSION_11 || it == VERSION_10 || it == VERSION_9 || it == VERSION_7 || it == VERSION_6 || it == VERSION_5 || it == VERSION_4 || it == VERSION_3 }) string() else null }
     } catch (_: Exception) { null }
 
     /**
@@ -272,8 +279,8 @@ internal object WorkspaceCodec {
      */
     fun decode(encoded: String, sourceBlob: String? = null): WorkspaceSnapshot = Reader(encoded).run {
         val version = string()
-        if (version != VERSION && version != VERSION_12 && version != VERSION_11 && version != VERSION_10 && version != VERSION_9 && version != VERSION_7 && version != VERSION_6 && version != VERSION_5 && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
-        val modern = version == VERSION || version == VERSION_9 || version == VERSION_10 || version == VERSION_11 || version == VERSION_12
+        if (version != VERSION && version != VERSION_13 && version != VERSION_12 && version != VERSION_11 && version != VERSION_10 && version != VERSION_9 && version != VERSION_7 && version != VERSION_6 && version != VERSION_5 && version != VERSION_4 && version != VERSION_3 && version != VERSION_2 && version != VERSION_1) throw CorruptWorkspace("Unsupported workspace version")
+        val modern = version == VERSION || version == VERSION_13 || version == VERSION_9 || version == VERSION_10 || version == VERSION_11 || version == VERSION_12
         legacy = version == VERSION_1
         lightingExtras = modern || version == VERSION_7 || version == VERSION_6 || version == VERSION_5 || version == VERSION_4
         val source: RgbaImage
@@ -309,13 +316,15 @@ internal object WorkspaceCodec {
             protect = list { readMaskStroke() }.filterNotNull()
             if (!done()) beams = List(4) { float(LightingParams.BEAM_MIN, LightingParams.BEAM_OPEN, LightingParams.BEAM_OPEN) }
         }
-        val lockedSheets = if (version == VERSION_9 || version == VERSION_10 || version == VERSION_11 || version == VERSION_12) list { int() }
+        val lockedSheets = if (version == VERSION_13 || version == VERSION_9 || version == VERSION_10 || version == VERSION_11 || version == VERSION_12) list { int() }
             .filter { it >= 0 && it < ColorParams.MAX_SHEETS }.toSet() else emptySet()
         val keepColorOrder = !done() && bool()
-        val peaks = if (version == VERSION_10 || version == VERSION_11 || version == VERSION_12) list { int(0, 255) }.distinct().sorted().ifEmpty { null } else null
+        val peaks = if (version == VERSION_13 || version == VERSION_10 || version == VERSION_11 || version == VERSION_12) list { int(0, 255) }.distinct().sorted().ifEmpty { null } else null
         if (version == VERSION_11) float() // the old range in millimetres
-        val spraySteps = if (version == VERSION_12) int(Overspray.MIN_STEPS, Overspray.MAX_STEPS) else Overspray.DEFAULT_STEPS
-        val sprayed = (version == VERSION_11 || version == VERSION_12) && bool()
+        val spraySteps = if (version == VERSION_12 || version == VERSION_13) int(Overspray.MIN_STEPS, Overspray.MAX_STEPS) else Overspray.DEFAULT_STEPS
+        val sprayed = (version == VERSION_11 || version == VERSION_12 || version == VERSION_13) && bool()
+        val placeX = if (version == VERSION_13) double(0.0, 100_000.0, 0.0) else 0.0
+        val placeY = if (version == VERSION_13) double(0.0, 100_000.0, 0.0) else 0.0
         if (!done()) throw CorruptWorkspace("Trailing checkpoint data")
         WorkspaceSnapshot(
             stencil.copy(
@@ -336,6 +345,8 @@ internal object WorkspaceCodec {
                 keptUnused = stencil.keptUnused.filter { it >= 0 },
             ),
             ui.copy(
+                placeXMm = placeX,
+                placeYMm = placeY,
                 step = ui.step.coerceIn(0, 9),
                 maskRadius = ui.maskRadius.coerceAtLeast(.5f),
                 depthRadius = ui.depthRadius.coerceAtLeast(.5f),

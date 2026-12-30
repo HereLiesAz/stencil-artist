@@ -469,10 +469,10 @@ internal fun CutterSettings(state: StencilState, ui: StudioUi) = with(ui) {
     }
 }
 
-/** The Print tool: how the stencil splits over pages and boards, then the paper and mounting that decide it. */
+/** The Print tool: the paper and mounting that decide how the stencil splits, shown on the canvas above. */
 @Composable
 internal fun PrintSetup(state: StencilState, ui: StudioUi) = with(ui) {
-    SplitPreview(state, print, printWidthMm.toDouble())
+    Hint("Pinch the picture to size it. Drag it to place it on the pages.")
     PrintSection(state, print, printWidthMm.toDouble(), onWidth = { setPrintWidth(state, it.toFloat()) },
         onDraft = ::recordPrintDraft,
         only = state.shownSheet?.takeIf { exportOneSheet })

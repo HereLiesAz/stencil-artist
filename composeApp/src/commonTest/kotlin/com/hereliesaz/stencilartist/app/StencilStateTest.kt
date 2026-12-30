@@ -209,6 +209,12 @@ class StencilStateTest {
     }
 
     @Test
+    fun aDragPushesThePieceNoFurtherThanOnePageOrHalfOfIt() {
+        assertEquals(203.0, placementLimit(203.0, 900.0))
+        assertEquals(50.0, placementLimit(203.0, 100.0))
+    }
+
+    @Test
     fun aCropNeedsAPictureAndIsHeldToIt() {
         val s = state()
         s.updateCrop(CropRect(0, 0, 5, 5))

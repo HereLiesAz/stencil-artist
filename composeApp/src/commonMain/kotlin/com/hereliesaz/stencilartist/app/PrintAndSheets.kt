@@ -170,6 +170,10 @@ internal class PrintSettings {
     var boardHeightIn by mutableStateOf(28.0)
     var borderIn by mutableStateOf(MountOptions.DEFAULT_BORDER_MM / 25.4)
 
+    /** Where the piece sits on its pages and boards, right and down of the first one's corner. */
+    var placeXMm by mutableStateOf(0.0)
+    var placeYMm by mutableStateOf(0.0)
+
     val page: Paper get() = (paper ?: Paper.custom(customWidthMm, customHeightMm)).oriented(landscape)
 
     /** The mounting asked for, or the reason it cannot be (a board or border below the limits). */
@@ -183,7 +187,8 @@ internal class PrintSettings {
 
     /** The print options at [widthMm], or the reason they cannot be. */
     fun options(widthMm: Double): Result<PrintOptions> = runCatching {
-        PrintOptions(widthMm, paper ?: Paper.custom(customWidthMm, customHeightMm), landscape, mount().getOrThrow())
+        PrintOptions(widthMm, paper ?: Paper.custom(customWidthMm, customHeightMm), landscape, mount().getOrThrow(),
+            placeXMm = placeXMm, placeYMm = placeYMm)
     }
 }
 
@@ -307,10 +312,10 @@ internal fun PrintSection(
                     }
                 } else if (shown != null) {
                     "${shown.printed.size} pages on sheet ${shown.sheet + 1} (${ready.grid.cols} across, ${ready.grid.rows} down), " +
-                        "${shown.blank.size} wholly cut away, not printed"
+                        "${shown.blank.size} with nothing to cut, not printed"
                 } else {
                     "${ready.printedPages} pages over ${ready.sheets.size} sheets (${ready.grid.cols} across, ${ready.grid.rows} down each), " +
-                        "${ready.blankPages} wholly cut away, not printed"
+                        "${ready.blankPages} with nothing to cut, not printed"
                 }
                 Text(line, style = MaterialTheme.typography.bodySmall, color = subdued)
             }

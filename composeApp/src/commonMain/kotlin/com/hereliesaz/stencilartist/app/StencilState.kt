@@ -119,18 +119,16 @@ class StencilState(
     val closing: Int get() = if (mode == SeparationMode.TONE) toneParams.closing else colorParams.closing
 
     /**
-     * Printed width the next stencil is planned for. The planner reinforces weakly held islands in
-     * millimetres, so a different width needs a regenerate; the Check view always uses the live width.
+     * Printed width. It matters when files are generated, not when the stencil is made: changing it never
+     * remakes anything. The next stencil made for another reason reinforces its islands for this width; the
+     * Check view always uses the live width.
      */
     var printWidthMm: Double = 203.2
         private set
 
-    /** Change physical scale and immediately invalidate the previous cut plan. */
     fun updatePrintWidth(next: Double) {
         if (!next.isFinite() || next <= 0.0 || next == printWidthMm) return
         printWidthMm = next
-        // Keep a late paint replacement only if the replanned mask still matches exactly.
-        remake(settle = true, restoring = true)
     }
 
     /** Whether the stencil suggests where to overspray, and how many in-between layers that stands for. */
@@ -1736,13 +1734,15 @@ class StencilState(
                         require(wantedRegionPaint.isEmpty() || !wantedPaint.snapped) {
                             "Local paint assignments require free paint mode. Clear them or switch back."
                         }
-                        val constrained = finished.constrainRegions(image, drawn, wantedRegionPaint)
+                        // Overspray makes up part of each upper layer, so those layers are cut smaller first.
+                        val sized = if (wantedOverspray == null) finished else Overspray.shrink(lit, finished, wantedOverspray)
+                        val constrained = sized.constrainRegions(image, drawn, wantedRegionPaint)
                         val correctedCuts = if (excluded == null) constrained else constrained.excluding(excluded)
                         val bridgePlan = IslandPlanner.repair(correctedCuts, lit, minimumBridgePixels = NOMINAL_BRIDGE_PIXELS, physicalWidthMm = wantedPrintWidth, protect = protect)
                         val actual = bridgePlan.separation.applyManualCuts(image, drawn,
                             BooleanArray(finished.index.size) { finished.index[it] != Separation.NONE }, wantedManualCuts)
                         if (wantedRegionPaint.isNotEmpty()) {
-                            val targets = finished.regionPaintTargets(image, drawn, wantedRegionPaint)
+                            val targets = sized.regionPaintTargets(image, drawn, wantedRegionPaint)
                             require(actual.sheets == finished.sheets && targets.indices.all { i ->
                                 targets[i] == Separation.NONE || targets[i] == actual.index[i]
                             }) {

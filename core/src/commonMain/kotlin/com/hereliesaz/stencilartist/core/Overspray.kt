@@ -7,8 +7,9 @@ import kotlin.math.roundToInt
  * ones, stepping from the lower paint to the upper. Wherever one of those would have painted is marked on the
  * upper sheet's kept stock, at that step's strength, however far it lies from a cut.
  *
- * The result is one strength per pixel for each sheet (0 is none, 255 full paint), or null for a sheet
- * with nothing worth spraying. It is guidance and preview only: no cut moves.
+ * Overspray takes the place of part of each upper cut: [shrink] closes the openings where an in-between tone
+ * belongs, and [plan] gives one strength per pixel for each sheet (0 is none, 255 full paint), or null for a
+ * sheet with nothing worth spraying.
  */
 object Overspray {
     /** How many layers can be imagined between two real ones: more of them spray more of the picture, and heavier. */
@@ -124,66 +125,99 @@ object Overspray {
     /** Paints closer than this (squared RGB distance) leave nothing to step between. */
     private const val SAME_PAINT = 32 * 32
 
+    /**
+     * [stencil] with each upper sheet cut smaller for spraying with overspray: where the picture calls for an
+     * in-between step rather than the sheet's own paint, the opening is closed, so that the fade from what is
+     * left open makes up the difference. More simulated layers leave less open. The base is never touched.
+     */
+    fun shrink(source: RgbaImage, stencil: Separation, steps: Int = DEFAULT_STEPS): Separation {
+        check(source, stencil, steps)
+        val index = stencil.index.copyOf()
+        for (sheet in 1 until stencil.sheets.size) {
+            val zone = zone(source, stencil, sheet, steps) ?: continue
+            for (p in index.indices) if (zone[p] != 0 && stencil.index[p] == sheet) index[p] = sheet - 1
+        }
+        return Separation(stencil.width, stencil.height, stencil.sheets, index,
+            liftZones = stencil.liftZones, provenance = stencil.provenance)
+    }
+
+    /** The fade each sheet of [stencil] leaves on its kept stock; [stencil] is normally one [shrink] has made. */
     fun plan(source: RgbaImage, stencil: Separation, steps: Int = DEFAULT_STEPS): List<ByteArray?> {
+        check(source, stencil, steps)
+        // The base is sprayed first: it has nothing under it to step up from.
+        return List(stencil.sheets.size) { sheet ->
+            if (sheet == 0) return@List null
+            val zone = zone(source, stencil, sheet, steps) ?: return@List null
+            val open = stencil.mask(sheet)
+            val strength = ByteArray(zone.size) {
+                if (open[it] || stencil.index[it] != sheet - 1) 0 else (zone[it] * 255 / (steps + 1)).toByte()
+            }
+            strength.takeIf { made -> made.any { it.toInt() != 0 } }
+        }
+    }
+
+    private fun check(source: RgbaImage, stencil: Separation, steps: Int) {
         require(steps in MIN_STEPS..MAX_STEPS)
         require(source.width == stencil.width && source.height == stencil.height)
+    }
+
+    /**
+     * The imagined step, 1 to [steps], at each pixel that one of the layers between [sheet] and the one under it
+     * would paint; 0 elsewhere. Covers both the sheet's openings and the stock beside them, and keeps only patches
+     * big and wide enough to spray by hand. Null when there are none.
+     */
+    private fun zone(source: RgbaImage, stencil: Separation, sheet: Int, steps: Int): IntArray? {
         val w = stencil.width
         val h = stencil.height
         val size = w * h
         val smallest = maxOf(12, size / 5000)
-        // The base is sprayed first: it has nothing under it to step up from.
-        return List(stencil.sheets.size) { sheet ->
-            if (sheet == 0) return@List null
-            val open = stencil.mask(sheet)
-            val paint = stencil.sheets[sheet].color
-            // The imagined step at each pixel, 0 where none would paint.
-            val step = IntArray(size) { p ->
-                val below = stencil.index[p]
-                val pixel = source.pixels[p]
-                // Only between neighbours in the spray order: further down, another sheet's steps apply.
-                if (below == Separation.NONE || below != sheet - 1 || open[p] || pixel ushr 24 < 128) return@IntArray 0
-                val under = stencil.sheets[below].color
-                var dot = 0
-                var length = 0
-                for (shift in intArrayOf(0, 8, 16)) {
-                    val rise = (paint shr shift and 255) - (under shr shift and 255)
-                    dot += ((pixel shr shift and 255) - (under shr shift and 255)) * rise
-                    length += rise * rise
-                }
-                if (length < SAME_PAINT) return@IntArray 0
-                // The nearest of under, the steps and the paint itself; past the top step it is still the top step.
-                (dot.toFloat() / length * (steps + 1)).roundToInt().coerceIn(0, steps)
+        val paint = stencil.sheets[sheet].color
+        val under = stencil.sheets[sheet - 1].color
+        val length = intArrayOf(0, 8, 16).sumOf { val rise = (paint shr it and 255) - (under shr it and 255); rise * rise }
+        if (length < SAME_PAINT) return null
+        val step = IntArray(size) { p ->
+            val top = stencil.index[p]
+            val pixel = source.pixels[p]
+            // Only between neighbours in the spray order: further down, another sheet's steps apply.
+            if (top == Separation.NONE || (top != sheet - 1 && top != sheet) || pixel ushr 24 < 128) return@IntArray 0
+            var dot = 0
+            for (shift in intArrayOf(0, 8, 16)) {
+                dot += ((pixel shr shift and 255) - (under shr shift and 255)) * ((paint shr shift and 255) - (under shr shift and 255))
             }
-
-            // Keep patches big and wide enough to spray by hand: the soft rim along every edge is not a layer.
-            val strength = ByteArray(size)
-            var any = false
-            val seen = BooleanArray(size)
-            val patch = IntArray(size)
-            for (start in 0 until size) {
-                if (step[start] == 0 || seen[start]) continue
-                var head = 0
-                var tail = 1
-                patch[0] = start
-                seen[start] = true
-                var wide = false
-                while (head < tail) {
-                    val p = patch[head++]
-                    val x = p % w
-                    val y = p / w
-                    var surrounded = x in 1 until w - 1 && y in 1 until h - 1
-                    for (ny in maxOf(0, y - 1)..minOf(h - 1, y + 1)) for (nx in maxOf(0, x - 1)..minOf(w - 1, x + 1)) {
-                        val q = ny * w + nx
-                        if (step[q] == 0) { surrounded = false; continue }
-                        if (!seen[q]) { seen[q] = true; patch[tail++] = q }
-                    }
-                    if (surrounded) wide = true
-                }
-                if (tail < smallest || !wide) continue
-                for (i in 0 until tail) strength[patch[i]] = (step[patch[i]] * 255 / (steps + 1)).toByte()
-                any = true
-            }
-            strength.takeIf { any }
+            // The nearest of under, the steps and the paint itself.
+            val nearest = (dot.toFloat() / length * (steps + 1)).roundToInt()
+            // An opening that calls for the full paint stays open; kept stock past the top step is still the top step.
+            if (top == sheet && nearest > steps) 0 else nearest.coerceIn(0, steps)
         }
+
+        // Keep patches big and wide enough to spray by hand: the soft rim along every edge is not a layer.
+        val kept = IntArray(size)
+        var any = false
+        val seen = BooleanArray(size)
+        val patch = IntArray(size)
+        for (start in 0 until size) {
+            if (step[start] == 0 || seen[start]) continue
+            var head = 0
+            var tail = 1
+            patch[0] = start
+            seen[start] = true
+            var wide = false
+            while (head < tail) {
+                val p = patch[head++]
+                val x = p % w
+                val y = p / w
+                var surrounded = x in 1 until w - 1 && y in 1 until h - 1
+                for (ny in maxOf(0, y - 1)..minOf(h - 1, y + 1)) for (nx in maxOf(0, x - 1)..minOf(w - 1, x + 1)) {
+                    val q = ny * w + nx
+                    if (step[q] == 0) { surrounded = false; continue }
+                    if (!seen[q]) { seen[q] = true; patch[tail++] = q }
+                }
+                if (surrounded) wide = true
+            }
+            if (tail < smallest || !wide) continue
+            for (i in 0 until tail) kept[patch[i]] = step[patch[i]]
+            any = true
+        }
+        return kept.takeIf { any }
     }
 }

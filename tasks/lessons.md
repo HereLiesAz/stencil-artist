@@ -200,3 +200,9 @@ picture.
 - A tool's view, overlay or gesture belongs to that tool being open; closing or leaving it removes it.
 - Choosing a paint colour, anywhere (project creation included), changes only that layer's colour; it never feeds the cutting (2026-12-27).
 - Judge a lighting change by looking at a real photograph through the real depth model, depth map first. Synthetic-array tests passed while people lit as flat cut-outs.
+
+## 2026-12-30: overspray, printing and size
+- Overspray replaces part of a cut: the sprayed layer's openings must be smaller than without it, and the mist makes up
+  the difference. Adding a fade beside an unchanged cut is not overspray. Test that the openings shrink.
+- Size and placement are generation settings. Changing them must never remake the stencil.
+- A layout preview belongs on the main canvas, and shows only what will actually be printed.

@@ -1,5 +1,15 @@
 # Stencil Artist — plan
 
+## Overspray cuts, print canvas (2026-12-30)
+- [x] Overspray cuts the sprayed layer smaller; the fade fills the difference.
+- [x] Print tool shows the layout on the main canvas; pinch sizes, drag places; placement is saved (checkpoint v13).
+- [x] Size changes no longer remake the stencil (fixes the out-of-memory crash).
+- [x] Pages with nothing to cut, and empty boards, are left off.
+
+Review: core, desktop and Android unit tests, lint, Wasm and APK builds, and the browser smoke pass; Print and
+overspray checked in a browser. Not checked on a phone or on paper. Island reinforcement is sized for the width at
+the last generation.
+
 Source: GraffitiXR `StencilTones.kt`, `StencilProcessor.kt`, `SubjectIsolator.kt`, `StencilTonesTest.kt`
 (copied; GraffitiXR is not modified).
 

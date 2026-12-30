@@ -36,9 +36,13 @@ data class PrintOptions(
     val shopping: List<com.hereliesaz.stencilartist.core.paint.ShoppingItem> = emptyList(),
     /** Set from the separation itself: its pages carry overspray dots, so the instructions explain them. */
     val overspray: Boolean = false,
+    /** Where the piece sits on its pages and boards: this far right and down of the first one's corner. */
+    val placeXMm: Double = 0.0,
+    val placeYMm: Double = 0.0,
 ) {
     init {
         require(widthMm > 0.0 && widthMm.isFinite()) { "The stencil width must be a positive number of millimetres." }
+        require(placeXMm >= 0.0 && placeXMm.isFinite() && placeYMm >= 0.0 && placeYMm.isFinite()) { "The stencil cannot be placed before the first page." }
         val page = paper.oriented(landscape)
         require(
             PrintPdf.printableWidthMm(page) >= PrintPdf.MIN_PRINTABLE_MM &&
@@ -97,9 +101,14 @@ data class SheetPages(val sheet: Int, val printed: List<Tile>, val blank: List<T
  * instructions take at the front of the file: one, plus one for each page the paint list of [PrintOptions.shopping] spills onto.
  * The file's pages are [instructionPages] + per sheet a map, [printedPages] tiles and any reference pages.
  */
+/** One board on the page grid: its whole [rect], and the part of it ([art]) the piece covers, both in grid mm. */
+data class LaidBoard(val number: Int, val rect: RectMm, val art: RectMm, val shiftX: Double, val shiftY: Double)
+
 class PrintPlan(
     val options: PrintOptions, val grid: TilePlan, val sheets: List<SheetPages>, val boards: BoardGrid? = null,
     val instructionPages: Int = 1,
+    /** Where each board and its part of the piece lie on the page grid; empty without mounting. */
+    val laid: List<LaidBoard> = emptyList(),
 ) {
     /** Tiles in the grid, printed or not: the pages one sheet would take if nothing were blank. */
     val tilesPerSheet: Int get() = grid.tiles.size
@@ -163,9 +172,10 @@ class PrintPlan(
  * smaller than 7 pt (8 pt at the 0.9 floor; at least 8.8 pt on the extra pages). Without a list nothing here is drawn.
  *
  * Pages. One instructions page for the whole file (more when the paint list continues); then for each sheet an assembly map, the sheet's tile
- * pages, and non-cutting reference pages for tips that cannot be placed. Paper-only, the printed pages are the stencil itself, so every
- * tile with any stock on it is printed, solid stock included; only a tile whose visible part is cut away entirely is left out (and
- * shown as blank on the map), unless a later page needs its guide marks to be laid. Mounted, the board is the stock, and a tile with
+ * pages, and non-cutting reference pages for tips that cannot be placed. Paper-only, a tile is printed when the sheet cuts something on it;
+ * one with nothing to cut, or cut away entirely, is left out (and shown as blank on the map), unless a later page needs its
+ * guide marks to be laid.
+ * Mounted, the board is the stock, and a tile with
  * nothing to cut and no tab is skipped. The cut
  * shapes are vectors clipped to the printable area, filled in the sheet's colour and outlined in dark
  * ink so a pale sheet stays visible.
@@ -529,7 +539,7 @@ object PrintPdf {
         }
 
         /**
-         * Paper-only pages to print: every tile with [stock], plus the wholly removed tiles without which a later page would
+         * Paper-only pages to print: every tile in [stock] (those with a cut), plus the others without which a later page would
          * have no earlier neighbour (left, above or either diagonal above) printing the guide it is laid against. The first
          * printed page needs none.
          */
@@ -635,7 +645,7 @@ object PrintPdf {
             fun blank(b: Int) = !boardUsed[b]
 
             /**
-             * Whether tile [t] gets a page. Paper-only: it has stock on it, or a later page is laid against it. Mounted: it has
+             * Whether tile [t] gets a page. Paper-only: it has something to cut, or a later page is laid against it. Mounted: it has
              * cut in it, a tab is cut on it or it is the corner page a1 (tile 0), which is the reference the pages are laid from.
              * Nothing is printed if nothing is cut at all.
              */
@@ -665,9 +675,7 @@ object PrintPdf {
                 val (t, m) = tabsFor(r, uncut)
                 tabs += t; missing += m
             }
-            val stockPages = if (boards.isEmpty()) {
-                guideChain(BooleanArray(grid.tiles.size) { !uncut.fullyCut(visible(grid.tiles[it])) })
-            } else null
+            val stockPages = if (boards.isEmpty()) guideChain(used) else null
             return Analysis(used, boardUsed, tabs, missing, stockPages)
         }
     }
@@ -700,6 +708,25 @@ object PrintPdf {
      * sheet the printed and blank tiles and boards. Cheap next to [make]: no outlines are traced and no tips found.
      */
     fun plan(separation: Separation, options: PrintOptions, sheets: List<Int> = separation.sheets.indices.toList()): PrintPlan {
+        val (placed, at) = place(separation, options)
+        return planPlaced(placed, at, sheets).let {
+            PrintPlan(options, it.grid, it.sheets, it.boards, it.instructionPages, it.laid)
+        }
+    }
+
+    /**
+     * Placement is bare stock along the piece's left and top: it moves where the pages and boards fall on the
+     * piece without any page having to know. [options] comes back with the width that includes it.
+     */
+    private fun place(separation: Separation, options: PrintOptions): Pair<Separation, PrintOptions> {
+        val mmPerPx = options.widthMm / separation.width
+        val dx = (options.placeXMm / mmPerPx).roundToInt()
+        val dy = (options.placeYMm / mmPerPx).roundToInt()
+        if (dx == 0 && dy == 0) return separation to options
+        return separation.padded(dx, dy) to options.copy(widthMm = (separation.width + dx) * mmPerPx, placeXMm = 0.0, placeYMm = 0.0)
+    }
+
+    private fun planPlaced(separation: Separation, options: PrintOptions, sheets: List<Int>): PrintPlan {
         checkSheets(separation, sheets)
         val layout = layoutFor(separation, options, sheets.size)
         val mm = options.widthMm / separation.width
@@ -718,11 +745,18 @@ object PrintPdf {
             }
             SheetPages(sheet, printed, blank, boards)
         }
-        return PrintPlan(options, layout.grid, perSheet, layout.boardGrid, Instructions.pageCount(layout.lay(separation.sheets.size), layout, sheets.size))
+        val laid = layout.boards.map { LaidBoard(it.cell.number, it.rect, it.artRect, it.shiftX, it.shiftY) }
+        return PrintPlan(options, layout.grid, perSheet, layout.boardGrid,
+            Instructions.pageCount(layout.lay(separation.sheets.size), layout, sheets.size), laid)
     }
 
     /** The print PDF of [sheets] (default all) of [separation], as one file. */
     fun make(separation: Separation, options: PrintOptions, sheets: List<Int> = separation.sheets.indices.toList()): ByteArray {
+        val (placed, at) = place(separation, options)
+        return makePlaced(placed, at, sheets)
+    }
+
+    private fun makePlaced(separation: Separation, options: PrintOptions, sheets: List<Int>): ByteArray {
         checkSheets(separation, sheets)
         val layout = layoutFor(separation, options, sheets.size)
         val first = layout.lay(separation.sheets.size)
