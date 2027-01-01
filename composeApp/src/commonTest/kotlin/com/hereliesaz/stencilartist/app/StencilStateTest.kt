@@ -37,6 +37,12 @@ class StencilStateTest {
         NoCatalogue,
     )
 
+    @Test fun aNewStencilSimplifiesNothing() {
+        val state = state()
+        for (size in listOf(state.toneParams.smoothing, state.toneParams.closing,
+            state.colorParams.smoothing, state.colorParams.closing)) assertEquals(FULL_DETAIL, size)
+    }
+
     @AfterTest
     fun stop() = job.cancel()
 

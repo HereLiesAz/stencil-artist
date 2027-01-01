@@ -64,6 +64,9 @@ enum class SeparationMode { TONE, COLOUR }
 /** Nominal retained-stock connection requested from the island planner, in working pixels. */
 internal const val NOMINAL_BRIDGE_PIXELS = 2
 
+/** The smoothing and gap closing that leave every detail of the picture in place: a one-pixel window, which is off. */
+internal const val FULL_DETAIL = 1
+
 /**
  * Everything the screen shows, and the one place it changes. The stencil is re-made whenever the
  * image or a parameter changes, off the main thread where the platform has one to spare, and a
@@ -99,11 +102,11 @@ class StencilState(
         private set
 
     /** The settings of the tonal separator, used in [SeparationMode.TONE]. */
-    var toneParams: TonalParams by mutableStateOf(TonalParams(base = Base.DARK))
+    var toneParams: TonalParams by mutableStateOf(TonalParams(smoothing = FULL_DETAIL, closing = FULL_DETAIL, base = Base.DARK))
         private set
 
     /** The settings of the colour separator, used in [SeparationMode.COLOUR]. */
-    var colorParams: ColorParams by mutableStateOf(ColorParams())
+    var colorParams: ColorParams by mutableStateOf(ColorParams(smoothing = FULL_DETAIL, closing = FULL_DETAIL))
         private set
 
     /** How many sheets the active mode is asked for; a colour image with fewer colours makes fewer. */
@@ -1014,9 +1017,9 @@ class StencilState(
         }
         if (setup != null) removeBackground = setup.cutOut
         chosenPaints = setup?.colours?.takeIf { it.isNotEmpty() }
-        // Cleanup starts at full strength, so sizes saved with an earlier picture do not carry over.
-        toneParams = toneParams.copy(smoothing = TonalParams().smoothing, closing = TonalParams().closing)
-        colorParams = colorParams.copy(smoothing = ColorParams().smoothing, closing = ColorParams().closing)
+        // Every picture starts with all its detail, so cleanup set for an earlier one does not carry over.
+        toneParams = toneParams.copy(smoothing = FULL_DETAIL, closing = FULL_DETAIL)
+        colorParams = colorParams.copy(smoothing = FULL_DETAIL, closing = FULL_DETAIL)
         sourceAdjustments = ImageAdjustments(autoLevels = plan.autoLevels)
         preparedAdjustments = ImageAdjustments()
         remake(settle = false, blocking = true)
