@@ -241,7 +241,7 @@ class StudioBehaviourTest {
         val saver = object : FileSaver {
             override fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) = Unit
         }
-        val sharer = object : StencilPackSharer {
+        val sharer = object : ProjectSharer {
             override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) = Unit
         }
         val exports = ExportController(s, saver, sharer, CoroutineScope(job)) { false }

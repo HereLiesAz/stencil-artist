@@ -37,17 +37,17 @@ private class DialogSaver(private val scope: CoroutineScope) : FileSaver {
 }
 
 /** Whether [name] is one of the archives the share actions make. */
-internal fun isShareableArchive(name: String): Boolean = name.endsWith(".stencilpack") || name.endsWith(".fux")
+internal fun isShareableArchive(name: String): Boolean = name.endsWith(".fux")
 
 /**
  * A desktop has no share sheet, so "send" is the same save dialog: the user puts the file where Graffux can
  * open it (GraffitiXR takes only the Graffux project, .fux).
  */
 @Composable
-actual fun rememberStencilPackSharer(): StencilPackSharer = remember {
-    object : StencilPackSharer {
+actual fun rememberProjectSharer(): ProjectSharer = remember {
+    object : ProjectSharer {
         override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) {
-            require(isShareableArchive(file.name)) { "Only StencilPack and Graffux project archives can be shared here" }
+            require(isShareableArchive(file.name)) { "Only a Graffux project can be shared here" }
             check(isCurrent()) { "The stencil changed before sharing. Share it again." }
             val target = chooseFileToSave("Save ${file.name}", file.name) ?: return
             check(isCurrent()) { "The stencil changed before sharing. Share it again." }

@@ -46,7 +46,7 @@ class DesktopPlatformTest {
 
     @Test fun bothShareArchivesAreAccepted() {
         assertTrue(isShareableArchive("stencil.fux"))
-        assertTrue(isShareableArchive("stencil.stencilpack"))
+        assertFalse(isShareableArchive("stencil.stencilpack"))
         assertFalse(isShareableArchive("stencil.png"))
     }
 

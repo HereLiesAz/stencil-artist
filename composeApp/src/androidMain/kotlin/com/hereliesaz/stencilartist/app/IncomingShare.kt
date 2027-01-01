@@ -12,7 +12,7 @@ import androidx.core.content.IntentCompat
 /**
  * A picture another app shared to Stencil Artist (`ACTION_SEND`, an image MIME type), waiting to be opened, and who sent it.
  * GraffitiXR's Stencil tool is the one that does this; a Graffux project (.fux) made from that picture then goes
- * straight back to it. A StencilPack does not: GraffitiXR cannot open one.
+ * straight back to it.
  */
 object IncomingShare {
     /** GraffitiXR's application id. */

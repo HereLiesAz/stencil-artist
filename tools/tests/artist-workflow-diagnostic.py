@@ -384,23 +384,6 @@ def smoke(browser, url, width, height, directory, profile=False):
             for n in names:
                 with Image.open(io.BytesIO(archive.read(n))) as png:
                     assert png.size == framed_size
-        layered = save("StencilPack", "Save StencilPack", "layers.stencilpack")
-        with zipfile.ZipFile(layered) as archive:
-            assert archive.testzip() is None
-            manifest = json.loads(archive.read("manifest.json"))
-            assert manifest["format"] == "com.hereliesaz.stencilpack"
-            assert manifest["version"] == 1 and manifest["order"] == "bottom-to-top"
-            assert (manifest["width"], manifest["height"]) == framed_size
-            assert len(manifest["layers"]) > 1
-            with Image.open(io.BytesIO(archive.read(manifest["composite"]))) as packed, Image.open(output) as standalone:
-                assert packed.convert("RGBA").tobytes() == standalone.convert("RGBA").tobytes()
-            composed = Image.new("RGBA", framed_size)
-            for layer in manifest["layers"]:
-                with Image.open(io.BytesIO(archive.read(layer["file"]))) as png:
-                    assert png.size == framed_size
-                    composed = Image.alpha_composite(composed, png.convert("RGBA"))
-            with Image.open(output) as standalone:
-                assert composed.tobytes() == standalone.convert("RGBA").tobytes(), "Layer paint order differs from exported composite"
         pdf = save("Print PDF", "Save print PDF", "print.pdf")
         page.screenshot(path=directory / f"{width}x{height}-print.png")
         from pypdf import PdfReader
@@ -433,7 +416,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         assert not errors, f"Uncaught browser errors: {errors}"
         if profile:
             assert any("status=ok " in record and "total_ms=" in record for record in records)
-        print(f"PASS {label}: photograph through subject brush and undo, light, looks, edges, cut risks, and PNG, ZIP, StencilPack, print and cutter exports", flush=True)
+        print(f"PASS {label}: photograph through subject brush and undo, light, looks, edges, cut risks, and PNG, ZIP, print and cutter exports", flush=True)
     finally:
         try:
             page.screenshot(path=directory / f"{label}-last.png")
