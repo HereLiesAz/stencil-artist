@@ -155,17 +155,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.disabled
 import kotlinx.coroutines.flow.collectLatest
 
-/** Which pictures the Light tool can show; the first is its default. */
-internal fun lightViews(state: StencilState): List<WorkspaceView> = lightViews(state.lighting, state.flatLighting)
-
-internal fun lightViews(light: LightingParams, flat: LightingParams): List<WorkspaceView> = buildList {
-    add(WorkspaceView.PREPARED)
-    if (light.enabled || flat.enabled) {
-        add(WorkspaceView.DEPTH); add(WorkspaceView.FALSE_COLOUR); add(WorkspaceView.SHADED)
-    }
-    if (light.enabled) { add(WorkspaceView.ORBIT); add(WorkspaceView.OCCLUSION) }
-}
-
 /** The three ways the picture is lit. Depth relight and 3D scene are each one tap from the Light tool. */
 internal enum class LightMode(val label: String) {
     ORIGINAL("Original"), DEPTH_RELIGHT("Depth relight"), SCENE_3D("3D scene");
@@ -185,6 +174,13 @@ internal enum class LightMode(val label: String) {
  * shows one at a time, over Cancel and Done.
  */
 internal class EditOption(val label: String, val group: String? = null, val content: @Composable () -> Unit)
+
+/** What sits above the tool tabs: the open adjustment's controls, or a colour being tried. */
+@Composable
+internal fun BottomSheet(state: StencilState, ui: StudioUi, modifier: Modifier) {
+    val trying = ui.tryingLayer
+    if (trying != null) TryColourPanel(state, ui, trying, modifier) else ToolTray(state, ui, modifier)
+}
 
 /** The open option's controls; nothing until one is chosen. */
 @Composable
@@ -212,7 +208,6 @@ internal fun editOptions(state: StencilState, ui: StudioUi): List<EditOption> = 
 private fun subjectOptions(state: StencilState, ui: StudioUi): List<EditOption> = buildList {
     add(EditOption("Cut out") {
         ToggleRow("Cut out subject", state.removeBackground) { state.removeBackground(it) }
-        ChipRow { Choice("Subject mask", ui.view == WorkspaceView.MASKING) { ui.selectView(WorkspaceView.MASKING) } }
         if (state.removeBackground) ToggleRow("Use depth to find edges", state.depthAssistedBackground) { state.depthAssistedBackground(it) }
     })
     if (state.removeBackground) add(EditOption("Brush") { BrushControls(state, ui) })
@@ -297,6 +292,7 @@ private fun OversprayControls(state: StencilState) {
             Overspray.MIN_STEPS.toFloat()..Overspray.MAX_STEPS.toFloat(), step = 1f) { state.setOversprayLayers(it.roundToInt()) }
         Hint("Rings on a layer mark coin spots, one ring per coin. Tape them behind the stencil.")
     }
+    Hint("Gradient arrows point towards the unpainted tail; guidance only, never a cut.")
 }
 
 @Composable
@@ -355,16 +351,6 @@ private fun lightOptions(state: StencilState, ui: StudioUi): List<EditOption> = 
     if (light.enabled) add(EditOption("3D scene") { ReliefControls(state, ui) })
     if (flat.enabled || (light.enabled && light.useSourceTexture)) add(EditOption("Original light") { OriginalLightControls(state) })
     add(EditOption("After light") { ImageAdjustmentEditor(state.preparedAdjustments, state::updatePreparedAdjustments) })
-    add(EditOption("Depth views") {
-        val views = lightViews(state)
-        fun name(view: WorkspaceView) = when (view) {
-            WorkspaceView.PREPARED -> "Image"
-            WorkspaceView.DEPTH -> "Depth map"
-            else -> view.label
-        }
-        Dropdown("Show", if (ui.view in views) name(ui.view) else "Stencil",
-            views.map { view -> DropdownItem(name(view), ui.view == view) { ui.selectView(view) } })
-    })
 }
 
 @Composable
@@ -469,7 +455,7 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
         }
     }
     if (!light.useSourceTexture) SceneRgbEditor("Surface colour", light.surfaceColor) { state.updateLighting(light.copy(surfaceColor = it)) }
-    ToggleRow("Receive shadows on backdrop", light.receiverEnabled) { state.updateLighting(light.copy(receiverEnabled = it)) }
+    ToggleRow("Receive shadows on backdrop", light.receiverEnabled) { shadowPoke++; state.updateLighting(light.copy(receiverEnabled = it)) }
     if (light.receiverEnabled) {
         Hint("The backdrop fills the frame and is cut as part of the stencil.")
         SceneRgbEditor("Backdrop colour", light.receiverColor) { state.updateLighting(light.copy(receiverColor = it)) }
@@ -485,8 +471,8 @@ private fun ReliefControls(state: StencilState, ui: StudioUi) = with(ui) {
         state.updateLighting(light.withDepthRange(it))
     }
     ToggleRow("Reverse depth", light.reverseDepth) { state.updateLighting(light.copy(reverseDepth = it)) }
-    ToggleRow("Cast shadows", light.castShadows) { state.updateLighting(light.copy(castShadows = it)) }
-    val shown = view
+    ToggleRow("Cast shadows", light.castShadows) { shadowPoke++; state.updateLighting(light.copy(castShadows = it)) }
+    val shown = shownView(state)
     if (state.reliefScene != null && (shown == WorkspaceView.ORBIT || shown == WorkspaceView.OCCLUSION)) {
         SliderField("Orbit yaw", yaw.roundToInt().toString() + "°", yaw, -180f..180f) { yaw = it }
         SliderField("Orbit pitch", pitch.roundToInt().toString() + "°", pitch, -80f..80f) { pitch = it }
@@ -576,9 +562,11 @@ private fun edgeOptions(state: StencilState): List<EditOption> = buildList {
         SliderField("Smoothing", "${state.smoothing} px", state.smoothing.toFloat(), 1f..31f, step = 2f) {
             state.setSmoothing(it.roundToInt().let { n -> if (n % 2 == 0) n + 1 else n })
         }
+        Hint(DIFFERENCE_LEGEND)
     })
     add(EditOption("Gap closing", "Edges") {
         SliderField("Gap closing", "${state.closing} px", state.closing.toFloat(), 1f..25f) { state.setClosing(it.roundToInt()) }
+        Hint(DIFFERENCE_LEGEND)
     })
     if (state.mode == SeparationMode.TONE) add(EditOption("Tonal bias", "Edges") {
         val tone = state.toneParams
@@ -602,15 +590,8 @@ private fun checkOptions(state: StencilState, ui: StudioUi): List<EditOption> = 
 @Composable
 private fun RiskControls(state: StencilState, ui: StudioUi) = with(ui) {
     val stencil = state.separation
-    val shown = view
-    ChipRow {
-        Choice("Cut risks", shown == WorkspaceView.CUT_RISKS) {
-            selectView(if (shown == WorkspaceView.CUT_RISKS) WorkspaceView.PREVIEW else WorkspaceView.CUT_RISKS)
-            if (state.shownSheet == null && stencil != null) state.show(0)
-        }
-    }
     if (stencil == null) Hint(state.failure ?: if (state.busy) "Making the stencil…" else "No completed stencil yet.")
-    if (shown == WorkspaceView.CUT_RISKS) {
+    if (stencil != null) {
         if (state.shownSheet == null) Hint("Choose a sheet to check.")
         LengthSlider("Print width", printWidthMm, 50f..1000f) { setPrintWidth(state, it) }
         SliderField("Inspection minimum bridge width", oneDecimal(safeBridgeWidthMm) + " mm", safeBridgeWidthMm, .5f..5f) { safeBridgeWidthMm = it }
@@ -618,8 +599,21 @@ private fun RiskControls(state: StencilState, ui: StudioUi) = with(ui) {
         if (checked == null && state.shownSheet != null) Hint("Cut risks not yet assessed for these cuts and dimensions.")
         checked?.getOrNull()?.let { CutLegend(it) }
             ?: checked?.exceptionOrNull()?.let { Text("Couldn't check this sheet. ${it.message.orEmpty()}", color = MaterialTheme.colorScheme.error) }
+        Hint(BRIDGE_LEGEND)
+        val all = currentAggregateInspection(aggregateInspectionRequest(state))
+        Hint(when {
+            all == null -> "All-sheet risks not yet assessed."
+            all.isFailure -> "All-sheet risk assessment failed."
+            else -> all.getOrThrow().let { summary ->
+                "All sheets: ${summary.looseIslands} loose islands, ${summary.weakIslands} weakly held, " +
+                    "${summary.fineCuts} fine openings, ${summary.narrowStockPixels} narrow-stock pixels. Estimates only."
+            }
+        })
     }
 }
+
+private const val BRIDGE_LEGEND = "Bridges: blue concealed, orange exposed, red weak. Estimates, not material guarantees."
+private const val DIFFERENCE_LEGEND = "Tint marks where the stencil departs from the picture."
 
 @Composable
 private fun SheetControls(state: StencilState, ui: StudioUi) = with(ui) {
@@ -632,6 +626,7 @@ private fun SheetControls(state: StencilState, ui: StudioUi) = with(ui) {
     // The swatches at the top choose the sheet.
     val sheet = state.shownSheet?.takeIf { it in stencil.sheets.indices }
     if (sheet != null) {
+        Hint(BRIDGE_LEGEND)
         ToggleRow("Show sheet ${sheet + 1} in combined preview", sheet !in hiddenSheets) {
             toggleSheetVisibility(sheet)
         }
@@ -645,8 +640,8 @@ private fun SheetControls(state: StencilState, ui: StudioUi) = with(ui) {
         Hint("Draw openings or retained stock on the selected sheet. Retained stock can form a bridge. Inspect the resulting cuts before fabrication.")
         ChipRow {
             Choice("Inspect point", cutBrushOpen == null) { cutBrushOpen = null }
-            Choice("Open cut", cutBrushOpen == true) { cutBrushOpen = true; cutOverlay = true }
-            Choice("Retain stock", cutBrushOpen == false) { cutBrushOpen = false; cutOverlay = true }
+            Choice("Open cut", cutBrushOpen == true) { cutBrushOpen = true }
+            Choice("Retain stock", cutBrushOpen == false) { cutBrushOpen = false }
         }
         if (cutBrushOpen != null) SliderField("Cut brush radius", oneDecimal(cutRadius) + " px",
             cutRadius, .5f..maxOf(3f, (state.source?.width ?: 180) / 6f)) { cutRadius = it }
@@ -815,8 +810,6 @@ private fun CutLegend(inspection: CutInspection) {
     }
     Hint("${inspection.narrowStockPixels} px are narrower than your minimum bridge width. Colours come from a posterboard model, not a measurement.")
 }
-
-internal val DEPTH_VIEWS = listOf(WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED)
 
 /** An edge of the crop box. */
 internal enum class CropEdge { LEFT, TOP, RIGHT, BOTTOM }

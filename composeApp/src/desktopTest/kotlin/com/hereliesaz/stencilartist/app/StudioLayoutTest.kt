@@ -78,24 +78,46 @@ class StudioLayoutTest {
         ui.openOption(s, "Risks")
         assertFalse(ui.removedShown)
         assertTrue(ui.risksShown)
-        ui.showOpen = true
-        assertFalse(ui.risksShown, "Show has only the marks chosen there")
+        ui.closeOption(s, keep = true)
+        assertFalse(ui.risksShown, "a mark goes with its tool")
     }
 
-    @Test fun whatIsLookedAtIsChosenFromDropDownLists() {
+    @Test fun eachAdjustmentShowsItsOwnPictureAndMarksAndTakesThemWithIt() {
         val s = opened()
-        val ui = StudioUi().apply { showOpen = true }
-        Screen { BottomSheet(s, ui, androidx.compose.ui.Modifier) }.use { screen ->
-            for (name in listOf("View: Stencil", "Compare: Nothing", "Marks: None", "Diagnostics: None")) {
-                assertTrue(screen.shows(name), name)
-            }
-            assertFalse(screen.shows("Cut lines"), "a list shows its lines only when opened")
-            screen.press("Marks: None")
-            screen.press("Cut lines")
-            assertEquals(0, s.shownSheet, "cut lines belong to a sheet, so one is chosen")
-        }
-        ui.openTool(StudioTool.LIGHT)
-        assertFalse(ui.showOpen, "choosing a tool shows its controls")
+        val ui = StudioUi().apply { openTool(StudioTool.LIGHT) }
+        ui.openOption(s, "Adjust")
+        assertEquals(WorkspaceView.PREPARED, ui.shownView(s))
+        ui.closeOption(s, keep = true)
+        assertEquals(WorkspaceView.PREVIEW, ui.shownView(s))
+
+        ui.openTool(StudioTool.COLOUR)
+        ui.openOption(s, "Order")
+        assertEquals(WorkspaceView.PROGRESSION, ui.shownView(s))
+        assertEquals(0, s.shownSheet, "paint progression belongs to a sheet, so one is chosen")
+        ui.openOption(s, "Gap closing")
+        assertTrue(ui.differenceShown)
+        ui.closeOption(s, keep = true)
+        assertFalse(ui.differenceShown)
+
+        ui.openTool(StudioTool.CHECK)
+        ui.openOption(s, "Risks")
+        assertEquals(WorkspaceView.CUT_RISKS, ui.shownView(s))
+        assertTrue(ui.bridgesShown && ui.risksShown && ui.assessAllSheets)
+        ui.closeOption(s, keep = true)
+        assertFalse(ui.bridgesShown || ui.risksShown || ui.assessAllSheets)
+    }
+
+    @Test fun aPickedPictureOutranksTheAdjustmentsUntilItChanges() {
+        val s = opened()
+        val ui = StudioUi().apply { openTool(StudioTool.LIGHT) }
+        ui.openOption(s, "Adjust")
+        ui.pick(1f)
+        assertEquals(WorkspaceView.PREVIEW, ui.shownView(s))
+        assertEquals(1f, ui.wipe)
+        ui.pickStencil()
+        assertEquals(0f, ui.wipe)
+        ui.openOption(s, "After light")
+        assertEquals(WorkspaceView.PREPARED, ui.shownView(s))
     }
 
     @Test fun oneToolIsOpenAtATimeAndChoosingACategoryClosesIt() {

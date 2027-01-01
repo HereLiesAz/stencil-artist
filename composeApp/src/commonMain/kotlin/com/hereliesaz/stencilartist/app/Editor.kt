@@ -125,7 +125,6 @@ private fun OptionGlyph(label: String, ink: Color) = Canvas(Modifier.size(24.dp)
         "3D scene" -> { box(4f, 8f, 12f, 12f); seg(4f, 8f, 8f, 4f); seg(8f, 4f, 20f, 4f); seg(20f, 4f, 16f, 8f); seg(20f, 4f, 20f, 16f); seg(20f, 16f, 16f, 20f) }
         "Original light" -> { sun(3f, 8f); seg(3f, 21f, 21f, 3f) }
         "After light" -> { sun(3f, 7f); dot(19f, 19f, 3f) }
-        "Depth views" -> { arc(12f, 20f, 12f, 225f, 90f); arc(12f, 4f, 12f, 45f, 90f); ring(12f, 12f, 3f) }
         "Smoothing" -> { arc(7f, 12f, 5f, 180f, 180f); arc(17f, 12f, 5f, 0f, 180f) }
         "Gap closing" -> { seg(2f, 12f, 8f, 12f); seg(8f, 12f, 5f, 9f); seg(8f, 12f, 5f, 15f); seg(22f, 12f, 16f, 12f); seg(16f, 12f, 19f, 9f); seg(16f, 12f, 19f, 15f) }
         "Tonal bias" -> { box(3f, 6f, 18f, 12f); fill(3f, 6f, 6f, 12f); seg(15f, 6f, 15f, 18f) }

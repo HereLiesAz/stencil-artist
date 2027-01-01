@@ -78,7 +78,7 @@ class StudioToolsTest {
         assertEquals(2, ui.editingLayer)
     }
 
-    @Test fun orbitNavigationNeverMovesTheFrontalArtworkAndToolsRetainComparison() {
+    @Test fun orbitNavigationNeverMovesTheFrontalArtworkAndToolsRetainTheView() {
         val ui = StudioUi()
         val front = com.hereliesaz.stencilartist.core.ViewTransform(2f, 9f, -6f)
         val orbit = com.hereliesaz.stencilartist.core.ViewTransform(3f, -5f, 8f)
@@ -88,13 +88,7 @@ class StudioToolsTest {
         ui.selectView(WorkspaceView.PROGRESSION)
         assertEquals(front, ui.activeCanvasView)
         assertTrue(ui.view.usesSheet)
-        ui.compareCombined = true
-        ui.comparisonView = WorkspaceView.FALSE_COLOUR
-        ui.wipeComparison = true
         ui.openTool(StudioTool.SUBJECT)
-        assertTrue(ui.compareCombined)
-        assertEquals(WorkspaceView.FALSE_COLOUR, ui.comparisonView)
-        assertTrue(ui.wipeComparison)
         assertEquals(WorkspaceView.PROGRESSION, ui.view)
         ui.selectView(WorkspaceView.OCCLUSION)
         assertEquals(orbit, ui.activeCanvasView)
@@ -102,8 +96,6 @@ class StudioToolsTest {
         assertEquals(front, ui.canvasView)
         ui.selectView(WorkspaceView.PREVIEW)
         assertEquals(front, ui.activeCanvasView)
-        assertFalse(ui.compareCombined)
-        assertFalse(ui.wipeComparison)
     }
 
     @Test fun staleInspectionCannotSupplyEitherTheHeatmapOrItsLegend() {
@@ -223,21 +215,6 @@ class StudioToolsTest {
         assertNull(plain.riskLabel, "an absent risk result must not read as safe")
     }
 
-    @Test fun diagnosticOverlaysAreViewOnlyAndIndependentOfToolsAndPictures() {
-        val ui = StudioUi()
-        ui.cropOverlay = true; ui.depthOverlay = true; ui.lightOverlay = true
-        ui.bridgeOverlay = true; ui.gradientOverlay = true; ui.differenceOverlay = true
-        ui.lightOpacity = .25f
-        ui.openTool(StudioTool.LIGHT)
-        ui.selectView(WorkspaceView.CUT_RISKS)
-        assertTrue(ui.cropOverlay && ui.depthOverlay && ui.lightOverlay &&
-            ui.bridgeOverlay && ui.gradientOverlay && ui.differenceOverlay)
-        assertEquals(.25f, ui.lightOpacity)
-        ui.newImage(RgbaImage(1, 1, intArrayOf(-1)))
-        assertFalse(ui.cropOverlay || ui.depthOverlay || ui.lightOverlay ||
-            ui.bridgeOverlay || ui.gradientOverlay || ui.differenceOverlay)
-    }
-
     @Test fun undoAndRedoHaveKeyboardAlternativesThatNeverInvertEachOther() {
         assertTrue(isUndoShortcut(Key.Z, ctrl = true, meta = false, shift = false))
         assertTrue(isUndoShortcut(Key.Z, ctrl = false, meta = true, shift = false))
@@ -326,24 +303,5 @@ class LightModesTest {
         assertEquals(LightMode.DEPTH_RELIGHT, LightMode.of(off, on))
         assertEquals(LightMode.SCENE_3D, LightMode.of(on, off))
         assertEquals(listOf("Original", "Depth relight", "3D scene"), LightMode.entries.map { it.label })
-    }
-
-    @Test fun originalLightOffersOnlyTheImage() {
-        assertEquals(listOf(WorkspaceView.PREPARED), lightViews(off, off))
-    }
-
-    @Test fun depthRelightOffersTheThreeDepthPreviews() {
-        assertEquals(
-            listOf(WorkspaceView.PREPARED, WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED),
-            lightViews(off, on),
-        )
-    }
-
-    @Test fun threeDSceneAddsOrbitAndOcclusionPreviews() {
-        assertEquals(
-            listOf(WorkspaceView.PREPARED, WorkspaceView.DEPTH, WorkspaceView.FALSE_COLOUR, WorkspaceView.SHADED,
-                WorkspaceView.ORBIT, WorkspaceView.OCCLUSION),
-            lightViews(on, off),
-        )
     }
 }

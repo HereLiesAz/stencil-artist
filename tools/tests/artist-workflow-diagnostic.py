@@ -295,7 +295,7 @@ def smoke(browser, url, width, height, directory, profile=False):
         wait_ready(page)
         page.screenshot(path=directory / f"{label}-edges.png")
         click(page, "Check tool")
-        click(page, "Cut risks")
+        click(page, "Risks")
         page.wait_for_timeout(1500)
         page.screenshot(path=directory / f"{label}-cut-risks.png")
         click(page, "Sheets")
