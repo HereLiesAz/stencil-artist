@@ -109,7 +109,7 @@ internal fun NewProjectScreen(
         ) {
             Text("New stencil", style = MaterialTheme.typography.titleLarge)
             Image(bitmap, contentDescription = "The picture", Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit)
-            Section("Colours: " + if (count == 1) "1 layer" else "$count layers") {
+            Section("Layers: " + if (count == 1) "1 Color" else "$count Colors") {
                 // The layer count, at either end of the colours: fewer on the left, more on the right.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     SecondaryAction(onClick = { sheets = count - 1 }, enabled = count > 1,
