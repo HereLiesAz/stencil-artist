@@ -383,7 +383,7 @@ fun App() {
                 )
                 TutorialDialog(tutorial)
                 // After the tutorial step, never on top of it.
-                if (ready && tutorial.showing == null) PromoPopup(store)
+                if (ready && !tutorial.blocks(tutorialScreen)) PromoPopup(store)
             }
         }
     } }
