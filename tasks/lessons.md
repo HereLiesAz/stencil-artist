@@ -206,3 +206,7 @@ picture.
   the difference. Adding a fade beside an unchanged cut is not overspray. Test that the openings shrink.
 - Size and placement are generation settings. Changing them must never remake the stencil.
 - A layout preview belongs on the main canvas, and shows only what will actually be printed.
+
+## 2027-01-01: "fewer things to do" is not "make it look like a list"
+- When told a screen should feel like there is nothing to do, that states a goal: have very few things on it. Remove
+  things or ask which; do not restyle the controls into a spec sheet of label and value rows.
