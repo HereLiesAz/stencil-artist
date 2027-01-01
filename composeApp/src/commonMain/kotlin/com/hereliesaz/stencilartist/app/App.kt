@@ -674,7 +674,7 @@ private fun MenuSheet(
 
 /** Undo or redo as a curved arrow; its accessible name is the word. */
 @Composable
-private fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onClick: () -> Unit) {
+internal fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onClick: () -> Unit) {
     val ink = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
     Box(
         Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)

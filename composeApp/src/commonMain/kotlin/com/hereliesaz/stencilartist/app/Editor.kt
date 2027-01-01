@@ -142,9 +142,14 @@ private fun OptionGlyph(label: String, ink: Color) = Canvas(Modifier.size(24.dp)
     }
 }
 
-/** Ends the open adjustment: the X puts the picture back as it was when the adjustment opened, the K keeps it. */
+/**
+ * Ends the open adjustment: the X puts the picture back as it was when the adjustment opened, the K keeps it.
+ * Undo and redo stand either side of its name, within reach of the thumb that is doing the adjusting.
+ */
 @Composable
-internal fun OptionActions(state: StencilState, ui: StudioUi) {
+internal fun OptionActions(
+    state: StencilState, ui: StudioUi, canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -153,7 +158,9 @@ internal fun OptionActions(state: StencilState, ui: StudioUi) {
         TextAction(onClick = { ui.closeOption(state, keep = false) }, modifier = Modifier.semantics { contentDescription = "Cancel" }) {
             ActionLetter("X")
         }
+        HistoryButton("Undo", canUndo, mirrored = false, onClick = onUndo)
         Text(ui.option.orEmpty(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        HistoryButton("Redo", canRedo, mirrored = true, onClick = onRedo)
         TextAction(onClick = { ui.closeOption(state, keep = true) }, modifier = Modifier.semantics { contentDescription = "Done" }) {
             ActionLetter("K")
         }
