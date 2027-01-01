@@ -426,17 +426,17 @@ internal fun CutterSettings(state: StencilState, ui: StudioUi) = with(ui) {
         val customMat = cutterFitChoice == CUTTER_FITS.size
         val roll = cutterFitChoice == CUTTER_FITS.size + 1
         if (customMat) Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            NumberField("Mat width (mm)", cutterCustomWidthMm, 1, { cutterCustomWidthMm = it }, Modifier.weight(1f),
+            NumberField("Mat width (mm)", cutterCustomWidthMm, 50f..1200f, 1, { cutterCustomWidthMm = it }, Modifier.weight(1f),
                 onDraft = { record("matWidth", it, false) })
-            NumberField("Mat height (mm)", cutterCustomHeightMm, 1, { cutterCustomHeightMm = it }, Modifier.weight(1f),
+            NumberField("Mat height (mm)", cutterCustomHeightMm, 50f..1200f, 1, { cutterCustomHeightMm = it }, Modifier.weight(1f),
                 onDraft = { record("matHeight", it, false) })
         }
-        if (roll) NumberField("Roll width (mm)", cutterRollWidthMm, 1, { cutterRollWidthMm = it },
+        if (roll) NumberField("Roll width (mm)", cutterRollWidthMm, 50f..1800f, 1, { cutterRollWidthMm = it },
             onDraft = { record("rollWidth", it, false) })
         if (customMat || roll) Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            NumberField("Edge margin (mm)", cutterEdgeMm, 2, { cutterEdgeMm = it }, Modifier.weight(1f),
+            NumberField("Edge margin (mm)", cutterEdgeMm, 0f..50f, 2, { cutterEdgeMm = it }, Modifier.weight(1f),
                 onDraft = { record("edge", it, false) })
-            NumberField("Tile overlap (mm)", cutterOverlapMm, 2, { cutterOverlapMm = it }, Modifier.weight(1f),
+            NumberField("Tile overlap (mm)", cutterOverlapMm, 0f..100f, 2, { cutterOverlapMm = it }, Modifier.weight(1f),
                 onDraft = { record("overlap", it, false) })
         }
         val plan = cutterPlan(state, ui, invalid)
@@ -459,19 +459,19 @@ internal fun CutterSettings(state: StencilState, ui: StudioUi) = with(ui) {
                 Choice("Router", !gcodeLaser) { gcodeLaser = false }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                NumberField("Cut feed (mm/min)", gcodeFeed, 0, { gcodeFeed = it }, Modifier.weight(1f), onDraft = { record("feed", it, false) })
-                NumberField("Travel (mm/min)", gcodeTravel, 0, { gcodeTravel = it }, Modifier.weight(1f), onDraft = { record("travel", it, false) })
+                NumberField("Cut feed (mm/min)", gcodeFeed, 50f..10000f, 0, { gcodeFeed = it }, Modifier.weight(1f), onDraft = { record("feed", it, false) })
+                NumberField("Travel (mm/min)", gcodeTravel, 100f..20000f, 0, { gcodeTravel = it }, Modifier.weight(1f), onDraft = { record("travel", it, false) })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                NumberField(if (gcodeLaser) "Laser power (S)" else "Spindle speed (S)", gcodePower, 0, { gcodePower = it },
+                NumberField(if (gcodeLaser) "Laser power (S)" else "Spindle speed (S)", gcodePower, 0f..(if (gcodeLaser) 1000f else 30000f), 0, { gcodePower = it },
                     Modifier.weight(1f), onDraft = { record("power", it, false) })
-                NumberField("Passes", gcodePasses.toDouble(), 0, {
+                NumberField("Passes", gcodePasses.toDouble(), 1f..20f, 0, {
                     if (it.isFinite() && it in 1.0..1000.0 && it == it.toInt().toDouble()) gcodePasses = it.toInt()
                 }, Modifier.weight(1f), onDraft = { record("passes", it, true) })
             }
             if (!gcodeLaser) Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                NumberField("Safe Z (mm)", gcodeSafeZ, 2, { gcodeSafeZ = it }, Modifier.weight(1f), onDraft = { record("safeZ", it, false) })
-                NumberField("Cut Z (mm)", gcodeCutZ, 2, { gcodeCutZ = it }, Modifier.weight(1f), onDraft = { record("cutZ", it, false) })
+                NumberField("Safe Z (mm)", gcodeSafeZ, 0f..50f, 2, { gcodeSafeZ = it }, Modifier.weight(1f), onDraft = { record("safeZ", it, false) })
+                NumberField("Cut Z (mm)", gcodeCutZ, -25f..5f, 2, { gcodeCutZ = it }, Modifier.weight(1f), onDraft = { record("cutZ", it, false) })
             }
             Hint("S is in your controller's own power range. Do a dry run before cutting.")
         }

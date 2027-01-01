@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,21 +33,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import compose.conveyance.LocalConveyGrammar
 import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 /** [value] with one decimal place; common Kotlin has no String.format. */
@@ -203,52 +198,35 @@ internal fun NumberSlider(
     )
 }
 
+/** [value] kept to [decimals] places, so a slider's float does not leave 6.3499999 behind. */
+internal fun rounded(value: Double, decimals: Int): Double {
+    val scale = 10.0.pow(decimals)
+    return round(value * scale) / scale
+}
+
+/** [range], stretched to hold a [value] set elsewhere: a saved project, or "Fit to whole pages". */
+internal fun holding(range: ClosedFloatingPointRange<Float>, value: Float): ClosedFloatingPointRange<Float> =
+    minOf(range.start, value)..maxOf(range.endInclusive, value)
+
 /**
- * A small numeric text field: [value] shown to [decimals] places, [onValue] called with each valid number
- * as it is typed (a comma counts as a point). When [value] changes from outside, as "Fit to whole pages"
- * does, the text follows, but typing "2." is never rewritten under the cursor. Optional [onDraft] also sees
- * incomplete text so exports can be held back while a field is invalid, rather than using a stale number.
+ * A number in the export and print settings, on the same slider as everywhere else. Optional [onDraft] is told
+ * the text of the value whenever the control appears or changes, which clears any invalid mark a saved
+ * workspace carried for this field.
  */
 @Composable
 internal fun NumberField(
     title: String,
     value: Double,
+    range: ClosedFloatingPointRange<Float>,
     decimals: Int,
     onValue: (Double) -> Unit,
     modifier: Modifier = Modifier,
     onDraft: ((String) -> Unit)? = null,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    var text by remember { mutableStateOf(fixedDecimals(value, decimals)) }
-    LaunchedEffect(value) {
-        val typed = text.replace(',', '.').toDoubleOrNull()
-        if (typed == null || abs(typed - value) > 0.5 / 10.0.pow(decimals)) {
-            text = fixedDecimals(value, decimals)
-            onDraft?.invoke(text)
-        }
-    }
-    // Hidden fields are disposed when switching formats. On return their text is recreated
-    // from the last valid value, so invalidate no export based on a stale prior draft.
-    LaunchedEffect(Unit) { onDraft?.invoke(text) }
-    Column(modifier) {
-        Text(title, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-        BasicTextField(
-            value = text,
-            onValueChange = { next ->
-                text = next
-                onDraft?.invoke(next)
-                // Kotlin parses NaN and Infinity; storing either would crash fixedDecimals
-                // when this field is recreated and could leak invalid machine parameters.
-                next.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }?.let(onValue)
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            textStyle = TextStyle(color = scheme.onSurface, fontSize = 14.sp),
-            cursorBrush = SolidColor(scheme.primary),
-            modifier = Modifier.fieldBox(title),
-            decorationBox = { inner -> Box(Modifier.padding(horizontal = Space.m), contentAlignment = Alignment.CenterStart) { inner() } },
-        )
-    }
+    val text = fixedDecimals(value, decimals)
+    LaunchedEffect(text) { onDraft?.invoke(text) }
+    val shown = value.toFloat()
+    NumberSlider(title, shown, holding(range, shown), decimals, modifier) { onValue(rounded(it.toDouble(), decimals)) }
 }
 
 /** The look of a text box: a dark rounded field with a thin outline, named [title] for screen readers. */
