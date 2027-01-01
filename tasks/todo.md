@@ -808,3 +808,10 @@ gets everything but needs 7.5 GB.
 
 - [x] About screen button (`PromoClaim`), hidden until `PROMO_SERVER_URL` and `PROMO_CLOUD_PROJECT` are set
 - [ ] Not compiled or run; try a claim from a Play testing track
+
+## Views follow the tool (2027-01-01)
+
+- [x] View item and its lists deleted; Projects first in the menu; colours on the menu button's row.
+- [x] 1 / 2 / 1/2 restored.
+- [x] Every former view and mark appears only with its adjustment.
+- [ ] Which picture belongs to which adjustment is a judgement: check on a phone.

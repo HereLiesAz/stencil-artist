@@ -29,9 +29,17 @@ with `-PpaintsLicenceCleared=false`.
   swatch opens its colour. Holding a swatch tries another colour on that layer: only the picture changes
   until **Keep**, which repaints the layer without re-cutting it (re-cutting drops it). A new picture
   starts with 2 to 4 layers, from its own colours, unless told otherwise; the cut-out subject's colours are offered
-  wherever paint is chosen. Marks and views belong to the open tool (removed areas in Cut out
-  and Brush, cut risks in Risks, the light in the light tools) and go when it is left. **View**, in the menu, holds what is looked at, as drop-down lists: view, comparison, marks and
-  diagnostics. **Export** is in the menu too. Frontal
+  wherever paint is chosen. The top row holds the menu and the sheet colours;
+  **1**, **2** and **1/2** show the original, the stencil, or both side by side (beside them on a wide
+  screen, under them on a phone). Every other picture and mark appears by itself with the adjustment
+  it serves, and goes when that closes: the subject mask in Cut out and Brush; removed areas, the crop
+  box and protected areas in theirs; the prepared image in Adjust, After light, Detail and Original
+  light (with a wipe against the photo); depth, relief, orbit and shadows in the light tools; paint
+  progression in Order; single sheets, cut lines and bridges in Sheet and Cutter; gradient arrows in
+  Overspray; the difference tint in Smoothing and Gap closing; cut risks in Risks; the fine paint
+  references in Region and Summary. A picture picked with 1, 2, 1/2 or **All** holds until the
+  adjustment changes. **Projects**, **Export**, Help and About are in the menu.
+  Frontal
   views share source coordinates (the actual printed/exported sheets remain framed).
   **Fine source** and **Fine evaluated** show the virtual paint references before physical
   consolidation, with independently measured appearance and alpha error. Source atoms retain their
