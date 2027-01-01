@@ -109,31 +109,35 @@ internal fun NewProjectScreen(
         ) {
             Text("New stencil", style = MaterialTheme.typography.titleLarge)
             Image(bitmap, contentDescription = "The picture", Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit)
-            Section("Stencils") {
-                Stepper(count, 1..ColorParams.MAX_SHEETS, "stencils") { sheets = it }
-            }
-            Section("Colours") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                    verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    fromPicture.forEachIndexed { i, colour ->
-                        val can = matched.getOrNull(i)
-                        val rgb = can?.rgb
-                        val on = rgb != null && rgb !in dropped
-                        Column(
-                            Modifier.clickable(enabled = rgb != null, role = Role.Checkbox, onClick = {
-                                if (rgb != null) dropped = if (on) dropped + rgb else dropped - rgb
-                            }).semantics(mergeDescendants = true) {
-                                contentDescription = "Colour ${PaletteColor.hex(colour)}" + (can?.let { ", " + it.displayName } ?: "")
-                                selected = on
-                            },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(Space.xs),
-                        ) {
-                            Box(Modifier.size(48.dp).background(Color(colour), MaterialTheme.shapes.small)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small))
-                            CanTop(rgb, on, can?.hexSource == HexSource.SAMPLED, 48.dp, artIndex = i)
+            Section("Colours: " + if (count == 1) "1 layer" else "$count layers") {
+                // The layer count, at either end of the colours: fewer on the left, more on the right.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    SecondaryAction(onClick = { sheets = count - 1 }, enabled = count > 1,
+                        modifier = Modifier.touchTarget().semantics { contentDescription = "Fewer layers" }) { Text("−") }
+                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                        fromPicture.forEachIndexed { i, colour ->
+                            val can = matched.getOrNull(i)
+                            val rgb = can?.rgb
+                            val on = rgb != null && rgb !in dropped
+                            Column(
+                                Modifier.clickable(enabled = rgb != null, role = Role.Checkbox, onClick = {
+                                    if (rgb != null) dropped = if (on) dropped + rgb else dropped - rgb
+                                }).semantics(mergeDescendants = true) {
+                                    contentDescription = "Colour ${PaletteColor.hex(colour)}" + (can?.let { ", " + it.displayName } ?: "")
+                                    selected = on
+                                },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(Space.xs),
+                            ) {
+                                Box(Modifier.size(48.dp).background(Color(colour), MaterialTheme.shapes.small)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small))
+                                CanTop(rgb, on, can?.hexSource == HexSource.SAMPLED, 48.dp, artIndex = i)
+                            }
                         }
                     }
+                    SecondaryAction(onClick = { sheets = count + 1 }, enabled = count < ColorParams.MAX_SHEETS,
+                        modifier = Modifier.touchTarget().semantics { contentDescription = "More layers" }) { Text("+") }
                 }
                 if (catalogue != null) {
                     Dropdown("Brand", brand ?: ALL_BRANDS,

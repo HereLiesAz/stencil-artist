@@ -66,8 +66,9 @@ with `-PpaintsLicenceCleared=false`.
 - **A layer's colour is paint only.** Once the stencil is made, changing a colour never cuts it again; the
   paint stays with its layer when the stencil is remade.
 - **New stencil** shows the picture's colours, each with its nearest spray can under it (all chosen; tap one to
-  drop it), a **Brand** list (All Paint Brands at first), the number of stencils (one per chosen can colour) and
-  whether to cut the subject out. **Begin** makes it. Size, paper and mounting are set later, in Checks.
+  drop it), with **−** and **+** at the ends of the row for the number of layers (one per chosen can colour unless
+  changed), a **Brand** list (All Paint Brands at first) and whether to cut the subject out. **Begin** makes it.
+  Size, paper and mounting are set later, in Checks.
 - **Checks** holds the cut risks, the size (width or height), **Print** (paper, mounting, and a drawing of
   how the stencil splits into pages and poster boards) and **Cutter**.
 - **Export**, in the menu: Project (`.fux`, the default), PNG, ZIP, Print PDF and Cutter. A picture sent by GraffitiXR gets one action, **Send to GraffitiXR**. It waits, with the reason

@@ -41,13 +41,14 @@ class NewProjectTest {
     @Test fun everyAnswerHasADefaultSoBeginWorksAtOnce() {
         var made: ProjectSetup? = null
         Screen { NewProjectScreen(image, StencilState(CoroutineScope(job), SubjectIsolator(NoModels), DepthEstimator(NoModels), NoCatalogue), { Isolation.NoSubject }, onCancel = {}, onCreate = { made = it }) }.use { screen ->
-            for (name in listOf("Stencils", "Colours")) assertTrue(screen.shows(name), name)
+            for (name in listOf("Colours: 4 layers", "Fewer layers", "More layers")) assertTrue(screen.shows(name), name)
             for (name in listOf("Size", "Paper", "Auto")) assertTrue(!screen.shows(name), name)
+            screen.press("More layers")
             screen.press("Begin")
         }
         val setup = assertNotNull(made)
         assertEquals(null, setup.colours)
-        assertEquals(4, setup.sheets)
+        assertEquals(5, setup.sheets)
         assertEquals(NEW_WIDTH_MM, setup.widthMm)
     }
 }
