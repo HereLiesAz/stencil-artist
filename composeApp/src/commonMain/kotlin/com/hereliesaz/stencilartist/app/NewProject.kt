@@ -127,7 +127,7 @@ internal fun NewProjectScreen(
         ) {
             Text("New stencil", style = MaterialTheme.typography.titleLarge)
             Image(bitmap, contentDescription = "The picture", Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit)
-            Detail("Layers", count?.toString() ?: "Auto")
+            Detail("Layers", count?.toString() ?: "From the picture")
             Detail("Colours", if (catalogue != null) "" else if (state.catalogueLoading) "Loading cans…" else "No can catalogue")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs),
                 verticalArrangement = Arrangement.spacedBy(Space.s)) {
