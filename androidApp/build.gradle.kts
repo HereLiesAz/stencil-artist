@@ -94,6 +94,8 @@ tasks.configureEach {
 
 dependencies {
     implementation("com.github.HereLiesAz.AzNavRail:aznavrail-updates:12.5")
+    // Asks Google Play whether it has a newer build than this one.
+    implementation("com.google.android.play:app-update:2.1.0")
     implementation(project(":composeApp"))
     implementation(libs.androidx.activity.compose)
 }
