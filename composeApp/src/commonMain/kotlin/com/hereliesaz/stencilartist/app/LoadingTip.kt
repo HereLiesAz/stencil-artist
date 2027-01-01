@@ -22,9 +22,9 @@ import kotlinx.coroutines.delay
 
 /** Work shorter than this shows no tip: a sentence that flashes past cannot be read. */
 private const val TIP_DELAY_MS = 600L
-/** A moment to notice a new tip, then an unhurried pace per word (about 200 a minute). */
+/** A moment to notice a new tip, then an unhurried pace per word (150 a minute). */
 private const val TIP_NOTICE_MS = 1500L
-private const val TIP_WORD_MS = 300L
+private const val TIP_WORD_MS = 400L
 
 /** How long [tip] stays up: long enough to read it, so a longer one stays longer. */
 internal fun tipHoldMillis(tip: String): Long =

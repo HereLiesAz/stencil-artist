@@ -20,8 +20,8 @@ import kotlin.test.assertTrue
 /** A tip appears once the app has been working a moment, and not before. */
 class LoadingTipTest {
     @Test fun aTipStaysUpAsLongAsItTakesToRead() {
-        assertEquals(2_100L, tipHoldMillis("Be  robot."))
-        assertEquals(4_500L, tipHoldMillis("one two three four five six seven eight nine ten"))
+        assertEquals(2_300L, tipHoldMillis("Be  robot."))
+        assertEquals(5_500L, tipHoldMillis("one two three four five six seven eight nine ten"))
     }
 
     @Test fun aTipShowsAfterAMomentOfWork() {
