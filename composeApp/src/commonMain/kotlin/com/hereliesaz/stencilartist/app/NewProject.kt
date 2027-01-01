@@ -41,6 +41,7 @@ import com.hereliesaz.stencilartist.core.ColorParams
 import com.hereliesaz.stencilartist.core.paint.Can
 import com.hereliesaz.stencilartist.core.paint.HexSource
 import com.hereliesaz.stencilartist.core.paint.PaintCatalogue
+import com.hereliesaz.stencilartist.core.paint.displayName
 import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.SubjectColours
