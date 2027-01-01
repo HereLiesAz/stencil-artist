@@ -803,3 +803,8 @@ gets everything but needs 7.5 GB.
 - [x] K for Done; cm/in/ft/m pill on size; View and Export in the menu; Overspray under Layers → Edges.
 - [x] Relight: depth read from the subject alone, so limbs and clothes have form. Faces are still shallow; unverified on a phone.
 - [x] Overspray covers where 1–6 in-between layers would paint; a layer count replaced the mm range. Unverified on a phone or a wall.
+
+## Free GraffitiXR for Play buyers (2027-01-01)
+
+- [x] About screen button (`PromoClaim`), hidden until `PROMO_SERVER_URL` and `PROMO_CLOUD_PROJECT` are set
+- [ ] Not compiled or run; try a claim from a Play testing track

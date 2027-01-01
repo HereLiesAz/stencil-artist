@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.hereliesaz.stencilartist.app.App
 import com.hereliesaz.stencilartist.app.IncomingShare
+import com.hereliesaz.stencilartist.app.PromoConfig
 
 /** The Android entry point. Everything on screen is [App], shared with the web build. */
 class MainActivity : ComponentActivity() {
@@ -15,6 +16,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         IncomingShare.acceptLaunch(savedInstanceState, intent?.flags ?: 0) { IncomingShare.accept(this, intent) }
+        PromoConfig.serverUrl = BuildConfig.PROMO_SERVER_URL
+        PromoConfig.cloudProject = BuildConfig.PROMO_CLOUD_PROJECT
         setContent { App() }
         // Play-installed releases receive updates through Google Play, not GitHub APKs.
         if (!BuildConfig.PLAY_RELEASE) AzUpdateChecker.check(this, "HereLiesAz/stencil-artist")

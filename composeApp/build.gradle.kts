@@ -100,6 +100,8 @@ kotlin {
             implementation(libs.androidx.camera.lifecycle)
             implementation(libs.androidx.camera.view)
             implementation(libs.mlkit.barcode.scanning)
+            // Proves a Play purchase to the "own one, get the other" code server.
+            implementation(libs.play.integrity)
         }
         getByName("desktopMain").dependencies {
             implementation(compose.desktop.currentOs)

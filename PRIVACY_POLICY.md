@@ -1,11 +1,11 @@
 # Privacy Policy for Stencil Artist
 
-Effective Date: December 25, 2026
+Effective Date: January 1, 2027
 
 Stencil Artist ("the App") turns images into stencil layers. It has an Android app, a desktop app
 (Windows, macOS, Linux) and a web app. The
-developer runs no server for the App and receives no data from it. The App does, however, contact a few
-third-party services, described below. This policy is written from the App's source code; where something
+developer's only server for the App hands out the code for the free second app, and only if you ask
+(section 2). The App also contacts a few third-party services, described below. This policy is written from the App's source code; where something
 could not be verified, it says so.
 
 ## 1. Your images and stencils stay on your device
@@ -40,6 +40,12 @@ could not be verified, it says so.
 4. **The web app's host.** The web app is loaded from its host (for example GitHub Pages), which sees
    ordinary web-server request data such as your IP address, under that host's policy. A service worker
    caches the app and models in your browser for offline use.
+
+5. **Free GraffitiXR (Google Play installs only, if you tap it).** "Get GraffitiXR free" on the About
+   screen checks with Google Play Integrity that your copy came from Google Play, then asks the developer's
+   server (run on Cloudflare) for a code. It sends a Play Integrity token and your device's Android ID for
+   this app. The server keeps a SHA-256 form of that ID next to the code it gave you, so each device gets
+   one code. No image or project data is sent. Google and Cloudflare see your IP address.
 
 ## 3. Camera (barcode scanning)
 - The desktop app does not use a camera: you type the barcode.
