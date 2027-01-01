@@ -20,9 +20,7 @@ Do not use glossy spray paint colors. Gloss is shiny glue, and stencils rely on 
 
 ## 3. Size and material
 
-I used to cut stencils on particle board. My fingers bled a lot. It built character. Don't do that. It dulls and breaks your blades, and the character it built was an idiot.
-
-Buy a large, self-healing cutting mat and go enjoy your fingers.
+I used to cut stencils on particle board. My fingers bled a lot. It built character. Don't do that. It dulls and breaks your blades, and the character it built was an idiot. Buy a large, self-healing cutting mat and go enjoy your fingers.
 
 ## 7. Painting
 
