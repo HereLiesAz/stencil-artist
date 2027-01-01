@@ -62,6 +62,10 @@ internal data class ProjectSetup(
     val cutOut: Boolean = true,
 )
 
+/** The one measurement a new project asks for, as (width, height): the other follows the picture. */
+internal fun projectSize(widthMm: Float, aspect: Float, byHeight: Boolean): Pair<Float?, Float?> =
+    if (byHeight) null to widthMm * aspect else widthMm to null
+
 /** Asked once, before the first stencil is made. Every answer has a default, so Create works at once. */
 @Composable
 internal fun NewProjectScreen(
@@ -71,7 +75,7 @@ internal fun NewProjectScreen(
     var sheets by remember(image) { mutableStateOf<Int?>(null) }
     var colours by remember(image) { mutableStateOf(listOf<Int>()) }
     var byHeight by remember(image) { mutableStateOf(false) }
-    var sizeMm by remember(image) { mutableStateOf(203.2) }
+    var widthMm by remember(image) { mutableStateOf(203.2f) }
     var paper by remember(image) { mutableStateOf<Paper?>(Paper.US_LETTER) }
     var board by remember(image) { mutableStateOf(false) }
     var cutOut by remember(image) { mutableStateOf(true) }
@@ -121,14 +125,14 @@ internal fun NewProjectScreen(
                     modifier = Modifier.touchTarget()) { Text("Add colour") }
             }
             Section("Size") {
-                ChipRow {
-                    Choice("Width", !byHeight) { byHeight = false }
-                    Choice("Height", byHeight) { byHeight = true }
-                }
-                val unit = Units.current()
+                // One stencil in the picture's proportions: either slider moves both, and the last one moved is the
+                // size asked for.
+                val aspect = image.height.toFloat() / image.width
                 Units.Picker()
-                NumberField("${if (byHeight) "Height" else "Width"} (${unit.symbol})", sizeMm / unit.mm, unit.places,
-                    { if (it > 0) sizeMm = it * unit.mm })
+                LengthSlider("Width", widthMm, 50f..1000f) { widthMm = it; byHeight = false }
+                LengthSlider("Height", widthMm * aspect, 50f * aspect..1000f * aspect) {
+                    widthMm = it / aspect; byHeight = true
+                }
             }
             Section("Paper") {
                 ChipRow { for (preset in Paper.PRESETS) Choice(preset.name, paper?.name == preset.name) { paper = preset } }
@@ -137,10 +141,10 @@ internal fun NewProjectScreen(
             ToggleRow("Cut out subject", cutOut) { cutOut = it }
             ConveyAction(
                 onClick = {
-                    val mm = sizeMm.toFloat()
+                    val size = projectSize(widthMm, image.height.toFloat() / image.width, byHeight)
                     onCreate(ProjectSetup(
                         sheets = sheets, colours = colours.ifEmpty { null },
-                        widthMm = mm.takeUnless { byHeight }, heightMm = mm.takeIf { byHeight },
+                        widthMm = size.first, heightMm = size.second,
                         paper = paper, posterBoard = board, cutOut = cutOut,
                     ))
                 },

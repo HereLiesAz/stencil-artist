@@ -66,7 +66,7 @@ with `-PpaintsLicenceCleared=false`.
 - **A layer's colour is paint only.** Once the stencil is made, changing a colour never cuts it again; the
   paint stays with its layer when the stencil is remade.
 - **New stencil** asks, before anything is made: how many stencils, which paint colours (the same choices as
-  Layers: the picture's own, spray can colours or a custom one; the base stays black), the width or height,
+  Layers: the picture's own, spray can colours or a custom one; the base stays black), the size (a width slider and a height slider, in the picture's proportions),
   the paper, whether to mount on poster board, and whether to cut the subject out. Every answer has a
   default.
 - **Checks** holds the cut risks, the size (width or height), **Print** (paper, mounting, and a drawing of
