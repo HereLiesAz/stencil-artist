@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.Sheet
 import kotlin.test.AfterTest
 import kotlinx.coroutines.CoroutineScope
@@ -29,23 +30,25 @@ class NewProjectTest {
 
     private val job = SupervisorJob()
 
-    @AfterTest fun stop() = job.cancel()
-
-    @Test fun theSizeAskedForIsTheSliderLastMoved() {
-        assertEquals(200f to null, projectSize(200f, 0.5f, byHeight = false))
-        assertEquals(null to 100f, projectSize(200f, 0.5f, byHeight = true))
+    @Test fun aColourForEveryLayerPaintsTheBaseTooAndFewerLeaveItBlack() {
+        val made = Separation(2, 1, listOf(Sheet(-0x1000000), Sheet(-1)), intArrayOf(0, 1))
+        assertEquals(listOf(0, 1), paintByLightness(made, listOf(0x202020, 0xE0E0E0)).map { it.sheet }.sorted())
+        assertEquals(listOf(1), paintByLightness(made, listOf(0xE0E0E0)).map { it.sheet })
     }
 
-    @Test fun everyAnswerHasADefaultSoCreateWorksAtOnce() {
+    @AfterTest fun stop() = job.cancel()
+
+    @Test fun everyAnswerHasADefaultSoBeginWorksAtOnce() {
         var made: ProjectSetup? = null
         Screen { NewProjectScreen(image, StencilState(CoroutineScope(job), SubjectIsolator(NoModels), DepthEstimator(NoModels), NoCatalogue), { Isolation.NoSubject }, onCancel = {}, onCreate = { made = it }) }.use { screen ->
-            for (name in listOf("Stencils", "Colours", "Size", "Paper")) assertTrue(screen.shows(name), name)
-            screen.press("Create stencil")
+            for (name in listOf("Stencils", "Colours")) assertTrue(screen.shows(name), name)
+            for (name in listOf("Size", "Paper", "Auto")) assertTrue(!screen.shows(name), name)
+            screen.press("Begin")
         }
         val setup = assertNotNull(made)
         assertEquals(null, setup.colours)
-        assertEquals(203.2f, setup.widthMm)
-        assertEquals(null, setup.heightMm)
+        assertEquals(null, setup.sheets)
+        assertEquals(NEW_WIDTH_MM, setup.widthMm)
     }
 }
 

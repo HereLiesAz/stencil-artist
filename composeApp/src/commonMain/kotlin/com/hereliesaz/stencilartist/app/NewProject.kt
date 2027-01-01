@@ -3,6 +3,7 @@ package com.hereliesaz.stencilartist.app
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +38,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hereliesaz.stencilartist.core.ColorParams
+import com.hereliesaz.stencilartist.core.paint.Can
+import com.hereliesaz.stencilartist.core.paint.HexSource
+import com.hereliesaz.stencilartist.core.paint.PaintCatalogue
 import com.hereliesaz.stencilartist.core.PaletteColor
 import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.SubjectColours
@@ -45,7 +48,6 @@ import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.Tones
 import com.hereliesaz.stencilartist.core.export.Paper
 import compose.conveyance.ConveyWeight
-import compose.conveyance.conveyPress
 import compose.conveyance.foundation.ConveyOutcome
 
 /**
@@ -62,24 +64,28 @@ internal data class ProjectSetup(
     val cutOut: Boolean = true,
 )
 
-/** The one measurement a new project asks for, as (width, height): the other follows the picture. */
-internal fun projectSize(widthMm: Float, aspect: Float, byHeight: Boolean): Pair<Float?, Float?> =
-    if (byHeight) null to widthMm * aspect else widthMm to null
+/** The width a new stencil starts at; it is changed with the other print settings. */
+internal const val NEW_WIDTH_MM = 203.2f
 
-/** Asked once, before the first stencil is made. Every answer has a default, so Create works at once. */
+/** The dropdown's first entry: every brand's cans are candidates. */
+internal const val ALL_BRANDS = "All Paint Brands"
+
+/** For each of [colours], the nearest can of [brand] (of any brand when null), or null where there is none. */
+internal fun nearestCans(catalogue: PaintCatalogue, colours: List<Int>, brand: String?): List<Can?> {
+    val allowed = if (brand == null) emptySet() else setOf(brand)
+    return colours.map { catalogue.bestCans(listOf(it), allowed).firstOrNull()?.cans?.first() }
+}
+
+/** Asked once, before the first stencil is made. Every answer has a default, so Begin works at once. */
 @Composable
 internal fun NewProjectScreen(
     image: RgbaImage, state: StencilState, isolate: suspend (RgbaImage) -> Isolation,
     onCancel: () -> Unit, onCreate: (ProjectSetup) -> Unit,
 ) {
     var sheets by remember(image) { mutableStateOf<Int?>(null) }
-    var colours by remember(image) { mutableStateOf(listOf<Int>()) }
-    var byHeight by remember(image) { mutableStateOf(false) }
-    var widthMm by remember(image) { mutableStateOf(203.2f) }
-    var paper by remember(image) { mutableStateOf<Paper?>(Paper.US_LETTER) }
-    var board by remember(image) { mutableStateOf(false) }
+    var brand by remember(image) { mutableStateOf<String?>(null) }
+    var dropped by remember(image) { mutableStateOf(setOf<Int>()) }
     var cutOut by remember(image) { mutableStateOf(true) }
-    var hex by remember(image) { mutableStateOf("") }
     val bitmap = remember(image) { argbToImageBitmap(image.pixels, image.width, image.height) }
     // The subject's colours, found as the layers find them: from the cut-out, when the background goes.
     val fromPicture by produceState(emptyList<Int>(), image, cutOut) {
@@ -87,11 +93,13 @@ internal fun NewProjectScreen(
         value = withContext(Dispatchers.Default) { SubjectColours.of(subject) }
     }
     LaunchedEffect(Unit) { state.ensureCatalogue() }
-    fun add(colour: Int) {
-        val opaque = colour or 0xFF000000.toInt()
-        if (opaque !in colours && colours.size < ColorParams.MAX_SHEETS) colours = colours + opaque
-        hex = ""
+    val catalogue = state.catalogue
+    // Every colour of the picture starts matched to a can, and every matched can starts chosen.
+    val matched = remember(catalogue, fromPicture, brand) {
+        if (catalogue == null) emptyList() else nearestCans(catalogue, fromPicture, brand)
     }
+    val chosen = matched.mapNotNull { it?.rgb }.distinct().filterNot { it in dropped }
+    val count = sheets ?: chosen.size.takeIf { it > 0 }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.l),
@@ -100,71 +108,76 @@ internal fun NewProjectScreen(
             Text("New stencil", style = MaterialTheme.typography.titleLarge)
             Image(bitmap, contentDescription = "The picture", Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit)
             Section("Stencils") {
-                ChipRow { Choice("Auto", sheets == null) { sheets = null } }
-                Stepper(sheets ?: 4, 1..ColorParams.MAX_SHEETS, "stencils") { sheets = it }
+                Stepper(count ?: 4, 1..ColorParams.MAX_SHEETS, "stencils") { sheets = it }
             }
             Section("Colours") {
-                if (colours.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s),
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    for (colour in colours) Box(
-                        Modifier.size(48.dp).conveyPress(role = Role.Button, onClick = { colours = colours - colour })
-                            .background(Color(colour), CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                            .semantics { contentDescription = "Drop colour ${PaletteColor.hex(colour)}" },
+                    fromPicture.forEachIndexed { i, colour ->
+                        val can = matched.getOrNull(i)
+                        val rgb = can?.rgb
+                        val on = rgb != null && rgb !in dropped
+                        Column(
+                            Modifier.clickable(enabled = rgb != null, role = Role.Checkbox, onClick = {
+                                if (rgb != null) dropped = if (on) dropped + rgb else dropped - rgb
+                            }).semantics(mergeDescendants = true) {
+                                contentDescription = "Colour ${PaletteColor.hex(colour)}" + (can?.let { ", " + it.displayName } ?: "")
+                                selected = on
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Space.xs),
+                        ) {
+                            Box(Modifier.size(48.dp).background(Color(colour), MaterialTheme.shapes.small)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small))
+                            CanTop(rgb, on, can?.hexSource == HexSource.SAMPLED, 48.dp, artIndex = i)
+                        }
+                    }
+                }
+                if (catalogue != null) {
+                    Dropdown("Brand", brand ?: ALL_BRANDS,
+                        listOf(DropdownItem(ALL_BRANDS, brand == null) { brand = null; dropped = emptySet() }) +
+                            catalogue.brands.filter { name -> catalogue.cans(name).any { it.rgb != null } }.map { name ->
+                                DropdownItem(name, brand == name) { brand = name; dropped = emptySet() }
+                            },
+                        maxHeight = 240.dp,
                     )
+                } else {
+                    Hint(if (state.catalogueLoading) "Loading spray can colours…"
+                        else state.catalogueError ?: "Spray can catalogue unavailable.")
+                    if (!state.catalogueLoading) {
+                        SecondaryAction(onClick = state::ensureCatalogue, modifier = Modifier.touchTarget()) { Text("Try again") }
+                    }
                 }
-                Hint(if (colours.isEmpty()) "None chosen: taken from the picture." else "Tap a colour to drop it.")
-                val typed = PaletteColor.parseHex(hex)
-                ColourChoices(
-                    // Nothing is selected until a colour is typed: no can is this one.
-                    state, fromPicture, typed ?: 0, hex, { hex = it },
-                    taken = { rgb -> colours.any { it and 0xFFFFFF == rgb and 0xFFFFFF } },
-                    onPreview = {},
-                    onPick = { rgb -> add(rgb); true },
-                )
-                SecondaryAction(onClick = { if (typed != null) add(typed) }, enabled = typed != null,
-                    modifier = Modifier.touchTarget()) { Text("Add colour") }
-            }
-            Section("Size") {
-                // One stencil in the picture's proportions: either slider moves both, and the last one moved is the
-                // size asked for.
-                val aspect = image.height.toFloat() / image.width
-                Units.Picker()
-                LengthSlider("Width", widthMm, 50f..1000f) { widthMm = it; byHeight = false }
-                LengthSlider("Height", widthMm * aspect, 50f * aspect..1000f * aspect) {
-                    widthMm = it / aspect; byHeight = true
-                }
-            }
-            Section("Paper") {
-                ChipRow { for (preset in Paper.PRESETS) Choice(preset.name, paper?.name == preset.name) { paper = preset } }
-                ToggleRow("Mount on poster board", board) { board = it }
             }
             ToggleRow("Cut out subject", cutOut) { cutOut = it }
-            ConveyAction(
-                onClick = {
-                    val size = projectSize(widthMm, image.height.toFloat() / image.width, byHeight)
-                    onCreate(ProjectSetup(
-                        sheets = sheets, colours = colours.ifEmpty { null },
-                        widthMm = size.first, heightMm = size.second,
-                        paper = paper, posterBoard = board, cutOut = cutOut,
-                    ))
-                },
-                weight = ConveyWeight.Primary, fillWidth = true,
-                purpose = "Make the stencil with these choices",
-                produces = ConveyOutcome.StateChange("the studio opens on the new stencil"),
-            ) { Text("Create stencil") }
-            SecondaryAction(onClick = onCancel, modifier = Modifier.fillMaxWidth().touchTarget()) { Text("Cancel") }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+                SecondaryAction(onClick = onCancel, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
+                ConveyAction(
+                    onClick = {
+                        onCreate(ProjectSetup(
+                            sheets = count, colours = chosen.ifEmpty { null },
+                            widthMm = NEW_WIDTH_MM, cutOut = cutOut,
+                        ))
+                    },
+                    modifier = Modifier.weight(1f),
+                    weight = ConveyWeight.Primary, fillWidth = true,
+                    purpose = "Make the stencil with these choices",
+                    produces = ConveyOutcome.StateChange("the studio opens on the new stencil"),
+                ) { Text("Begin") }
+            }
         }
     }
 }
 
 /**
- * [chosen] colours for [made]'s layers, matched by lightness. The base stays black unless nothing but black
- * would be left to paint it.
+ * [chosen] colours for [made]'s layers, matched by lightness. The base stays black unless there is a colour for
+ * every layer, and then it takes the darkest.
  */
 internal fun paintByLightness(made: Separation, chosen: List<Int>): List<LateColour> {
     fun light(c: Int) = Tones.luma((c shr 16) and 255, (c shr 8) and 255, c and 255)
     val paints = chosen.filter { it and 0xFFFFFF != 0 }.sortedBy(::light)
-    val layers = (1 until made.sheets.size).sortedBy { light(made.sheets[it].color) }
+    val first = if (paints.size >= made.sheets.size) 0 else 1
+    val layers = (first until made.sheets.size).sortedBy { light(made.sheets[it].color) }
     return layers.take(paints.size).mapIndexed { rank, sheet ->
         LateColour(sheet, paints[rank] or 0xFF000000.toInt(), made.width, made.height, made.checkpointMask(sheet))
     }

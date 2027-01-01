@@ -189,17 +189,17 @@ def smoke(browser, url, width, height, directory, profile=False):
         chooser.value.set_files({"name": "smoke.png", "mimeType": "image/png",
                                  "buffer": buffer.getvalue()})
         # The new project is set up first; every answer has a default.
-        control(page, "Create stencil").wait_for(state="attached")
+        control(page, "Begin").wait_for(state="attached")
         page.screenshot(path=directory / f"{label}-new-project.png")
         # The button is at the foot of a scrolling screen.
         page.mouse.move(width / 2, height / 2)
         for _ in range(60):
-            if control(page, "Create stencil").is_visible():
+            if control(page, "Begin").is_visible():
                 break
             page.mouse.wheel(0, 200)
             page.wait_for_timeout(150)
         page.wait_for_timeout(800)
-        click(page, "Create stencil")
+        click(page, "Begin")
         # Processing shows its progress in place on the canvas; nothing blocks the studio and no dialog appears.
         control(page, "Subject tool").wait_for(state="visible")
         assert page.locator("dialog").count() == 0, "A modal dialog appeared during processing"
