@@ -536,14 +536,14 @@ private fun Studio(
                     CanvasHost(state, ui, zoomControls = true, Modifier.weight(1f).fillMaxHeight())
                     Column(Modifier.width(360.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
                         BottomSheet(state, ui, Modifier.weight(1f).fillMaxWidth())
-                        EditorFoot(state, ui)
+                        EditorFoot(state, ui, history, onUndo, onRedo)
                     }
                 }
             } else {
                 CanvasHost(state, ui, zoomControls = false, Modifier.weight(1f).fillMaxWidth())
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
                     BottomSheet(state, ui, Modifier.fillMaxWidth().heightIn(max = trayMax))
-                    EditorFoot(state, ui)
+                    EditorFoot(state, ui, history, onUndo, onRedo)
                 }
             }
         }
@@ -601,13 +601,15 @@ private fun TopBar(
     @Composable fun RowScope.Status() = Text(saved, modifier = Modifier.semantics { contentDescription = saved },
         style = MaterialTheme.typography.labelSmall, maxLines = 1,
         color = if (warning == null) scheme.onSurfaceVariant else scheme.error)
+    // While an adjustment is open, undo and redo are at the foot beside its name instead.
     @Composable fun RowScope.Actions() {
+        if (ui.option != null) return
         HistoryButton("Undo", history.canUndo, mirrored = false, onClick = onUndo)
         HistoryButton("Redo", history.canRedo, mirrored = true, onClick = onRedo)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            // Undo and redo sit at the far right of the top row, at every width; View and Export are in the menu.
+            // With no adjustment open, undo and redo sit at the far right of the top row; View and Export are in the menu.
             Menu()
             // On a narrow screen the buttons leave the swatches no room here, so they get a row of their own.
             if (wide) { Swatches(); Status() } else Spacer(Modifier.weight(1f))
@@ -674,7 +676,7 @@ private fun MenuSheet(
 
 /** Undo or redo as a curved arrow; its accessible name is the word. */
 @Composable
-private fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onClick: () -> Unit) {
+internal fun HistoryButton(name: String, enabled: Boolean, mirrored: Boolean, onClick: () -> Unit) {
     val ink = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
     Box(
         Modifier.size(TOUCH_MIN_DP.dp).clip(CircleShape)
@@ -763,10 +765,12 @@ private const val MESSAGE_SHOWN_MS = 4_500L
 /** How long the same generation note stays quiet after it has been shown. */
 private const val MESSAGE_COOLDOWN_MS = 120_000L
 
-/** Under the picture: Cancel and Done while an adjustment is open, else the category's options and the categories. */
+/** Under the picture: Cancel, undo, redo and Done while an adjustment is open, else the category's options and the categories. */
 @Composable
-private fun EditorFoot(state: StencilState, ui: StudioUi) {
-    if (ui.option != null) OptionActions(state, ui)
+private fun EditorFoot(
+    state: StencilState, ui: StudioUi, history: EditHistory<StencilSnapshot>, onUndo: () -> Unit, onRedo: () -> Unit,
+) {
+    if (ui.option != null) OptionActions(state, ui, history.canUndo, history.canRedo, onUndo, onRedo)
     else {
         if (!ui.showOpen && ui.tryingLayer == null) OptionRow(state, ui)
         CategoryBar(ui)

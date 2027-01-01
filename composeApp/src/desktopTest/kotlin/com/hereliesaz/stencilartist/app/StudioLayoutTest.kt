@@ -109,6 +109,21 @@ class StudioLayoutTest {
         assertFalse(ui.cropping)
     }
 
+    @Test fun anOpenAdjustmentHasUndoAndRedoAtItsFoot() {
+        val s = opened()
+        val ui = StudioUi().apply { openTool(StudioTool.SUBJECT) }
+        ui.openOption(s, "Crop")
+        var undone = 0
+        var redone = 0
+        Screen { OptionActions(s, ui, canUndo = true, canRedo = true, onUndo = { undone++ }, onRedo = { redone++ }) }.use { screen ->
+            screen.press("Undo")
+            screen.press("Redo")
+        }
+        assertEquals(1, undone)
+        assertEquals(1, redone)
+        assertEquals("Crop", ui.option, "undoing does not close the adjustment")
+    }
+
     @Test fun edgesAreASubsectionOfLayers() {
         val s = opened()
         val ui = StudioUi().apply { openTool(StudioTool.COLOUR) }

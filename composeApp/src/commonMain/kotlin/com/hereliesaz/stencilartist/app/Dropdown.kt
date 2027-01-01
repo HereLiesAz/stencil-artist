@@ -1,5 +1,9 @@
 package com.hereliesaz.stencilartist.app
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,7 +43,7 @@ internal class DropdownItem(val label: String, val chosen: Boolean = false, val 
  * list, and in place a long list scrolls with its panel.
  */
 @Composable
-internal fun Dropdown(name: String, value: String, items: List<DropdownItem>, keepOpen: Boolean = false) {
+internal fun Dropdown(name: String, value: String, items: List<DropdownItem>, keepOpen: Boolean = false, maxHeight: Dp? = null) {
     var open by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(6.dp)
@@ -60,7 +64,9 @@ internal fun Dropdown(name: String, value: String, items: List<DropdownItem>, ke
                 drawLine(ink, Offset(size.width / 2, size.height * to), Offset(size.width, size.height * from), w, StrokeCap.Round)
             }
         }
-        if (open) for (item in items) {
+        // A long list scrolls inside [maxHeight]; without one it is laid out whole.
+        val list = if (maxHeight == null) Modifier else Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())
+        if (open) Column(list) { for (item in items) {
             Row(
                 Modifier.fillMaxWidth().touchTarget()
                     .conveyPress(role = Role.Button, onClick = { item.pick(); if (!keepOpen) open = false })
@@ -71,6 +77,6 @@ internal fun Dropdown(name: String, value: String, items: List<DropdownItem>, ke
             ) {
                 Text(item.label, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
             }
-        }
+        } }
     }
 }

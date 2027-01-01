@@ -54,7 +54,7 @@ with `-PpaintsLicenceCleared=false`.
   or Paint protected areas to choose the gesture. While a paint colour is open in Layers, tap
   the picture to pick from it; in Checks, tap the picture to inspect that point. Export settings include a resizable combined preview.
   The area selector is deterministic, not a semantic object-recognition model.
-- **Undo and redo** in the top bar cover every tool: mask and depth strokes, looks, layer count,
+- **Undo and redo**, in the top bar, or either side of the name at the foot while an adjustment is open, cover every tool: mask and depth strokes, looks, layer count,
   light, edges and paint colours. The menu (three bars) opens **Projects**, which keeps named versions of the work with thumbnails;
   each can be opened, renamed or deleted, and a delete can be taken back for a moment.
 - **Looks** (Natural, Bold, Two tone, Pop) set mode, layer count and adjustments in one tap.
@@ -65,10 +65,10 @@ with `-PpaintsLicenceCleared=false`.
   one as it sets off and at each new place.
 - **A layer's colour is paint only.** Once the stencil is made, changing a colour never cuts it again; the
   paint stays with its layer when the stencil is remade.
-- **New stencil** asks, before anything is made: how many stencils, which paint colours (the same choices as
-  Layers: the picture's own, spray can colours or a custom one; the base stays black), the size (a width slider and a height slider, in the picture's proportions),
-  the paper, whether to mount on poster board, and whether to cut the subject out. Every answer has a
-  default.
+- **New stencil** shows the picture's colours, each with its nearest spray can under it (all chosen; tap one to
+  drop it), with **−** and **+** at the ends of the row for the number of layers (one per chosen can colour unless
+  changed), a **Brand** list (All Paint Brands at first) and whether to cut the subject out. **Begin** makes it.
+  Size, paper and mounting are set later, in Checks.
 - **Checks** holds the cut risks, the size (width or height), **Print** (paper, mounting, and a drawing of
   how the stencil splits into pages and poster boards) and **Cutter**.
 - **Export**, in the menu: Project (`.fux`, the default), PNG, ZIP, Print PDF and Cutter. A picture sent by GraffitiXR gets one action, **Send to GraffitiXR**. It waits, with the reason
