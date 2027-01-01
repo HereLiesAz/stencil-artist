@@ -382,6 +382,8 @@ fun App() {
                     state, ui, Modifier.align(if (ui.exportOpen) Alignment.TopCenter else Alignment.BottomCenter).padding(Space.s),
                 )
                 TutorialDialog(tutorial)
+                // After the tutorial step, never on top of it.
+                if (ready && !tutorial.blocks(tutorialScreen)) PromoPopup(store)
             }
         }
     } }

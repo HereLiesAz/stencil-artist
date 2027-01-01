@@ -53,6 +53,9 @@ internal class Tutorial(private val store: KeyValueStore) {
         showing = screen
     }
 
+    /** Whether a step is open, or about to open for [screen]. */
+    fun blocks(screen: TutorialScreen?): Boolean = showing != null || (screen != null && screen.id !in seen)
+
     /** Opens the step for [screen] regardless of whether it was seen. */
     fun open(screen: TutorialScreen) { showing = screen }
 
