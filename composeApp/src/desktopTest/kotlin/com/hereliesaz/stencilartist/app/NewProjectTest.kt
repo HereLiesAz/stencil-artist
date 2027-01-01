@@ -31,6 +31,11 @@ class NewProjectTest {
 
     @AfterTest fun stop() = job.cancel()
 
+    @Test fun theSizeAskedForIsTheSliderLastMoved() {
+        assertEquals(200f to null, projectSize(200f, 0.5f, byHeight = false))
+        assertEquals(null to 100f, projectSize(200f, 0.5f, byHeight = true))
+    }
+
     @Test fun everyAnswerHasADefaultSoCreateWorksAtOnce() {
         var made: ProjectSetup? = null
         Screen { NewProjectScreen(image, StencilState(CoroutineScope(job), SubjectIsolator(NoModels), DepthEstimator(NoModels), NoCatalogue), { Isolation.NoSubject }, onCancel = {}, onCreate = { made = it }) }.use { screen ->
