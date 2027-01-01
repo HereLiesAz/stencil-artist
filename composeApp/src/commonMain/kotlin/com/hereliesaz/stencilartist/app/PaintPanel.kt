@@ -743,6 +743,12 @@ private fun CanCarousel(
                         else "Your colour for this can",
                         style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
                     )
+                    val base = candidate ?: current.rgb ?: 0
+                    for ((label, shift) in listOf("Red" to 16, "Green" to 8, "Blue" to 0)) {
+                        NumberSlider("$label channel", ((base shr shift) and 0xFF).toFloat(), 0f..255f, 0) {
+                            hexDraft = PaletteColor.hex(PaletteColor.withChannel(base, shift, it.roundToInt()))
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.s),

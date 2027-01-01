@@ -224,8 +224,8 @@ internal fun PrintSection(
         }
         if (settings.paper == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                NumberField("Paper width (mm)", settings.customWidthMm, 1, { if (it > 0) settings.customWidthMm = it }, Modifier.weight(1f), onDraft = { onDraft("paperWidth", it) })
-                NumberField("Paper height (mm)", settings.customHeightMm, 1, { if (it > 0) settings.customHeightMm = it }, Modifier.weight(1f), onDraft = { onDraft("paperHeight", it) })
+                NumberField("Paper width (mm)", settings.customWidthMm, 130f..1200f, 1, { if (it > 0) settings.customWidthMm = it }, Modifier.weight(1f), onDraft = { onDraft("paperWidth", it) })
+                NumberField("Paper height (mm)", settings.customHeightMm, 130f..1200f, 1, { if (it > 0) settings.customHeightMm = it }, Modifier.weight(1f), onDraft = { onDraft("paperHeight", it) })
             }
         }
         Hint(
@@ -241,12 +241,12 @@ internal fun PrintSection(
         }
         if (settings.mountMode == 2) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                NumberField("Board width (in)", settings.boardWidthIn, 2, { if (it > 0) settings.boardWidthIn = it }, Modifier.weight(1f), onDraft = { onDraft("boardWidth", it) })
-                NumberField("Board height (in)", settings.boardHeightIn, 2, { if (it > 0) settings.boardHeightIn = it }, Modifier.weight(1f), onDraft = { onDraft("boardHeight", it) })
+                NumberField("Board width (in)", settings.boardWidthIn, 18f..60f, 2, { if (it > 0) settings.boardWidthIn = it }, Modifier.weight(1f), onDraft = { onDraft("boardWidth", it) })
+                NumberField("Board height (in)", settings.boardHeightIn, 18f..60f, 2, { if (it > 0) settings.boardHeightIn = it }, Modifier.weight(1f), onDraft = { onDraft("boardHeight", it) })
             }
         }
         if (settings.mountMode != 0) {
-            NumberField("Border (in)", settings.borderIn, 2, { if (it > 0) settings.borderIn = it }, Modifier.fillMaxWidth(), onDraft = { onDraft("boardBorder", it) })
+            NumberField("Border (in)", settings.borderIn, 1f..6f, 2, { if (it > 0) settings.borderIn = it }, Modifier.fillMaxWidth(), onDraft = { onDraft("boardBorder", it) })
             mountResult.exceptionOrNull()?.let { Text(it.message ?: "These board settings do not work.", style = MaterialTheme.typography.bodySmall) }
             Hint(
                 "Boards sit edge to edge. Start page A1 at the top left of board 1. Where a page crosses a board edge, " +
@@ -258,20 +258,20 @@ internal fun PrintSection(
         if (stencil != null && aspect != null && options.isSuccess) {
             if (mount == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    NumberField("Sheets wide", PrintSizing.sheetsWide(widthMm, page), 2, {
+                    NumberField("Sheets wide", PrintSizing.sheetsWide(widthMm, page), 0.25f..20f, 2, {
                         if (it > 0) onWidth(PrintSizing.widthMmForSheetsWide(it, page))
                     }, Modifier.weight(1f), onDraft = { onDraft("sheetsWide", it) })
-                    NumberField("Sheets high", PrintSizing.sheetsHigh(widthMm, aspect, page), 2, {
+                    NumberField("Sheets high", PrintSizing.sheetsHigh(widthMm, aspect, page), 0.25f..20f, 2, {
                         if (it > 0) onWidth(PrintSizing.widthMmForSheetsHigh(it, aspect, page))
                     }, Modifier.weight(1f), onDraft = { onDraft("sheetsHigh", it) })
                 }
             } else {
                 val landscape = BoardGrid.of(widthMm, widthMm * aspect, mount).landscape
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    NumberField("Boards wide", PrintSizing.boardsWide(widthMm, mount, landscape), 2, {
+                    NumberField("Boards wide", PrintSizing.boardsWide(widthMm, mount, landscape), 0.25f..8f, 2, {
                         if (it > 0) onWidth(PrintSizing.widthMmForBoardsWide(it, mount, landscape))
                     }, Modifier.weight(1f), onDraft = { onDraft("boardsWide", it) })
-                    NumberField("Boards high", PrintSizing.boardsHigh(widthMm, aspect, mount, landscape), 2, {
+                    NumberField("Boards high", PrintSizing.boardsHigh(widthMm, aspect, mount, landscape), 0.25f..8f, 2, {
                         if (it > 0) onWidth(PrintSizing.widthMmForBoardsHigh(it, aspect, mount, landscape))
                     }, Modifier.weight(1f), onDraft = { onDraft("boardsHigh", it) })
                 }
