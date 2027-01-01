@@ -22,7 +22,13 @@ import kotlinx.coroutines.delay
 
 /** Work shorter than this shows no tip: a sentence that flashes past cannot be read. */
 private const val TIP_DELAY_MS = 600L
-private const val TIP_HOLD_MS = 7000L
+/** A moment to notice a new tip, then an unhurried pace per word (150 a minute). */
+private const val TIP_NOTICE_MS = 1500L
+private const val TIP_WORD_MS = 400L
+
+/** How long [tip] stays up: long enough to read it, so a longer one stays longer. */
+internal fun tipHoldMillis(tip: String): Long =
+    TIP_NOTICE_MS + TIP_WORD_MS * tip.split(Regex("\\s+")).count { it.isNotEmpty() }
 
 /**
  * What there is to watch while the app works: one of [StencilTips] after another, over the picture. It takes no
@@ -39,9 +45,10 @@ internal fun LoadingTip(loading: Boolean, modifier: Modifier = Modifier) {
         }
         delay(TIP_DELAY_MS)
         while (true) {
-            tip = StencilTips.pieces[next[0]]
+            val piece = StencilTips.pieces[next[0]]
+            tip = piece
             next[0] = (next[0] + 1) % StencilTips.pieces.size
-            delay(TIP_HOLD_MS)
+            delay(tipHoldMillis(piece))
         }
     }
     Crossfade(tip, modifier, label = "loadingTip") { shown ->

@@ -22,6 +22,16 @@ Do not use glossy spray paint colors. Gloss is shiny glue, and stencils rely on 
 
 I used to cut stencils on particle board. My fingers bled a lot. It built character. Don't do that. It dulls and breaks your blades, and the character it built was an idiot. Buy a large, self-healing cutting mat and go enjoy your fingers.
 
+This app automatically generates an outlines-only pdf of your stencil at any size you like, spread across 8.5x11" sheets of paper, to use any printer without wasting ink.
+
+Posterboard is cheap, durable, and sold everywhere. That's why this app divides your stencil into posterboard-sized pieces, if you want it to.
+
+## 4. Printing and assembly
+
+If you want to go big, learn from ancient Greek architecture; "life-sized" will look too short unless you're standing very close.
+
+When gluing sheets of paper to posterboard, I like glue sticks. They dry quickly (and visibly, if the stick is purple), won't make you reprint when it dries too quickly, and doubles as chapstick in the winter.
+
 ## 7. Painting
 
 ### Can control
