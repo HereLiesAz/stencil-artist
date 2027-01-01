@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -77,16 +78,32 @@ internal fun nearestCans(catalogue: PaintCatalogue, colours: List<Int>, brand: S
     return colours.map { catalogue.bestCans(listOf(it), allowed).firstOrNull()?.cans?.first() }
 }
 
+/** One line of the account: [label], and its [value] at the far end. A line with [onClick] changes when tapped. */
+@Composable
+private fun Detail(label: String, value: String, onClick: (() -> Unit)? = null) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (onClick == null) Modifier else Modifier.touchTarget().clickable(role = Role.Button, onClick = onClick))
+            .semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+    }
+}
+
 /** Asked once, before the first stencil is made. Every answer has a default, so Begin works at once. */
 @Composable
 internal fun NewProjectScreen(
     image: RgbaImage, state: StencilState, isolate: suspend (RgbaImage) -> Isolation,
     onCancel: () -> Unit, onCreate: (ProjectSetup) -> Unit,
 ) {
-    var sheets by remember(image) { mutableStateOf<Int?>(null) }
     var brand by remember(image) { mutableStateOf<String?>(null) }
     var dropped by remember(image) { mutableStateOf(setOf<Int>()) }
     var cutOut by remember(image) { mutableStateOf(true) }
+    var brands by remember(image) { mutableStateOf(false) }
     val bitmap = remember(image) { argbToImageBitmap(image.pixels, image.width, image.height) }
     // The subject's colours, found as the layers find them: from the cut-out, when the background goes.
     val fromPicture by produceState(emptyList<Int>(), image, cutOut) {
@@ -100,57 +117,49 @@ internal fun NewProjectScreen(
         if (catalogue == null) emptyList() else nearestCans(catalogue, fromPicture, brand)
     }
     val chosen = matched.mapNotNull { it?.rgb }.distinct().filterNot { it in dropped }
-    val count = sheets ?: chosen.size.takeIf { it > 0 }
+    // One layer to a can; with none matched yet, the picture decides.
+    val count = chosen.size.takeIf { it > 0 }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // A short account of what is about to be made, not a form: every line is already answered.
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.l),
-            verticalArrangement = Arrangement.spacedBy(Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             Text("New stencil", style = MaterialTheme.typography.titleLarge)
             Image(bitmap, contentDescription = "The picture", Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit)
-            Section("Stencils") {
-                Stepper(count ?: 4, 1..ColorParams.MAX_SHEETS, "stencils") { sheets = it }
-            }
-            Section("Colours") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                    verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    fromPicture.forEachIndexed { i, colour ->
-                        val can = matched.getOrNull(i)
-                        val rgb = can?.rgb
-                        val on = rgb != null && rgb !in dropped
-                        Column(
-                            Modifier.clickable(enabled = rgb != null, role = Role.Checkbox, onClick = {
-                                if (rgb != null) dropped = if (on) dropped + rgb else dropped - rgb
-                            }).semantics(mergeDescendants = true) {
-                                contentDescription = "Colour ${PaletteColor.hex(colour)}" + (can?.let { ", " + it.displayName } ?: "")
-                                selected = on
-                            },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(Space.xs),
-                        ) {
-                            Box(Modifier.size(48.dp).background(Color(colour), MaterialTheme.shapes.small)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small))
-                            CanTop(rgb, on, can?.hexSource == HexSource.SAMPLED, 48.dp, artIndex = i)
-                        }
-                    }
-                }
-                if (catalogue != null) {
-                    Dropdown("Brand", brand ?: ALL_BRANDS,
-                        listOf(DropdownItem(ALL_BRANDS, brand == null) { brand = null; dropped = emptySet() }) +
-                            catalogue.brands.filter { name -> catalogue.cans(name).any { it.rgb != null } }.map { name ->
-                                DropdownItem(name, brand == name) { brand = name; dropped = emptySet() }
-                            },
-                        maxHeight = 240.dp,
-                    )
-                } else {
-                    Hint(if (state.catalogueLoading) "Loading spray can colours…"
-                        else state.catalogueError ?: "Spray can catalogue unavailable.")
-                    if (!state.catalogueLoading) {
-                        SecondaryAction(onClick = state::ensureCatalogue, modifier = Modifier.touchTarget()) { Text("Try again") }
+            Detail("Layers", count?.toString() ?: "Auto")
+            Detail("Colours", if (catalogue != null) "" else if (state.catalogueLoading) "Loading cans…" else "No can catalogue")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                fromPicture.forEachIndexed { i, colour ->
+                    val can = matched.getOrNull(i)
+                    val rgb = can?.rgb
+                    val on = rgb != null && rgb !in dropped
+                    Column(
+                        Modifier.clickable(enabled = rgb != null, role = Role.Checkbox, onClick = {
+                            if (rgb != null) dropped = if (on) dropped + rgb else dropped - rgb
+                        }).semantics(mergeDescendants = true) {
+                            contentDescription = "Colour ${PaletteColor.hex(colour)}" + (can?.let { ", " + it.displayName } ?: "")
+                            selected = on
+                        }.widthIn(min = TOUCH_MIN_DP.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Space.xs),
+                    ) {
+                        Box(Modifier.size(32.dp).background(Color(colour), MaterialTheme.shapes.small)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small))
+                        CanTop(rgb, on, can?.hexSource == HexSource.SAMPLED, 40.dp, artIndex = i)
                     }
                 }
             }
-            ToggleRow("Cut out subject", cutOut) { cutOut = it }
+            if (catalogue == null && !state.catalogueLoading) Detail("Spray cans", "Try again") { state.ensureCatalogue() }
+            if (catalogue != null) {
+                Detail("Brand", brand ?: ALL_BRANDS) { brands = !brands }
+                if (brands) Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                    val names = listOf(null) + catalogue.brands.filter { name -> catalogue.cans(name).any { it.rgb != null } }
+                    for (name in names) Detail("", name ?: ALL_BRANDS) { brand = name; dropped = emptySet(); brands = false }
+                }
+            }
+            Detail("Cut out subject", if (cutOut) "Yes" else "No") { cutOut = !cutOut }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                 SecondaryAction(onClick = onCancel, modifier = Modifier.weight(1f).touchTarget()) { Text("Cancel") }
                 ConveyAction(
