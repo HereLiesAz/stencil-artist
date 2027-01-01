@@ -39,6 +39,10 @@ android {
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
         versionCode = appVersionCode
         versionName = appVersionName
+        // "Own one app, get the other": the code server (GraffitiXR's server/promo-codes/README.md) and the
+        // Google Cloud project linked for Play Integrity. Both are public values. Blank hides the offer.
+        buildConfigField("String", "PROMO_SERVER_URL", "\"${findProperty("PROMO_SERVER_URL") ?: ""}\"")
+        buildConfigField("long", "PROMO_CLOUD_PROJECT", "${(findProperty("PROMO_CLOUD_PROJECT") as String?)?.toLongOrNull() ?: 0L}L")
     }
 
     buildTypes {

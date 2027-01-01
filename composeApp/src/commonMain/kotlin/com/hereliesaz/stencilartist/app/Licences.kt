@@ -28,6 +28,7 @@ private val THIRD_PARTY = listOf(
     "ONNX Runtime (Android, desktop JVM) and ONNX Runtime Web" to "MIT",
     "zxing-wasm, web barcode fallback" to "MIT (zxing-cpp: Apache License 2.0)",
     "Google ML Kit barcode scanning (Android)" to "Google ML Kit terms (not open source)",
+    "Google Play Integrity (Android)" to "Play Core SDK terms (not open source)",
     "Kotlin, coroutines, Compose (incl. Desktop), Material 3, AndroidX, CameraX" to "Apache License 2.0",
     "Skiko and Skia (desktop and web graphics)" to "Apache License 2.0 / BSD 3-Clause",
     "Java runtime in the desktop installers (OpenJDK)" to "GPL v2 with the Classpath Exception",
@@ -48,6 +49,11 @@ internal fun AboutScreen(onClose: () -> Unit) {
                 Text("About Stencil Artist", style = MaterialTheme.typography.titleLarge)
                 Text("Make spray-paint stencils from an image.", style = MaterialTheme.typography.bodyMedium)
                 Text("Version $APP_VERSION", style = MaterialTheme.typography.bodySmall)
+                rememberPromoClaim()?.let { claim ->
+                    Text("Your purchase includes GraffitiXR. Opens Google Play with your code.",
+                        style = MaterialTheme.typography.bodyMedium)
+                    SecondaryAction(onClick = claim, modifier = Modifier.touchTarget()) { Text("Get GraffitiXR free") }
+                }
                 Text("Licences", style = MaterialTheme.typography.titleMedium)
                 Text("Stencil Artist is source available, all rights reserved: the source may be read and " +
                     "commented on. Official builds are free to use for personal and artistic work, and what you make " +
