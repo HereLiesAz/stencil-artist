@@ -54,7 +54,7 @@ with `-PpaintsLicenceCleared=false`.
   or Paint protected areas to choose the gesture. While a paint colour is open in Layers, tap
   the picture to pick from it; in Checks, tap the picture to inspect that point. Export settings include a resizable combined preview.
   The area selector is deterministic, not a semantic object-recognition model.
-- **Undo and redo** in the top bar cover every tool: mask and depth strokes, looks, layer count,
+- **Undo and redo**, in the top bar, or either side of the name at the foot while an adjustment is open, cover every tool: mask and depth strokes, looks, layer count,
   light, edges and paint colours. The menu (three bars) opens **Projects**, which keeps named versions of the work with thumbnails;
   each can be opened, renamed or deleted, and a delete can be taken back for a moment.
 - **Looks** (Natural, Bold, Two tone, Pop) set mode, layer count and adjustments in one tap.
