@@ -433,7 +433,7 @@ private fun ProtectControls(state: StencilState, ui: StudioUi) = with(ui) {
                 1f..maxOf(2f, maxOf(image.width, image.height) / 5f)) { protectRadius = it }
         }
         Hint(if (protecting) "Paint over a face or lettering. Marked areas are washed on the picture."
-            else "The layers start with all their detail. Protected areas keep it when you add smoothing or gap closing, and no bridges are cut through them.")
+            else "Fine detail is protected from the start; Unprotect what may be simplified. Areas you Protect are also kept clear of bridges.")
         SecondaryAction(onClick = { protectDraft = emptyList() }, enabled = protectDraft.isNotEmpty() && !state.busy,
             modifier = Modifier.touchTarget()) { Text("Clear protected areas") }
     }

@@ -89,4 +89,25 @@ class ProtectedAreasTest {
         assertNull(ProtectedAreas.depthEdges(image, FloatArray(n * n) { (it % n) / 400f }), "a gentle slope has no edge")
         assertNull(ProtectedAreas.depthEdges(image, FloatArray(n * n) { .5f }), "flat has none")
     }
+
+    @Test fun aLongFineLineIsDetailAndSpeckleIsNot() {
+        val white = 0xFFFFFFFF.toInt(); val black = 0xFF000000.toInt()
+        val pixels = IntArray(64 * 64) { black }
+        for (x in 4 until 60) pixels[10 * 64 + x] = white
+        pixels[40 * 64 + 40] = white
+        val found = assertNotNull(ProtectedAreas.detail(RgbaImage(64, 64, pixels)))
+        assertTrue(found[10 * 64 + 30])
+        assertFalse(found[40 * 64 + 40])
+        assertFalse(found[55 * 64 + 5])
+        assertNull(ProtectedAreas.detail(RgbaImage(64, 64, IntArray(64 * 64) { black })))
+    }
+
+    @Test fun unprotectingRemovesWhatWasFound() {
+        val image = RgbaImage(8, 8, IntArray(64) { 0xFF000000.toInt() })
+        val found = BooleanArray(64) { true }
+        val kept = assertNotNull(ProtectedAreas.mask(image, listOf(MaskStroke(listOf(MaskPoint(1f, 1f)), 1f, restore = false)), over = found))
+        assertFalse(kept[9])
+        assertTrue(kept[63])
+        assertTrue(found[9])
+    }
 }

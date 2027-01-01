@@ -64,9 +64,6 @@ enum class SeparationMode { TONE, COLOUR }
 /** Nominal retained-stock connection requested from the island planner, in working pixels. */
 internal const val NOMINAL_BRIDGE_PIXELS = 2
 
-/** The smoothing and gap closing that leave every detail of the picture in place: a one-pixel window, which is off. */
-internal const val FULL_DETAIL = 1
-
 /**
  * Everything the screen shows, and the one place it changes. The stencil is re-made whenever the
  * image or a parameter changes, off the main thread where the platform has one to spare, and a
@@ -102,11 +99,11 @@ class StencilState(
         private set
 
     /** The settings of the tonal separator, used in [SeparationMode.TONE]. */
-    var toneParams: TonalParams by mutableStateOf(TonalParams(smoothing = FULL_DETAIL, closing = FULL_DETAIL, base = Base.DARK))
+    var toneParams: TonalParams by mutableStateOf(TonalParams(base = Base.DARK))
         private set
 
     /** The settings of the colour separator, used in [SeparationMode.COLOUR]. */
-    var colorParams: ColorParams by mutableStateOf(ColorParams(smoothing = FULL_DETAIL, closing = FULL_DETAIL))
+    var colorParams: ColorParams by mutableStateOf(ColorParams())
         private set
 
     /** How many sheets the active mode is asked for; a colour image with fewer colours makes fewer. */
@@ -1017,9 +1014,9 @@ class StencilState(
         }
         if (setup != null) removeBackground = setup.cutOut
         chosenPaints = setup?.colours?.takeIf { it.isNotEmpty() }
-        // Every picture starts with all its detail, so cleanup set for an earlier one does not carry over.
-        toneParams = toneParams.copy(smoothing = FULL_DETAIL, closing = FULL_DETAIL)
-        colorParams = colorParams.copy(smoothing = FULL_DETAIL, closing = FULL_DETAIL)
+        // Cleanup starts at full strength, so sizes saved with an earlier picture do not carry over.
+        toneParams = toneParams.copy(smoothing = TonalParams().smoothing, closing = TonalParams().closing)
+        colorParams = colorParams.copy(smoothing = ColorParams().smoothing, closing = ColorParams().closing)
         sourceAdjustments = ImageAdjustments(autoLevels = plan.autoLevels)
         preparedAdjustments = ImageAdjustments()
         remake(settle = false, blocking = true)
@@ -1512,6 +1509,8 @@ class StencilState(
                 val drawn: CropRect?
                 val excluded: BooleanArray?
                 val protect: BooleanArray?
+                // What the layers keep crisp: [protect] and the picture's own fine structure. Bridges may cross the latter.
+                val keep: BooleanArray?
                 if (preparedHit == null) {
                     val correction = if (remove && wantedMaskStrokes.isNotEmpty()) withContext(Dispatchers.Default) {
                         MaskCorrections.apply(image, automatic, wantedMaskStrokes)
@@ -1587,9 +1586,15 @@ class StencilState(
                     val edgesFull = if (effectiveDepth != null) ProtectedAreas.depthEdges(compensated, effectiveDepth) else null
                     val keepFull = ProtectedAreas.union(guard, edgesFull)
                     protect = if (drawn != null) keepFull?.let { Framing.crop(it, litFull.width, drawn) } else keepFull
+                    val keptFull = withContext(Dispatchers.Default) {
+                        // The artist's strokes go over what was found, so Unprotect lets an area be simplified.
+                        ProtectedAreas.union(ProtectedAreas.mask(image, wantedProtect, over = ProtectedAreas.detail(litFull)), edgesFull)
+                    }
+                    if (generation != request) return@launch
+                    keep = if (drawn != null) keptFull?.let { Framing.crop(it, litFull.width, drawn) } else keptFull
                     preparedCache = CachedStage(
                         preparedKey,
-                        PreparedStageValue(isolated, reliefScene, drawn, lit, excluded, protect, lightingNotes),
+                        PreparedStageValue(isolated, reliefScene, drawn, lit, excluded, protect, keep, lightingNotes),
                     )
                     profileStage("prepared_adjustments_ms")
                 } else {
@@ -1599,6 +1604,7 @@ class StencilState(
                     lit = preparedHit.lit
                     excluded = preparedHit.excluded
                     protect = preparedHit.protect
+                    keep = preparedHit.keep
                     notes.addAll(preparedHit.notes)
                     profileStage("mask_edits_ms")
                     profileStage("depth_edits_ms")
@@ -1619,13 +1625,13 @@ class StencilState(
                 // The filtered prepared image feeds every separator, paint plan, island and export.
                 // Neither the original image nor an orbit/diagnostic view enters this pipeline.
                 val fineSmoothing = if (wantedMode == SeparationMode.TONE) wantedTone.smoothing else wantedColor.smoothing
-                val fineKey = FineStageKey(lit, protect, wantedMode, fineSmoothing)
+                val fineKey = FineStageKey(lit, keep, wantedMode, fineSmoothing)
                 val fineHit = fineCache?.takeIf { it.key == fineKey }?.value
                 val fine = fineHit ?: withContext(Dispatchers.Default) {
-                    if (lit === image && protect == null && fineSmoothing == 1 && rawEvidence != null) rawEvidence
+                    if (lit === image && keep == null && fineSmoothing == 1 && rawEvidence != null) rawEvidence
                     else when (wantedMode) {
-                        SeparationMode.TONE -> TonalSeparator.prepareFine(lit, fineSmoothing, protect)
-                        SeparationMode.COLOUR -> ColorSeparator.prepareFine(lit, fineSmoothing, protect)
+                        SeparationMode.TONE -> TonalSeparator.prepareFine(lit, fineSmoothing, keep)
+                        SeparationMode.COLOUR -> ColorSeparator.prepareFine(lit, fineSmoothing, keep)
                     }
                 }
                 if (generation != request) return@launch
@@ -1648,7 +1654,7 @@ class StencilState(
                 } else null
                 val separationKey = SeparationStageKey(
                     lit = lit,
-                    protect = protect,
+                    protect = keep,
                     mode = wantedMode,
                     progressive = wantedProgressive,
                     tone = wantedTone,
@@ -1688,7 +1694,7 @@ class StencilState(
                                 else "None of the allowed cans has a colour value to match."
                             } else {
                                 asked = picked.size
-                                val made = withContext(Dispatchers.Default) { PaintPlan.separate(lit, wantedColor, picked, protect, evidence = fine) }
+                                val made = withContext(Dispatchers.Default) { PaintPlan.separate(lit, wantedColor, picked, keep, evidence = fine) }
                                 result = made?.separation
                                 layers = made?.layers.orEmpty()
                             }
@@ -1697,8 +1703,8 @@ class StencilState(
                     if (free) {
                         result = withContext(Dispatchers.Default) {
                             when (wantedMode) {
-                                SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, protect, progressive = wantedProgressive, evidence = fine)?.separation
-                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, protect, progressive = wantedProgressive, evidence = fine)?.separation
+                                SeparationMode.TONE -> TonalSeparator.separate(lit, wantedTone, keep, progressive = wantedProgressive, evidence = fine)?.separation
+                                SeparationMode.COLOUR -> ColorSeparator.separate(lit, wantedColor, keep, progressive = wantedProgressive, evidence = fine)?.separation
                             }
                         }
                     }
@@ -1941,6 +1947,7 @@ class StencilState(
         val lit: RgbaImage,
         val excluded: BooleanArray?,
         val protect: BooleanArray?,
+        val keep: BooleanArray?,
         val notes: List<String>,
     )
 
