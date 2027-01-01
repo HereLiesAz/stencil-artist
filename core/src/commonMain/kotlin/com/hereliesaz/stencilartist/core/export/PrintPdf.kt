@@ -244,12 +244,12 @@ object PrintPdf {
     private const val ADVICE_PT = 7.0
     private const val ADVICE_PER_PAGE = 2
 
-    /** [StencilTips] in a shuffled order that repeats only once every piece has been printed. */
-    internal class Advice {
+    /** [tips] in a shuffled order that repeats only once every piece has been printed. */
+    internal class Advice(private val tips: List<String>) {
         val random = Random(1)
         private var left = ArrayList<String>()
         fun peek(): String {
-            if (left.isEmpty()) left = ArrayList(StencilTips.pieces.shuffled(random))
+            if (left.isEmpty()) left = ArrayList(tips.shuffled(random))
             return left.last()
         }
         fun take() { left.removeAt(left.lastIndex) }
@@ -751,12 +751,18 @@ object PrintPdf {
     }
 
     /** The print PDF of [sheets] (default all) of [separation], as one file. */
-    fun make(separation: Separation, options: PrintOptions, sheets: List<Int> = separation.sheets.indices.toList()): ByteArray {
+    fun make(
+        separation: Separation,
+        options: PrintOptions,
+        sheets: List<Int> = separation.sheets.indices.toList(),
+        /** The advice scattered over the templates; a test that compares bytes pins its own. */
+        tips: List<String> = StencilTips.pieces,
+    ): ByteArray {
         val (placed, at) = place(separation, options)
-        return makePlaced(placed, at, sheets)
+        return makePlaced(placed, at, sheets, tips)
     }
 
-    private fun makePlaced(separation: Separation, options: PrintOptions, sheets: List<Int>): ByteArray {
+    private fun makePlaced(separation: Separation, options: PrintOptions, sheets: List<Int>, tips: List<String>): ByteArray {
         checkSheets(separation, sheets)
         val layout = layoutFor(separation, options, sheets.size)
         val first = layout.lay(separation.sheets.size)
@@ -765,7 +771,7 @@ object PrintPdf {
             doc.addPage(first.pageW, first.pageH, content, "Instructions ${index + 1}")
 
         var tipsUsed = 0
-        val advice = Advice()
+        val advice = Advice(tips)
         for (sheet in sheets) {
             // Everything per sheet lives in this iteration, so one sheet's mask and tables are alive at a time.
             val mask = separation.mask(sheet)
