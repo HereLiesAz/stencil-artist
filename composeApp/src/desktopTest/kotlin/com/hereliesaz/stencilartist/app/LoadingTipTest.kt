@@ -14,10 +14,16 @@ import androidx.compose.ui.unit.Density
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** A tip appears once the app has been working a moment, and not before. */
 class LoadingTipTest {
+    @Test fun aTipStaysUpAsLongAsItTakesToRead() {
+        assertEquals(2_100L, tipHoldMillis("Be  robot."))
+        assertEquals(4_500L, tipHoldMillis("one two three four five six seven eight nine ten"))
+    }
+
     @Test fun aTipShowsAfterAMomentOfWork() {
         val scene = ImageComposeScene(780, 700, Density(2f)) {
             MaterialTheme(darkColorScheme()) {
