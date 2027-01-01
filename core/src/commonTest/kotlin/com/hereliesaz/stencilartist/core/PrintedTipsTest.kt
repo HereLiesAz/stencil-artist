@@ -16,7 +16,8 @@ class PrintedTipsTest {
     )
 
     @Test fun tipsAreScatteredAcrossThePagesAndStayPutBetweenExports() {
-        val options = PrintOptions(widthMm = 600.0)
+        // Wide enough to have pages for every piece, at no more than a couple each.
+        val options = PrintOptions(widthMm = 900.0)
         val pdf = PrintPdf.make(stencil, options)
         assertContentEquals(pdf, PrintPdf.make(stencil, options))
         val text = pdf.decodeToString()
