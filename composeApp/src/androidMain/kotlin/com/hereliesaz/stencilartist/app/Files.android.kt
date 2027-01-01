@@ -218,18 +218,20 @@ private class DocumentSaver(private val context: Context, private val scope: Cor
 }
 
 @Composable
-actual fun rememberStencilPackSharer(): StencilPackSharer {
+actual fun rememberProjectSharer(): ProjectSharer {
     val context = LocalContext.current
     return remember(context) {
-        object : StencilPackSharer {
+        object : ProjectSharer {
+            override val returnsToGraffitiXr: Boolean get() = IncomingShare.fromGraffitiXr
+
             override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) {
                 check(isCurrent()) { "The stencil changed before sharing. Share it again." }
-                require(file.name.endsWith(".stencilpack") || file.name.endsWith(".fux")) { "Only StencilPack and Graffux project archives can be shared here" }
+                require(file.name.endsWith(".fux")) { "Only a Graffux project can be shared here" }
                 val written = withContext(Dispatchers.IO) {
                     val folder = File(context.cacheDir, "stencil-shares").apply { mkdirs() }
                     // The share target reads the file after we hand it over, so only old ones can go.
                     deleteStale(folder)
-                    folder.resolve("stencil-layers-${UUID.randomUUID()}.${file.name.substringAfterLast('.')}")
+                    folder.resolve("stencil-${UUID.randomUUID()}.${file.name.substringAfterLast('.')}")
                         .also { it.writeBytes(file.bytes) }
                 }
                 if (!isCurrent()) {
@@ -237,7 +239,7 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
                     error("The stencil changed before sharing. Share it again.")
                 }
                 val uri = FileProvider.getUriForFile(
-                    context, "${context.packageName}.stencilpack.fileprovider", written,
+                    context, "${context.packageName}.share.fileprovider", written,
                 )
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = file.mimeType
@@ -245,17 +247,17 @@ actual fun rememberStencilPackSharer(): StencilPackSharer {
                     clipData = ClipData.newRawUri(file.name, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                // A Graffux project made from a picture GraffitiXR sent goes straight back to it, no chooser. GraffitiXR
-                // opens only .fux, so a StencilPack never does. If it cannot take it (not installed any more), or the
+                // A project made from a picture GraffitiXR sent goes straight back to it, no chooser.
+                // If it cannot take it (not installed any more), or the
                 // picture came from somewhere else, the usual chooser opens.
-                if (IncomingShare.fromGraffitiXr && file.name.endsWith(".fux")) {
+                if (returnsToGraffitiXr) {
                     val direct = Intent(send).setPackage(IncomingShare.GRAFFITIXR)
                     try {
                         context.startActivity(direct)
                         return
                     } catch (e: android.content.ActivityNotFoundException) { /* fall through to the chooser */ }
                 }
-                context.startActivity(Intent.createChooser(send, "Send stencil layers"))
+                context.startActivity(Intent.createChooser(send, "Send project"))
             }
         }
     }

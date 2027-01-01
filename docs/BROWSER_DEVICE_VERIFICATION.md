@@ -24,7 +24,7 @@ python3 -m playwright install --with-deps chromium
 python3 tools/tests/artist-workflow-diagnostic.py --distribution composeApp/build/dist --artifacts build/artist-workflow
 ```
 
-It runs at 1280 × 900 and 390 × 844. On each it draws an erase stroke on the canvas and undoes it, drags the light, applies a look, shows cut risks, then saves every format from the Export sheet. The opaque photograph must produce an isolated multicolour stencil, and the real Save controls must produce a PNG archive, StencilPack with independently recomposited sheets, PDF and whole-piece SVG/DXF/HPGL/G-code. Captures are digital evidence only, not proof of physical cutting or painting.
+It runs at 1280 × 900 and 390 × 844. On each it draws an erase stroke on the canvas and undoes it, drags the light, applies a look, shows cut risks, then saves every format from the Export sheet. The opaque photograph must produce an isolated multicolour stencil, and the real Save controls must produce a PNG archive, PDF and whole-piece SVG/DXF/HPGL/G-code. Captures are digital evidence only, not proof of physical cutting or painting.
 
 ## Print identification
 
@@ -43,7 +43,7 @@ Record commit, browser/OS/device, viewport, input image, result, and screenshot 
 | Adjust and edges | Adjust source and stencil image, including curves; compare the cuts. Inspect narrow stock and islands on individual sheets. |
 | Loading | Progress shows in place on the canvas as a percentage. Nothing blocks the studio; Export waits with a reason until the stencil is ready. |
 | Navigation and accessibility | Wide and narrow browser, keyboard, physical Android touch. Check all five tools, the 1 and 2 preview buttons, the menu (Projects, About), remembered zoom, pinch/drag bounds, drag-to-light, tap-to-pick and keyboard focus. Undo, Redo and Projects (open, rename, delete and undo delete). |
-| Exports | From the Export sheet, save transparent composite and sheet PNG, ZIP, StencilPack, true-scale PDF and SVG/DXF/HPGL/G-code. Verify dimensions, paint order, transparency and matching cut boundaries with independent readers. |
+| Exports | From the Export sheet, save transparent composite and sheet PNG, ZIP, project, true-scale PDF and SVG/DXF/HPGL/G-code. Verify dimensions, paint order, transparency and matching cut boundaries with independent readers. |
 | Offline and failure | Fresh and cached launch, missing depth model, failed image import, empty subject, denied file access; original-image workflow remains usable. |
 
 Performance and real cutting/painting require separate measured evidence. Do not substitute headless checks for those results.

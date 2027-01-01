@@ -5,7 +5,6 @@ import com.hereliesaz.stencilartist.core.RgbaImage
 import com.hereliesaz.stencilartist.core.Separation
 import com.hereliesaz.stencilartist.core.Sheet
 import com.hereliesaz.stencilartist.core.StencilInspection
-import com.hereliesaz.stencilartist.core.StencilPackManifest
 import com.hereliesaz.stencilartist.core.vector.Vectorizer
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -13,7 +12,7 @@ import kotlin.test.assertEquals
 
 /**
  * P6.7: running every diagnostic overlay and cut inspection between two export passes must leave the
- * separation's pixels, masks, manifest and every export byte-identical. The fixture is asymmetric, framed,
+ * separation's pixels, masks and every export byte-identical. The fixture is asymmetric, framed,
  * has a transparent hole and nested (overlapping) independent masks so a mirrored or re-rasterised result
  * would be caught.
  */
@@ -35,7 +34,6 @@ class ExportIsolationAndParityTest {
     private data class Snapshot(
         val renders: List<List<Int>>,
         val masks: List<List<Boolean>>,
-        val manifest: String,
         val exports: List<String>,
         val pdf: List<Byte>,
     )
@@ -56,7 +54,6 @@ class ExportIsolationAndParityTest {
         return Snapshot(
             renders = listOf(s.render().toList()) + s.sheets.indices.map { s.render(it).toList() },
             masks = s.sheets.indices.map { s.mask(it).toList() },
-            manifest = StencilPackManifest.encode(s),
             exports = exports,
             pdf = PrintPdf.make(s, PrintOptions(300.0)).toList(),
         )
@@ -83,7 +80,6 @@ class ExportIsolationAndParityTest {
         runAllDiagnostics(s)
         val after = snapshot(s)
         assertEquals(before.pdf, after.pdf, "PDF changed")
-        assertEquals(before.manifest, after.manifest)
         assertEquals(before.masks, after.masks)
         assertEquals(before.renders, after.renders)
         assertEquals(before.exports.size, after.exports.size)

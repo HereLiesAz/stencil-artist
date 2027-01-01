@@ -38,10 +38,10 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
-        <!-- Exported StencilPacks are private cache files shared only through a temporary grant. -->
+        <!-- Shared projects are private cache files, readable only through a temporary grant. -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.stencilpack.fileprovider"
+            android:authorities="${applicationId}.share.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

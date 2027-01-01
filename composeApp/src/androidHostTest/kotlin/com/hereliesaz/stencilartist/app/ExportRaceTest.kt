@@ -33,7 +33,7 @@ class ExportRaceTest {
 
     private fun stencil(color: Int) = Separation.fromMasks(2, 2, listOf(Sheet(color)), listOf(BooleanArray(4) { true }))
 
-    private class RecordingSaver : FileSaver, StencilPackSharer {
+    private class RecordingSaver : FileSaver, ProjectSharer {
         val saved = mutableListOf<String>()
         val shared = mutableListOf<String>()
         override fun save(file: ExportFile, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
@@ -140,10 +140,10 @@ class ExportRaceTest {
         val exports = ExportController(s, saver, saver, CoroutineScope(exportJob + Dispatchers.Unconfined)) { false }
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        exports.shareStencilPack {
+        exports.shareProject {
             started.complete(Unit)
             runBlocking { gate.await() }
-            ExportFile("x.stencilpack", "application/zip", ByteArray(1))
+            ExportFile("x.fux", "application/zip", ByteArray(1))
         }
         runBlocking { started.await() }
         s.commitSeparationForTest(stencil(0xFFFFFFFF.toInt()))
@@ -164,7 +164,7 @@ class ExportRaceTest {
         val exports = ExportController(s, saver, RecordingSaver(), CoroutineScope(exportJob + Dispatchers.Unconfined)) { false }
         assertEquals("Finish the open save dialog first.", exports.waiting)
         exports.save("PDF", { true }) { error("must not build") }
-        exports.shareStencilPack { error("must not build") }
+        exports.shareProject { error("must not build") }
         assertNull(exports.exporting)
     }
 

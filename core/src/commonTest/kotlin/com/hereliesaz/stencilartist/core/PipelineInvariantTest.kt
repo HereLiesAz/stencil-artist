@@ -70,6 +70,5 @@ class PipelineInvariantTest {
         val b = assertNotNull(ColorSeparator.separate(image, params)).separation
         assertEquals(a.sheets, b.sheets)
         assertContentEquals(a.render(), b.render())
-        assertEquals(StencilPackManifest.encode(a), StencilPackManifest.encode(b))
     }
 }

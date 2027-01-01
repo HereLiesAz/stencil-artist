@@ -48,8 +48,8 @@ private object DownloadSaver : FileSaver {
 }
 
 @Composable
-actual fun rememberStencilPackSharer(): StencilPackSharer = remember {
-    object : StencilPackSharer {
+actual fun rememberProjectSharer(): ProjectSharer = remember {
+    object : ProjectSharer {
         override suspend fun share(file: ExportFile, isCurrent: () -> Boolean) {
             DownloadSaver.save(file, isCurrent) { saved ->
                 check(saved) { "Browser blocked the download" }

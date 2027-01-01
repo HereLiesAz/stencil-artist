@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +48,7 @@ import kotlin.math.roundToInt
 
 /** What the export sheet can make. Each is one format; the Export button names it. */
 internal enum class ExportFormat(val label: String) {
-    FUX("Graffux"), PNG("PNG"), ZIP("ZIP"), PACK("StencilPack"), PRINT("Print PDF"), CUTTER("Cutter"),
+    FUX("Project"), PNG("PNG"), ZIP("ZIP"), PRINT("Print PDF"), CUTTER("Cutter"),
 }
 
 /**
@@ -57,12 +58,15 @@ internal enum class ExportFormat(val label: String) {
 internal class ExportController(
     private val state: StencilState,
     private val saver: FileSaver,
-    private val sharer: StencilPackSharer,
+    private val sharer: ProjectSharer,
     private val scope: CoroutineScope,
     private val hasPendingDraft: () -> Boolean,
 ) {
     var exporting: String? by mutableStateOf(null)
         private set
+
+    /** Whether the finished project goes back to GraffitiXR, which sent the picture. */
+    val returnsToGraffitiXr: Boolean get() = sharer.returnsToGraffitiXr
 
     val ready: Boolean get() = state.separation != null && !state.busy && !hasPendingDraft() && exporting == null && !saver.pending
 
@@ -107,7 +111,7 @@ internal class ExportController(
     }
 
     /** Builder injected only to drive the same asynchronous path in controlled tests. */
-    fun shareStencilPack(label: String = "StencilPack", build: (Separation) -> ExportFile = RasterExports::stencilPack) {
+    fun shareProject(label: String = "Project", build: (Separation) -> ExportFile = RasterExports::fux) {
         if (!ready) return
         val snapshot = state.separation ?: return
         val revision = state.evaluationRevision
@@ -132,7 +136,7 @@ internal class ExportController(
 @Composable
 internal fun rememberExportController(state: StencilState, ui: StudioUi): ExportController {
     val saver = rememberFileSaver()
-    val sharer = rememberStencilPackSharer()
+    val sharer = rememberProjectSharer()
     val scope = rememberCoroutineScope()
     return remember(state, ui, saver, sharer, scope) {
         ExportController(state, saver, sharer, scope) { ui.pendingArtDrafts(state) }
@@ -161,7 +165,7 @@ internal fun StudioUi.exportLayoutIdentity(selectedSheet: Int?, shopping: List<c
     val scoped = exportFormat == ExportFormat.PNG || exportFormat == ExportFormat.PRINT || exportFormat == ExportFormat.CUTTER
     val sheet = selectedSheet.takeIf { scoped && exportOneSheet }
     val values = when (exportFormat) {
-        ExportFormat.PNG, ExportFormat.ZIP, ExportFormat.PACK, ExportFormat.FUX -> emptyList()
+        ExportFormat.PNG, ExportFormat.ZIP, ExportFormat.FUX -> emptyList()
         ExportFormat.PRINT -> listOf(print.options(printWidthMm.toDouble()).getOrNull()?.copy(shopping = shopping),
             print.activePrintDrafts(invalid))
         ExportFormat.CUTTER -> buildList {
@@ -239,7 +243,11 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Space.l),
             ) {
-                ChipRow {
+                // A picture from GraffitiXR has one destination: the other formats stay out of the way until asked for.
+                var otherFormats by remember { mutableStateOf(false) }
+                val sending = exports.returnsToGraffitiXr && !otherFormats
+                LaunchedEffect(sending) { if (sending) exportFormat = ExportFormat.FUX }
+                if (!sending) ChipRow {
                     for (format in ExportFormat.entries) Choice(format.label, exportFormat == format) { exportFormat = format }
                 }
                 val stencil = state.separation
@@ -255,8 +263,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                         Hint("Transparent PNG, ${it.width} × ${it.height} px" + if (only == null) ", every sheet in one picture." else ".")
                     }
                     ExportFormat.ZIP -> Hint("Every sheet as its own PNG, plus the whole design, in one ZIP.")
-                    ExportFormat.PACK -> Hint("A StencilPack holds every layer in paint order, for Graffux. GraffitiXR takes the Graffux project instead.")
-                    ExportFormat.FUX -> Hint("A Graffux project (.fux), one layer per sheet in paint order. It is the way into GraffitiXR too, as a new project.")
+                    ExportFormat.FUX -> Hint("Every layer in one file (.fux), for GraffitiXR and Graffux.")
                     ExportFormat.PRINT -> Hint("A PDF at true size. Set it up under Checks, in Size and Print.")
                     ExportFormat.CUTTER -> Hint("${cutterFormat.label} cutter file. Set it up under Checks, in Size and Cutter.")
                 }
@@ -271,13 +278,21 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                 val noun = when (exportFormat) {
                     ExportFormat.PNG -> "PNG"
                     ExportFormat.ZIP -> "ZIP"
-                    ExportFormat.PACK -> "StencilPack"
-                    ExportFormat.FUX -> "Graffux project"
+                    ExportFormat.FUX -> "project"
                     ExportFormat.PRINT -> "print PDF"
                     ExportFormat.CUTTER -> cutterFormat.label
                 }
                 if (!ready) ExportWaiting(blocked ?: exports.waiting)
-                ConveyAction(
+                if (sending) {
+                    ConveyAction(
+                        onClick = { exports.shareProject() },
+                        gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
+                        weight = ConveyWeight.Primary,
+                        purpose = "Send the stencil back to GraffitiXR",
+                        produces = ConveyOutcome.ExternalAction("GraffitiXR opens the project"),
+                    ) { Text(if (exports.exporting != null) "Sending…" else "Send to GraffitiXR") }
+                    SecondaryAction(onClick = { otherFormats = true }, modifier = Modifier.touchTarget()) { Text("Other formats") }
+                } else ConveyAction(
                     onClick = {
                         if (!ready) return@ConveyAction
                         val what = (only?.let { "Sheet ${it + 1} " } ?: "") + noun
@@ -294,7 +309,6 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                         when (exportFormat) {
                             ExportFormat.PNG -> exports.save(what, layoutCurrent) { RasterExports.png(it, only) }
                             ExportFormat.ZIP -> exports.save(what, layoutCurrent) { RasterExports.allPngsZip(it) }
-                            ExportFormat.PACK -> exports.save(what, layoutCurrent) { RasterExports.stencilPack(it) }
                             ExportFormat.FUX -> exports.save(what, layoutCurrent) { RasterExports.fux(it) }
                             ExportFormat.PRINT -> {
                                 // A stencil made from cans carries its shopping list (only the sheets exported); any other has none.
@@ -315,14 +329,10 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     purpose = "Export the stencil in the chosen format",
                     produces = ConveyOutcome.ExternalAction("a $noun file is saved"),
                 ) { Text(if (exports.exporting != null) "Exporting…" else "Export $noun") }
-                if (exportFormat == ExportFormat.PACK) ConveyAction(
-                    onClick = { exports.shareStencilPack() },
+                if (exportFormat == ExportFormat.FUX && !sending) ConveyAction(
+                    onClick = { exports.shareProject() },
                     gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
-                ) { Text("Share StencilPack") }
-                if (exportFormat == ExportFormat.FUX) ConveyAction(
-                    onClick = { exports.shareStencilPack("Graffux project", RasterExports::fux) },
-                    gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
-                ) { Text("Share Graffux project") }
+                ) { Text("Share project") }
                 Spacer(Modifier.padding(bottom = Space.s))
             }
         }

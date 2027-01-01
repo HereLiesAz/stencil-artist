@@ -71,7 +71,7 @@ with `-PpaintsLicenceCleared=false`.
   default.
 - **Checks** holds the cut risks, the size (width or height), **Print** (paper, mounting, and a drawing of
   how the stencil splits into pages and poster boards) and **Cutter**.
-- **Export**, in the menu: PNG, ZIP, StencilPack, Graffux, Print PDF and Cutter. It waits, with the reason
+- **Export**, in the menu: Project (`.fux`, the default), PNG, ZIP, Print PDF and Cutter. A picture sent by GraffitiXR gets one action, **Send to GraffitiXR**. It waits, with the reason
   shown, until the stencil is ready.
 - A first run shows one action, **Open image**. Progress shows in place on the canvas.
 - The look is monochrome with a single orange accent, used only for the screen's main action.
@@ -85,7 +85,7 @@ with `-PpaintsLicenceCleared=false`.
 - Depth-assisted background removal combines U²-Net saliency and relative depth around uncertain
   subject edges. It never removes confident segmentation and
   falls back if depth is unavailable.
-- Inspect each actual cut sheet at the selected physical width: unsupported-island and fine-opening markers, cut boundaries, and narrow-stock screening against the chosen minimum bridge width. The Inspect view's coloured diagnostic raster and markers are on-screen only: they are never written to any export (PNG, ZIP, StencilPack, print PDF, SVG, DXF, HPGL, G-code) and never applied as cuts. The print PDF is separate: it prints its own text cutting tips (see Print PDF below), found by the same island and fine-opening detector.
+- Inspect each actual cut sheet at the selected physical width: unsupported-island and fine-opening markers, cut boundaries, and narrow-stock screening against the chosen minimum bridge width. The Inspect view's coloured diagnostic raster and markers are on-screen only: they are never written to any export (PNG, ZIP, .fux, print PDF, SVG, DXF, HPGL, G-code) and never applied as cuts. The print PDF is separate: it prints its own text cutting tips (see Print PDF below), found by the same island and fine-opening detector.
 - Explicit RGB/can palettes can be selected before opening an image or choosing a rendering mode. Chosen colours are kept exactly through rendering; changing count retains existing slots up to the new count and supplies editable suggestions for new slots. Automatic palettes remain optional.
 - For lighting, depth is read a second time from the subject alone, at 770 px, when the app removed the background: in the whole photograph a
   person comes back as a flat cut-out and the light has nothing to fall on.
@@ -136,9 +136,8 @@ with `-PpaintsLicenceCleared=false`.
 - Processing never blocks the studio: progress shows in place on the canvas as a percentage, and Export waits (with the reason shown) until the stencil is ready.
 - Before and after share one canvas and one view transform (`StudioCanvas.kt`), so the wipe always lines up. Visual and touch behaviour still require device verification.
 - Exports the finished stencil as a transparent composite PNG; any selected sheet as its own
-  transparent PNG; or every sheet plus the composite in one ZIP. Also exports a versioned
-  [StencilPack](docs/STENCILPACK_V1.md) with individually named, aligned PNG sheets for
-  Graffux and GraffitiXR. Every PNG uses the same paint
+  transparent PNG; or every sheet plus the composite in one ZIP; or a [Graffux project](docs/FUX_EXPORT.md)
+  with every layer, for GraffitiXR and Graffux. Every PNG uses the same paint
   order, sheet colours and alpha as the preview, at the current working-image pixel dimensions.
 - Downloads one actual-size print PDF for the shown sheet or every sheet: a single instructions page,
   then per sheet an assembly map and the tiled pages. Nothing is trimmed: pages are laid left to right, top to
@@ -409,7 +408,7 @@ The same app, in a window: Compose Desktop on the JVM, with the platform code in
   (`%LOCALAPPDATA%\StencilArtist`, `~/Library/Application Support/StencilArtist`, `~/.local/share/stencil-artist`);
   the depth model is downloaded on first use into the cache folder, hash-checked, as on Android. U2-Net and the
   paint catalogue are bundled. Models run on ONNX Runtime for the JVM (CPU). Scanning a can needs a camera, which the
-  desktop app does not use: the scanner says so and the barcode field is the way in. StencilPack "send" is a save
+  desktop app does not use: the scanner says so and the barcode field is the way in. Project "share" is a save
   dialog. Nothing is uploaded. Not built or tested: the macOS and Windows
   packages (they build only on those systems, and no CI job does).
 
