@@ -100,7 +100,8 @@ internal fun NewProjectScreen(
         if (catalogue == null) emptyList() else nearestCans(catalogue, fromPicture, brand)
     }
     val chosen = matched.mapNotNull { it?.rgb }.distinct().filterNot { it in dropped }
-    val count = sheets ?: chosen.size.takeIf { it > 0 }
+    // The number the stepper shows is the number the studio is told to cut, whether or not any can is chosen.
+    val count = sheets ?: chosen.size.takeIf { it > 0 } ?: 4
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.l),
@@ -109,7 +110,7 @@ internal fun NewProjectScreen(
             Text("New stencil", style = MaterialTheme.typography.titleLarge)
             Image(bitmap, contentDescription = "The picture", Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit)
             Section("Stencils") {
-                Stepper(count ?: 4, 1..ColorParams.MAX_SHEETS, "stencils") { sheets = it }
+                Stepper(count, 1..ColorParams.MAX_SHEETS, "stencils") { sheets = it }
             }
             Section("Colours") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs),

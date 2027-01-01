@@ -47,7 +47,7 @@ class NewProjectTest {
         }
         val setup = assertNotNull(made)
         assertEquals(null, setup.colours)
-        assertEquals(null, setup.sheets)
+        assertEquals(4, setup.sheets)
         assertEquals(NEW_WIDTH_MM, setup.widthMm)
     }
 }
