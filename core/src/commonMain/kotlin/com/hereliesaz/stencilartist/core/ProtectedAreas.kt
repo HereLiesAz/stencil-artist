@@ -8,10 +8,11 @@ package com.hereliesaz.stencilartist.core
  */
 object ProtectedAreas {
     /** The protected pixels of [source] after [strokes], or null when nothing is protected. */
-    fun mask(source: RgbaImage, strokes: List<MaskStroke>): BooleanArray? {
-        if (strokes.isEmpty()) return null
+    fun mask(source: RgbaImage, strokes: List<MaskStroke>, over: BooleanArray? = null): BooleanArray? {
+        if (strokes.isEmpty()) return over
         val w = source.width; val h = source.height
-        val protected = BooleanArray(w * h)
+        require(over == null || over.size == w * h) { "the protected area is not the picture's size" }
+        val protected = over?.copyOf() ?: BooleanArray(w * h)
         val scratch = RegionScratch(protected.size)
         for (stroke in strokes) {
             val mark: (Int) -> Unit = { protected[it] = stroke.restore }
@@ -19,6 +20,55 @@ object ProtectedAreas {
             else visitBrushPixels(w, h, stroke.points, stroke.radius) { i, _ -> mark(i) }
         }
         return protected.takeIf { p -> p.any { it } }
+    }
+
+    /**
+     * The picture's own fine structure, protected without being asked: strands, rim light, features, lettering.
+     * A pixel is on an edge when its brightness steps by [CONTRAST] or more to a neighbour, and edges that join
+     * into a run of at least [minimumRun] pixels are detail. Shorter runs are speckle, and flat areas have no
+     * edges at all, so smoothing and closing still clean both. Null when there is no detail.
+     */
+    fun detail(source: RgbaImage, minimumRun: Int = maxOf(MIN_RUN, maxOf(source.width, source.height) / 40)): BooleanArray? {
+        val w = source.width; val h = source.height
+        val size = w * h
+        val value = IntArray(size) { VirtualPaintEvidence.valueOf(source.pixels[it]) }
+        fun visible(i: Int) = source.pixels[i] ushr 24 != 0
+        val edge = BooleanArray(size)
+        fun compare(i: Int, j: Int) {
+            if (visible(i) && visible(j) && kotlin.math.abs(value[i] - value[j]) >= CONTRAST) {
+                edge[i] = true
+                edge[j] = true
+            }
+        }
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (x + 1 < w) compare(i, i + 1)
+            if (y + 1 < h) compare(i, i + w)
+        }
+        val detail = BooleanArray(size)
+        val seen = BooleanArray(size)
+        val run = IntArray(size)
+        for (seed in 0 until size) {
+            if (!edge[seed] || seen[seed]) continue
+            var head = 0
+            var tail = 1
+            run[0] = seed
+            seen[seed] = true
+            while (head < tail) {
+                val p = run[head++]
+                val px = p % w
+                val py = p / w
+                for (ny in maxOf(0, py - 1)..minOf(h - 1, py + 1)) for (nx in maxOf(0, px - 1)..minOf(w - 1, px + 1)) {
+                    val q = ny * w + nx
+                    if (edge[q] && !seen[q]) {
+                        seen[q] = true
+                        run[tail++] = q
+                    }
+                }
+            }
+            if (tail >= minimumRun) for (k in 0 until tail) detail[run[k]] = true
+        }
+        return detail.takeIf { d -> d.any { it } }
     }
 
     /** [source] with the protected pixels washed with a pale tint, so the marked areas read against the picture. */
@@ -68,6 +118,12 @@ object ProtectedAreas {
         b == null -> a
         else -> BooleanArray(a.size) { a[it] || b[it] }
     }
+
+    /** A brightness step this large (of 255) between neighbours is an edge of the picture. */
+    const val CONTRAST = 32
+
+    /** The shortest run of edge pixels that is detail rather than speckle, in the smallest pictures. */
+    const val MIN_RUN = 16
 
     /** A depth step this share of the subject's spread, between neighbours, is an edge. */
     const val JUMP = .15f
