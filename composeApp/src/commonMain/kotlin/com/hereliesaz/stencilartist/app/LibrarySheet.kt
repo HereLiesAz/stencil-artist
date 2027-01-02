@@ -47,7 +47,7 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
 /** What only a Google Play install can do: ask for its rating card. [rate] calls back when done. */
-internal class PlayStore(val rate: (done: () -> Unit) -> Unit)
+internal class PlayStore(val rate: (done: () -> Unit) -> Unit, val hasOther: () -> Boolean)
 
 /** Null anywhere but a Play-installed Android copy. */
 @Composable
@@ -122,7 +122,8 @@ internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean, dismissed: 
                         step = Step.AWAY
                         // Asked once; the follow-up's star is the way back for anyone who didn't.
                         store.put(RATED, "1")
-                        play.rate { step = Step.FOLLOW_UP }
+                        // No follow-up for someone who already has the other app.
+                        play.rate { if (play.hasOther()) onDismiss() else step = Step.FOLLOW_UP }
                     }
                 }
                 if (Nag.GIFT in showing) {

@@ -61,7 +61,7 @@ internal actual fun rememberPromoClaim(): (() -> Unit)? {
             PromoConfig.serverUrl,
             PromoConfig.cloudProject,
             installerOf(context),
-            context.packageManager.getLaunchIntentForPackage(OTHER_APP) != null,
+            hasOther(context),
         )
     }
     if (!offered) return null
@@ -81,6 +81,7 @@ internal actual fun rememberPlayStore(): PlayStore? {
         if (installerOf(context) != PLAY_INSTALLER) return@remember null
         PlayStore(
             rate = { done -> askForReview(activity, context, done) },
+            hasOther = { hasOther(context) },
         )
     }
 }
@@ -118,6 +119,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+private fun hasOther(context: Context): Boolean = context.packageManager.getLaunchIntentForPackage(OTHER_APP) != null
 
 private fun installerOf(context: Context): String? = runCatching {
     val pm = context.packageManager
