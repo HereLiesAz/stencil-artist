@@ -252,7 +252,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                 val claim = rememberPromoClaim()
                 val play = rememberPlayStore()
                 var offering by remember { mutableStateOf(false) }
-                fun offer() { if (claim != null && play?.codesGone() == false) offering = true }
+                fun offer() { if (claim != null && play != null) offering = true }
                 if (offering) LibrarySheet(rememberKeyValueStore(), hasProject = true, dismissed = false, onDismiss = { offering = false })
                 if (!sending) ChipRow {
                     for (format in ExportFormat.entries) Choice(format.label, exportFormat == format) { exportFormat = format }

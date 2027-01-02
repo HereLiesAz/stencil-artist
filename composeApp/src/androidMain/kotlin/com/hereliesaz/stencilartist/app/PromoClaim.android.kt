@@ -1,7 +1,9 @@
 package com.hereliesaz.stencilartist.app
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -14,6 +16,7 @@ import com.google.android.gms.tasks.Task
 import com.google.android.play.core.integrity.IntegrityManagerFactory
 import com.google.android.play.core.integrity.StandardIntegrityManager.PrepareIntegrityTokenRequest
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenRequest
+import com.google.android.play.core.review.ReviewManagerFactory
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -70,26 +73,50 @@ internal actual fun rememberPromoClaim(): (() -> Unit)? {
     }
 }
 
-private const val PREFS = "library_nag"
-private const val NONE_LEFT = "none_left"
-
-/** The server's answer to a claim: once the codes run out the sheet stops offering, until one is handed out. */
-private fun noteCodesLeft(context: Context, left: Boolean) =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(NONE_LEFT, !left).apply()
-
 @Composable
 internal actual fun rememberPlayStore(): PlayStore? {
+    val activity = LocalContext.current.findActivity()
     val context = LocalContext.current.applicationContext
-    return remember<PlayStore?> {
+    return remember<PlayStore?>(activity) {
         if (installerOf(context) != PLAY_INSTALLER) return@remember null
         PlayStore(
-            rate = {
-                val listing = Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}")
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, listing).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            },
-            codesGone = { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(NONE_LEFT, false) },
+            rate = { done -> askForReview(activity, context, done) },
         )
     }
+}
+
+/**
+ * Asks Play for its own rating card, then calls [done]: when the card closes, or at once if it never showed. Play decides whether to show it and reports neither that nor what the
+ * user did with it. The listing opens only when the card cannot be requested at all.
+ */
+private fun askForReview(activity: Activity?, context: Context, done: () -> Unit) {
+    if (activity == null) {
+        openListing(context)
+        return done()
+    }
+    val reviews = ReviewManagerFactory.create(activity)
+    reviews.requestReviewFlow().addOnCompleteListener { request ->
+        if (request.isSuccessful) {
+            reviews.launchReviewFlow(activity, request.result).addOnCompleteListener { flow ->
+                if (!flow.isSuccessful) openListing(context)
+                done()
+            }
+        } else {
+            openListing(context)
+            done()
+        }
+    }
+}
+
+private fun openListing(context: Context) {
+    val listing = Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}")
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, listing).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun installerOf(context: Context): String? = runCatching {
@@ -117,11 +144,10 @@ private suspend fun claim(context: Context) {
         when (status) {
             200 -> {
                 val link = Uri.parse(JSONObject(body).getString("url"))
-                noteCodesLeft(context, true)
                 context.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 null
             }
-            410 -> "No codes left for now. Try again later.".also { noteCodesLeft(context, false) }
+            410 -> "No codes left for now. Try again later."
             else -> "Couldn\u2019t get your code. Try again later."
         }
     } catch (cancelled: CancellationException) {

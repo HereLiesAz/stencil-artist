@@ -102,6 +102,7 @@ kotlin {
             implementation(libs.mlkit.barcode.scanning)
             // Proves a Play purchase to the "own one, get the other" code server.
             implementation(libs.play.integrity)
+            implementation(libs.play.review)
         }
         getByName("desktopMain").dependencies {
             implementation(compose.desktop.currentOs)
