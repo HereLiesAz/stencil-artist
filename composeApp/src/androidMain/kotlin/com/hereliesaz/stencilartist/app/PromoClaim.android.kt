@@ -73,13 +73,6 @@ internal actual fun rememberPromoClaim(): (() -> Unit)? {
     }
 }
 
-private const val PREFS = "library_nag"
-private const val NONE_LEFT = "none_left"
-
-/** The server's answer to a claim: once the codes run out the sheet stops offering, until one is handed out. */
-private fun noteCodesLeft(context: Context, left: Boolean) =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(NONE_LEFT, !left).apply()
-
 @Composable
 internal actual fun rememberPlayStore(): PlayStore? {
     val activity = LocalContext.current.findActivity()
@@ -88,7 +81,6 @@ internal actual fun rememberPlayStore(): PlayStore? {
         if (installerOf(context) != PLAY_INSTALLER) return@remember null
         PlayStore(
             rate = { done -> askForReview(activity, context, done) },
-            codesGone = { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(NONE_LEFT, false) },
         )
     }
 }
@@ -152,11 +144,10 @@ private suspend fun claim(context: Context) {
         when (status) {
             200 -> {
                 val link = Uri.parse(JSONObject(body).getString("url"))
-                noteCodesLeft(context, true)
                 context.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 null
             }
-            410 -> "No codes left for now. Try again later.".also { noteCodesLeft(context, false) }
+            410 -> "No codes left for now. Try again later."
             else -> "Couldn\u2019t get your code. Try again later."
         }
     } catch (cancelled: CancellationException) {

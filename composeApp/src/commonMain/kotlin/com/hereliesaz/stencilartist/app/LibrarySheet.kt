@@ -17,8 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 
-/** What only a Google Play install can do: ask for its rating card, and say the codes are gone. [rate] calls back when done. */
-internal class PlayStore(val rate: (done: () -> Unit) -> Unit, val codesGone: () -> Boolean)
+/** What only a Google Play install can do: ask for its rating card. [rate] calls back when done. */
+internal class PlayStore(val rate: (done: () -> Unit) -> Unit)
 
 /** Null anywhere but a Play-installed Android copy. */
 @Composable
@@ -51,7 +51,7 @@ internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean, dismissed: 
     var step by remember(store) { mutableStateOf(Step.OFFER) }
     var asked by remember(store) { mutableStateOf(false) }
     LaunchedEffect(store, hasProject) {
-        if (!dismissed) showing = nagDue(claim != null && !play.codesGone(), hasProject, store)
+        if (!dismissed) showing = nagDue(claim != null, hasProject, store)
     }
     if (dismissed || step == Step.AWAY || (step == Step.OFFER && showing.isEmpty())) return
     ModalBottomSheet(onDismissRequest = { showing = emptySet(); onDismiss() }) {
