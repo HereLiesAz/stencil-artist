@@ -25,7 +25,7 @@ internal class PlayStore(val rate: () -> Unit, val codesGone: () -> Boolean)
 internal expect fun rememberPlayStore(): PlayStore?
 
 /**
- * The projects screen's bottom sheet: a free app and/or a review ask, side by side. Neither depends on the
+ * The bottom sheet on the projects screen, and on a Project export: a free app and/or a review ask, side by side. Neither depends on the
  * other, and the wording must never say it does: Play forbids giving anything for a rating.
  */
 internal enum class Nag { GIFT, RATE }
@@ -62,11 +62,11 @@ internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean, dismissed: 
             // Each action takes only itself away, so the other is still there to take.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 if (Nag.RATE in showing) {
-                    TextAction(onClick = { showing = showing - Nag.RATE; store.put(RATED, "1"); play.rate() },
+                    TextAction(onClick = { showing = showing - Nag.RATE; store.put(RATED, "1"); play.rate(); if (showing.isEmpty()) onDismiss() },
                         modifier = Modifier.touchTarget()) { Text("Rate it") }
                 }
                 if (Nag.GIFT in showing) {
-                    TextAction(onClick = { showing = showing - Nag.GIFT; claim?.invoke() },
+                    TextAction(onClick = { showing = showing - Nag.GIFT; claim?.invoke(); if (showing.isEmpty()) onDismiss() },
                         modifier = Modifier.touchTarget()) { Text("Get it") }
                 }
                 TextAction(onClick = { showing = emptySet(); onDismiss() }, modifier = Modifier.touchTarget()) { Text("Not now") }
