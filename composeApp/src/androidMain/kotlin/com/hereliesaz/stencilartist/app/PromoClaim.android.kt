@@ -18,7 +18,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Base64
-import java.util.TimeZone
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
@@ -87,10 +86,6 @@ internal actual fun rememberPlayStore(): PlayStore? {
             rate = {
                 val listing = Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}")
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, listing).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            },
-            today = {
-                val now = System.currentTimeMillis()
-                (now + TimeZone.getDefault().getOffset(now)) / 86_400_000L
             },
             codesGone = { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(NONE_LEFT, false) },
         )

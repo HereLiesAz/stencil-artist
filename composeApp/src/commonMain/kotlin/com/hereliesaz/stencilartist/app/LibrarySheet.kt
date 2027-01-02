@@ -17,8 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 
-/** What only a Google Play install can do: open its own listing, say the day, and say the codes are gone. */
-internal class PlayStore(val rate: () -> Unit, val today: () -> Long, val codesGone: () -> Boolean)
+/** What only a Google Play install can do: open its own listing, and say the codes are gone. */
+internal class PlayStore(val rate: () -> Unit, val codesGone: () -> Boolean)
 
 /** Null anywhere but a Play-installed Android copy. */
 @Composable
@@ -30,18 +30,12 @@ internal expect fun rememberPlayStore(): PlayStore?
  */
 internal enum class Nag { GIFT, RATE }
 
-private const val SHOWN_DAY = "library_nag.shown_day"
 private const val RATED = "library_nag.rated"
-private const val WEEK = 7L
 
-/** What the sheet holds today: nothing within a week of the last one. */
-internal fun nagDue(giftOffered: Boolean, rateOffered: Boolean, today: Long, store: KeyValueStore): Set<Nag> {
-    val shown = store.get(SHOWN_DAY)?.toLongOrNull()
-    if (shown != null && today - shown < WEEK) return emptySet()
-    return buildSet {
-        if (giftOffered) add(Nag.GIFT)
-        if (rateOffered && store.get(RATED) == null) add(Nag.RATE)
-    }
+/** What the sheet holds, each time the projects are opened. */
+internal fun nagDue(giftOffered: Boolean, rateOffered: Boolean, store: KeyValueStore): Set<Nag> = buildSet {
+    if (giftOffered) add(Nag.GIFT)
+    if (rateOffered && store.get(RATED) == null) add(Nag.RATE)
 }
 
 /** [hasProject] gates the review ask until there is work to judge. */
@@ -51,17 +45,12 @@ internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean) {
     val claim = rememberPromoClaim()
     val play = rememberPlayStore() ?: return
     var showing by remember(store) { mutableStateOf(emptySet<Nag>()) }
+    var dismissed by remember(store) { mutableStateOf(false) }
     LaunchedEffect(store, hasProject) {
-        if (showing.isNotEmpty()) return@LaunchedEffect
-        val today = play.today()
-        val due = nagDue(claim != null && !play.codesGone(), hasProject, today, store)
-        if (due.isNotEmpty()) {
-            store.put(SHOWN_DAY, today.toString())
-            showing = due
-        }
+        if (!dismissed) showing = nagDue(claim != null && !play.codesGone(), hasProject, store)
     }
     if (showing.isEmpty()) return
-    ModalBottomSheet(onDismissRequest = { showing = emptySet() }) {
+    ModalBottomSheet(onDismissRequest = { dismissed = true; showing = emptySet() }) {
         Column(Modifier.fillMaxWidth().padding(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Text(
                 when {
@@ -81,7 +70,7 @@ internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean) {
                     TextAction(onClick = { showing = showing - Nag.GIFT; claim?.invoke() },
                         modifier = Modifier.touchTarget()) { Text("Get it") }
                 }
-                TextAction(onClick = { showing = emptySet() }, modifier = Modifier.touchTarget()) { Text("Not now") }
+                TextAction(onClick = { dismissed = true; showing = emptySet() }, modifier = Modifier.touchTarget()) { Text("Not now") }
             }
         }
     }
