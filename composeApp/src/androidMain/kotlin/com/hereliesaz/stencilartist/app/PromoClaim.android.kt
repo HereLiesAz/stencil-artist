@@ -1,7 +1,9 @@
 package com.hereliesaz.stencilartist.app
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -14,6 +16,7 @@ import com.google.android.gms.tasks.Task
 import com.google.android.play.core.integrity.IntegrityManagerFactory
 import com.google.android.play.core.integrity.StandardIntegrityManager.PrepareIntegrityTokenRequest
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenRequest
+import com.google.android.play.core.review.ReviewManagerFactory
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -79,17 +82,42 @@ private fun noteCodesLeft(context: Context, left: Boolean) =
 
 @Composable
 internal actual fun rememberPlayStore(): PlayStore? {
+    val activity = LocalContext.current.findActivity()
     val context = LocalContext.current.applicationContext
-    return remember<PlayStore?> {
+    return remember<PlayStore?>(activity) {
         if (installerOf(context) != PLAY_INSTALLER) return@remember null
         PlayStore(
-            rate = {
-                val listing = Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}")
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, listing).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            },
+            rate = { askForReview(activity, context) },
             codesGone = { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(NONE_LEFT, false) },
         )
     }
+}
+
+/**
+ * Asks Play for its own rating card. Play decides whether to show it and reports neither that nor what the
+ * user did with it. The listing opens only when the card cannot be requested at all.
+ */
+private fun askForReview(activity: Activity?, context: Context) {
+    if (activity == null) return openListing(context)
+    val reviews = ReviewManagerFactory.create(activity)
+    reviews.requestReviewFlow().addOnCompleteListener { request ->
+        if (request.isSuccessful) {
+            reviews.launchReviewFlow(activity, request.result).addOnFailureListener { openListing(context) }
+        } else {
+            openListing(context)
+        }
+    }
+}
+
+private fun openListing(context: Context) {
+    val listing = Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}")
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, listing).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun installerOf(context: Context): String? = runCatching {
