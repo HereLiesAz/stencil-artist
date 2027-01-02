@@ -223,6 +223,9 @@ fun App() {
         val tutorialScreen = tutorialScreenFor(ready, gallery, state.source != null, ui.exportOpen, ui.tool)
         LaunchedEffect(tutorialScreen, tutorial.showing) { tutorialScreen?.let(tutorial::visit) }
         var libraryRevision by remember { mutableIntStateOf(0) }
+        // "Not now" lasts for this visit to the projects, through anything opened over them.
+        var sheetDismissed by remember { mutableStateOf(false) }
+        LaunchedEffect(gallery) { if (!gallery) sheetDismissed = false }
         // The work as it was last kept in the gallery, so replacing it only keeps a copy when it changed.
         var kept by remember { mutableStateOf<StencilSnapshot?>(null) }
         LaunchedEffect(state, workspace) {
@@ -384,7 +387,8 @@ fun App() {
                 TutorialDialog(tutorial)
                 // After the tutorial step, never on top of it.
                 if (ready && gallery && pending == null && !tutorial.blocks(tutorialScreen)) {
-                    LibrarySheet(store, hasProject = state.source != null)
+                    LibrarySheet(store, hasProject = state.source != null, dismissed = sheetDismissed,
+                        onDismiss = { sheetDismissed = true })
                 }
             }
         }

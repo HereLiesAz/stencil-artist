@@ -41,16 +41,15 @@ internal fun nagDue(giftOffered: Boolean, rateOffered: Boolean, store: KeyValueS
 /** [hasProject] gates the review ask until there is work to judge. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean) {
+internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean, dismissed: Boolean, onDismiss: () -> Unit) {
     val claim = rememberPromoClaim()
     val play = rememberPlayStore() ?: return
     var showing by remember(store) { mutableStateOf(emptySet<Nag>()) }
-    var dismissed by remember(store) { mutableStateOf(false) }
     LaunchedEffect(store, hasProject) {
         if (!dismissed) showing = nagDue(claim != null && !play.codesGone(), hasProject, store)
     }
-    if (showing.isEmpty()) return
-    ModalBottomSheet(onDismissRequest = { dismissed = true; showing = emptySet() }) {
+    if (dismissed || showing.isEmpty()) return
+    ModalBottomSheet(onDismissRequest = { showing = emptySet(); onDismiss() }) {
         Column(Modifier.fillMaxWidth().padding(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Text(
                 when {
@@ -70,7 +69,7 @@ internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean) {
                     TextAction(onClick = { showing = showing - Nag.GIFT; claim?.invoke() },
                         modifier = Modifier.touchTarget()) { Text("Get it") }
                 }
-                TextAction(onClick = { dismissed = true; showing = emptySet() }, modifier = Modifier.touchTarget()) { Text("Not now") }
+                TextAction(onClick = { showing = emptySet(); onDismiss() }, modifier = Modifier.touchTarget()) { Text("Not now") }
             }
         }
     }
