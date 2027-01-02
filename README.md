@@ -79,7 +79,7 @@ with `-PpaintsLicenceCleared=false`.
   Size, paper and mounting are set later, in Checks.
 - **Checks** holds the cut risks, the size (width or height), **Print** (paper, mounting, and a drawing of
   how the stencil splits into pages and poster boards) and **Cutter**.
-- **Projects** on a Play install opens with a sheet, and saving or sharing a Project without GraffitiXR shows it too: the free GraffitiXR and/or a review ask, each with its own button and neither depending on the other (`LibrarySheet.kt`). **Rate it** asks Play for its own rating card; Play decides whether it shows and reports nothing back. The sheet then returns to ask whether they did, and offers GraffitiXR again whatever the answer.
+- **Projects** on a Play install opens with a sheet, and saving or sharing a Project without GraffitiXR shows it too: the free GraffitiXR and/or a review ask, each with its own button and neither depending on the other (`LibrarySheet.kt`). **Rate it** asks Play for its own rating card; Play decides whether it shows and reports nothing back. Unless GraffitiXR is installed, the sheet then returns to ask whether they did, and offers GraffitiXR again whatever the answer, with a **Go back and rate it!** star. Both sheets are styled like Play's rating card.
 - **Export**, in the menu: Project (`.fux`, the default), PNG, ZIP, Print PDF and Cutter. A picture sent by GraffitiXR gets one action, **Send to GraffitiXR**. It waits, with the reason
   shown, until the stencil is ready.
 - A first run shows one action, **Open image**. Progress shows in place on the canvas.
