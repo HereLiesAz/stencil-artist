@@ -383,7 +383,9 @@ fun App() {
                 )
                 TutorialDialog(tutorial)
                 // After the tutorial step, never on top of it.
-                if (ready && !tutorial.blocks(tutorialScreen)) PromoPopup(store)
+                if (ready && gallery && pending == null && !tutorial.blocks(tutorialScreen)) {
+                    LibrarySheet(store, hasProject = state.source != null)
+                }
             }
         }
     } }
