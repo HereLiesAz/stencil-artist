@@ -247,6 +247,13 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                 var otherFormats by remember { mutableStateOf(false) }
                 val sending = exports.returnsToGraffitiXr && !otherFormats
                 LaunchedEffect(sending) { if (sending) exportFormat = ExportFormat.FUX }
+                // A project is GraffitiXR's format: someone saving one without GraffitiXR is shown the offer.
+                // The export itself goes ahead.
+                val claim = rememberPromoClaim()
+                val play = rememberPlayStore()
+                var offering by remember { mutableStateOf(false) }
+                fun offer() { if (claim != null && play?.codesGone() == false) offering = true }
+                if (offering) LibrarySheet(rememberKeyValueStore(), hasProject = true, dismissed = false, onDismiss = { offering = false })
                 if (!sending) ChipRow {
                     for (format in ExportFormat.entries) Choice(format.label, exportFormat == format) { exportFormat = format }
                 }
@@ -309,7 +316,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                         when (exportFormat) {
                             ExportFormat.PNG -> exports.save(what, layoutCurrent) { RasterExports.png(it, only) }
                             ExportFormat.ZIP -> exports.save(what, layoutCurrent) { RasterExports.allPngsZip(it) }
-                            ExportFormat.FUX -> exports.save(what, layoutCurrent) { RasterExports.fux(it) }
+                            ExportFormat.FUX -> { exports.save(what, layoutCurrent) { RasterExports.fux(it) }; offer() }
                             ExportFormat.PRINT -> {
                                 // A stencil made from cans carries its shopping list (only the sheets exported); any other has none.
                                 val wanted = printOptions?.getOrNull()?.copy(shopping = state.shoppingFor(only))
@@ -330,7 +337,7 @@ internal fun ExportSheet(state: StencilState, ui: StudioUi, exports: ExportContr
                     produces = ConveyOutcome.ExternalAction("a $noun file is saved"),
                 ) { Text(if (exports.exporting != null) "Exporting…" else "Export $noun") }
                 if (exportFormat == ExportFormat.FUX && !sending) ConveyAction(
-                    onClick = { exports.shareProject() },
+                    onClick = { exports.shareProject(); offer() },
                     gate = conveyGateOf(EXPORT_GATE, exports.ready), fillWidth = true,
                 ) { Text("Share project") }
                 Spacer(Modifier.padding(bottom = Space.s))
