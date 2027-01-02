@@ -87,24 +87,31 @@ internal actual fun rememberPlayStore(): PlayStore? {
     return remember<PlayStore?>(activity) {
         if (installerOf(context) != PLAY_INSTALLER) return@remember null
         PlayStore(
-            rate = { askForReview(activity, context) },
+            rate = { done -> askForReview(activity, context, done) },
             codesGone = { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(NONE_LEFT, false) },
         )
     }
 }
 
 /**
- * Asks Play for its own rating card. Play decides whether to show it and reports neither that nor what the
+ * Asks Play for its own rating card, then calls [done]: when the card closes, or at once if it never showed. Play decides whether to show it and reports neither that nor what the
  * user did with it. The listing opens only when the card cannot be requested at all.
  */
-private fun askForReview(activity: Activity?, context: Context) {
-    if (activity == null) return openListing(context)
+private fun askForReview(activity: Activity?, context: Context, done: () -> Unit) {
+    if (activity == null) {
+        openListing(context)
+        return done()
+    }
     val reviews = ReviewManagerFactory.create(activity)
     reviews.requestReviewFlow().addOnCompleteListener { request ->
         if (request.isSuccessful) {
-            reviews.launchReviewFlow(activity, request.result).addOnFailureListener { openListing(context) }
+            reviews.launchReviewFlow(activity, request.result).addOnCompleteListener { flow ->
+                if (!flow.isSuccessful) openListing(context)
+                done()
+            }
         } else {
             openListing(context)
+            done()
         }
     }
 }
