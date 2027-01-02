@@ -1,6 +1,5 @@
 package com.hereliesaz.stencilartist.app
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,14 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -118,17 +117,20 @@ internal fun LibrarySheet(store: KeyValueStore, hasProject: Boolean, dismissed: 
             Actions {
                 Link("Not now") { showing = emptySet(); onDismiss() }
                 if (Nag.RATE in showing) {
-                    OutlinedButton(
+                    Pill("Rate it", outlined = true) {
+                        showing = showing - Nag.RATE
+                        step = Step.AWAY
                         // Asked once; the follow-up's star is the way back for anyone who didn't.
-                        onClick = { showing = showing - Nag.RATE; step = Step.AWAY; store.put(RATED, "1"); play.rate { step = Step.FOLLOW_UP } },
-                        border = BorderStroke(1.dp, SheetStyle.Outline),
-                    ) { Label("Rate it", SheetStyle.Blue) }
+                        store.put(RATED, "1")
+                        play.rate { step = Step.FOLLOW_UP }
+                    }
                 }
                 if (Nag.GIFT in showing) {
-                    Button(
-                        onClick = { showing = showing - Nag.GIFT; claim?.invoke(); if (showing.isEmpty()) onDismiss() },
-                        colors = ButtonDefaults.buttonColors(containerColor = SheetStyle.Blue),
-                    ) { Label("Get it", SheetStyle.OnBlue) }
+                    Pill("Get it", fill = SheetStyle.Blue, color = SheetStyle.OnBlue) {
+                        showing = showing - Nag.GIFT
+                        claim?.invoke()
+                        if (showing.isEmpty()) onDismiss()
+                    }
                 }
             }
         }
@@ -186,8 +188,24 @@ private fun Label(text: String, color: Color) =
     Text(text, color = color, fontFamily = FontFamily.Default, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 
 @Composable
-private fun Link(text: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Label(text, SheetStyle.Blue) }
+private fun Link(text: String, onClick: () -> Unit) = Pill(text, onClick = onClick)
+
+/** Drawn by hand: the studio bans Material's buttons, and Convey's would not look like Play's card. */
+@Composable
+private fun Pill(
+    text: String,
+    fill: Color = Color.Transparent,
+    color: Color = SheetStyle.Blue,
+    outlined: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.minimumInteractiveComponentSize().clip(CircleShape).background(fill)
+            .then(if (outlined) Modifier.border(1.dp, SheetStyle.Outline, CircleShape) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 40.dp).padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) { Label(text, color) }
 }
 
 @Composable
